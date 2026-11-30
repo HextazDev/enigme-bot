@@ -4,7 +4,6 @@ import { BoardCase, GameRuleError, Random, randomInt } from '../../domain/types'
 export type MarioStop = 'etoile' | 'boutique' | 'boo' | 'intersection';
 
 export const KEY_ITEM_NAME = '🔑 Clé';
-export const BOO_STAR_PRICE = 50;
 
 export function findCase(cases: BoardCase[], id: number): BoardCase {
   const found = cases.find(c => c.id === id);

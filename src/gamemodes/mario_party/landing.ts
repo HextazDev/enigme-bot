@@ -2,8 +2,8 @@ import { LandingEvent } from './events';
 import { pick, at } from '../../domain/types';
 import { FindOptions, Transaction } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
+import { lastTurnsThreshold, resolveAllItems, resolveSeasonConfig } from '../../domain/season-config';
 import { BoardCase, Random, Trap } from '../../domain/types';
-import { ITEMS } from './items';
 
 export interface LandingInput {
   joueur: Joueur; plateau: Plateau; caseArrivee: BoardCase; actor: { id: string; username: string };
@@ -13,13 +13,14 @@ export interface LandingInput {
 /** Apply every landing effect inside the caller's transaction and return the public description. */
 export async function applyLanding(input: LandingInput, transaction: Transaction): Promise<LandingEvent[]> {
     const { joueur, plateau, caseArrivee, actor, chooseStar, random } = input;
+    const seasonConfig = resolveSeasonConfig(plateau);
     const piegeDeclenche = input.trap;
     const events: LandingEvent[] = [];
     // Reuse the active player's instance when an event affects everyone, so unsaved rewards are included.
     const loadPlayers = async (options: FindOptions = {}) => (await Joueur.findAll({ ...options, transaction }))
       .map(player => player.discord_id === joueur.discord_id ? joueur : player);
     if (piegeDeclenche) await plateau.save({ transaction });
-    if (plateau.blocs_caches) {
+    if (seasonConfig.events.hiddenBlocks && plateau.blocs_caches) {
         const bc = { ...plateau.blocs_caches };
         let foundHiddenBlock = null;
         if (bc.etoile === joueur.position) {
@@ -129,18 +130,22 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
         }
     };
 
-    // Multiplicateur fin de partie (tours 26 à 30 = x2)
-    const isLastTurns = plateau && plateau.tour >= 26;
-    const gainPiece = isLastTurns ? 6 : 3;
+    // Multiplicateur fin de partie (tours 26 à 30 = x2 pour une saison de 30 tours)
+    const isLastTurns = plateau && plateau.tour >= lastTurnsThreshold(seasonConfig.season.maxTours);
+    const blueGain = seasonConfig.economy.blueCoins * (isLastTurns ? 2 : 1);
+    const redLoss = seasonConfig.economy.redCoins * (isLastTurns ? 2 : 1);
+    const inventoryLimit = seasonConfig.economy.inventoryLimit;
+    const enabledStandardItems = () => resolveAllItems(seasonConfig)
+      .filter(i => i.enabled && !i.sundayOnly && !i.isPack);
 
     if (caseArrivee.type === 'Bleue') {
-            joueur.pieces += gainPiece;
+            joueur.pieces += blueGain;
             joueur.stat_cases_chance = (joueur.stat_cases_chance || 0) + 1;
-            events.push({ kind: 'blue_coins', actorName: actor.username, amount: gainPiece, playerCoins: joueur.pieces });
+            events.push({ kind: 'blue_coins', actorName: actor.username, amount: blueGain, playerCoins: joueur.pieces });
         } else if (caseArrivee.type === 'Rouge') {
-            joueur.pieces = Math.max(0, joueur.pieces - gainPiece);
+            joueur.pieces = Math.max(0, joueur.pieces - redLoss);
             joueur.stat_cases_malchance = (joueur.stat_cases_malchance || 0) + 1;
-            events.push({ kind: 'red_coins', actorName: actor.username, amount: gainPiece, playerCoins: joueur.pieces });
+            events.push({ kind: 'red_coins', actorName: actor.username, amount: redLoss, playerCoins: joueur.pieces });
         } else if (caseArrivee.type === 'Chance') {
             joueur.stat_cases_chance = (joueur.stat_cases_chance || 0) + 1;
             const gains = [
@@ -157,10 +162,9 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
                 joueur.pieces += gain.val;
                 events.push({ kind: 'chance_coins', actorName: actor.username, amount: gain.val, playerCoins: joueur.pieces });
             } else if (gain.type === 'objet') {
-                
-                const standardItems = Object.values(ITEMS).filter(i => !i.sundayOnly);
-                const randomItem = pick(random, standardItems);
-                if (joueur.inventaire.length < 3) {
+                const standardItems = enabledStandardItems();
+                if (standardItems.length > 0 && joueur.inventaire.length < inventoryLimit) {
+                    const randomItem = pick(random, standardItems);
                     joueur.inventaire = [...joueur.inventaire, randomItem.name];
                     events.push({ kind: 'chance_item', actorName: actor.username, item: randomItem.name });
                 } else {
@@ -180,25 +184,27 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
                     events.push({ kind: 'chance_no_target', actorName: actor.username });
                 }
             } else if (gain.type === 'sac') {
-                
-                const standardItems = Object.values(ITEMS).filter(i => !i.sundayOnly);
-                const newInv = [...joueur.inventaire];
-                while (newInv.length < 3) {
-                    const randomItem = pick(random, standardItems);
-                    newInv.push(randomItem.name);
+                const standardItems = enabledStandardItems();
+                if (standardItems.length > 0) {
+                    const newInv = [...joueur.inventaire];
+                    while (newInv.length < inventoryLimit) {
+                        const randomItem = pick(random, standardItems);
+                        newInv.push(randomItem.name);
+                    }
+                    joueur.inventaire = newInv;
                 }
-                joueur.inventaire = newInv;
                 events.push({ kind: 'chance_fill' });
             }
         } else if (caseArrivee.type === 'Malchance') {
             joueur.stat_cases_malchance = (joueur.stat_cases_malchance || 0) + 1;
-            const pertes = [
+            const allPertes = [
                 { type: 'pieces', val: -5, msg: '-5 pièces' },
                 { type: 'pieces', val: -10, msg: '-10 pièces' },
                 { type: 'objet', msg: 'Perte d\'un objet au hasard' },
                 { type: 'de_limite', msg: 'Dé limité à 3 au prochain tour' },
                 { type: 'tp_bowser', msg: 'Téléportation sur Bowser' }
             ] as const;
+            const pertes = seasonConfig.events.bowser ? allPertes : allPertes.filter(p => p.type !== 'tp_bowser');
             const perte = pick(random, pertes);
             
             if (perte.type === 'pieces') {
@@ -222,7 +228,7 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
                 events.push({ kind: 'unlucky_bowser', actorName: actor.username });
                 await applyBowserRoulette();
             }
-        } else if (caseArrivee.type === 'Coup du Sort') {
+        } else if (caseArrivee.type === 'Coup du Sort' && seasonConfig.events.coupDuSort) {
             const fateEvents = [
                 { type: 'echange_pos', msg: 'Échange de position avec un joueur aléatoire' },
                 { type: 'loterie', msg: 'Un joueur tiré au sort gagne 20 pièces' },
@@ -342,7 +348,7 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
                     events.push({ kind: 'fate_no_stars' });
                 }
             }
-        } else if (caseArrivee.type === 'Bowser') {
+        } else if (caseArrivee.type === 'Bowser' && seasonConfig.events.bowser) {
             joueur.stat_cases_malchance = (joueur.stat_cases_malchance || 0) + 1;
             await applyBowserRoulette();
         }

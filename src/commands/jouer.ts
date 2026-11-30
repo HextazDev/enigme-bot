@@ -1,6 +1,7 @@
 import { afterGameAction } from '../game/transaction';
 import { editGameReply, GameView } from '../discord/game-view';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ButtonInteraction, ChatInputCommandInteraction, SlashCommandBuilder } from 'discord.js';
+import { resolveSeasonConfig } from '../domain/season-config';
 import { PromptRow } from '../gamemodes/mode-interface';
 import { loadGameMenu } from '../services/player';
 import { isSaturdayClosed } from '../services/season';
@@ -15,8 +16,10 @@ const button = (id: string, label: string, style: ButtonStyle, disabled = false)
 
 export async function execute(interaction: ChatInputCommandInteraction | ButtonInteraction): Promise<void> {
   const { plateau, mode, joueur, players } = await loadGameMenu(interaction.user.id);
+  const seasonConfig = resolveSeasonConfig(plateau);
+  const maxTours = seasonConfig.season.maxTours;
   const viewRow = () => new ActionRowBuilder<ButtonBuilder>().addComponents(button('voir_plateau', '🗺️ Voir le plateau', ButtonStyle.Success));
-  const header = `**Tour ${plateau.tour}/${mode.maxTours}**`;
+  const header = `**Tour ${plateau.tour}/${maxTours}**`;
 
   if (plateau.enigme_status === 'season_ended') {
     await editGameReply(interaction, {
@@ -38,12 +41,12 @@ export async function execute(interaction: ChatInputCommandInteraction | ButtonI
   }, { ordered: false });
 
   if (joueur.est_fantome) {
-    let content = `${header}\n\n👻 **MODE FANTÔME ACTIVÉ** 👻\nTu n'as pas joué pendant 3 jours. Tu es en mode fantôme et ton personnage est bloqué.\n`;
+    let content = `${header}\n\n👻 **MODE FANTÔME ACTIVÉ** 👻\nTu n'as pas joué pendant ${seasonConfig.season.ghostAfterDays} tours. Tu es en mode fantôme et ton personnage est bloqué.\n`;
     const components: ActionRowBuilder<ButtonBuilder>[] = [];
     if (!joueur.fantome_unblock_used) {
       content += '\nTu peux te débloquer **UNE SEULE FOIS** pour cette partie. Veux-tu revenir dans la partie ?';
       components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(button('unblock_fantome', '🔓 Me débloquer (Unique)', ButtonStyle.Success)));
-    } else content += `\n💥 Tu as déjà utilisé ton déblocage unique pour cette partie. Tu es donc définitivement éliminé(e) jusqu'à la prochaine partie de ${mode.maxTours} tours.`;
+    } else content += `\n💥 Tu as déjà utilisé ton déblocage unique pour cette partie. Tu es donc définitivement éliminé(e) jusqu'à la prochaine partie de ${maxTours} tours.`;
     await render({ content, components });
     return;
   }

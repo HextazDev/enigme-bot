@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Canvas, CanvasRenderingContext2D, Image, createCanvas, loadImage } from 'canvas';
 import { Client, User } from 'discord.js';
 import { BoardCase } from '../domain/types';
+import { resolveSeasonConfig } from '../domain/season-config';
 import { getActiveBoardCases, getActiveMode } from '../gamemodes/registry';
 import { BoundedCache, loadRemoteImage } from './remote-image';
 
@@ -15,7 +16,7 @@ const USER_MISSING_TTL_MS = 60_000;
 const USER_MISSING = Symbol('user_missing');
 
 export interface BoardPlayer { discord_id: string; position: number; etoiles: number; pieces: number; inventaire: string[] }
-export interface BoardState { game_mode: string; game_map: string; tour: number; position_etoile: number; pieges_actifs?: { position?: unknown }[] }
+export interface BoardState { game_mode: string; game_map: string; tour: number; position_etoile: number; pieges_actifs?: { position?: unknown }[]; season_config?: unknown }
 type UserLookup = Pick<Client, 'users'> | null;
 
 const backgrounds = new Map<string, Image>();
@@ -215,7 +216,7 @@ export function zoomedCaseWindow(cases: BoardCase[], position: number): { cases:
  */
 export async function generateBoardImage(players: BoardPlayer[], plateau: BoardState, client: UserLookup, zoneId: string | null = null): Promise<Buffer> {
   const cases = getActiveBoardCases(plateau);
-  const mode = getActiveMode(plateau);
+  const maxTours = resolveSeasonConfig(plateau).season.maxTours;
   const caseOf = (id: number) => cases.find(c => c.id === id);
   const isIle = plateau.game_mode === 'ile_defis';
   const focus = players[players.length - 1];
@@ -231,7 +232,7 @@ export async function generateBoardImage(players: BoardPlayer[], plateau: BoardS
     ctx.font = 'bold 30px Arial';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`Tour ${plateau.tour}/${mode.maxTours}`, BOARD_WIDTH - 135, 50);
+    ctx.fillText(`Tour ${plateau.tour}/${maxTours}`, BOARD_WIDTH - 135, 50);
   }
   const starCase = isIle ? undefined : caseOf(plateau.position_etoile);
   if (starCase) {

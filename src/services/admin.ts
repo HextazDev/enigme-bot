@@ -1,4 +1,12 @@
 import { parsePlayerSnapshots, strings, validatePlayerModeData, record } from '../domain/persisted';
+import {
+  BuiltinSeasonPresetId,
+  SeasonConfig,
+  SeasonConfigInput,
+  resolvePresetOrConfig,
+  resolveSeasonConfig,
+  toPersistedSeasonConfig,
+} from '../domain/season-config';
 import { at, JsonObject } from '../domain/types';
 import { Transaction } from 'sequelize';
 import { Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
@@ -21,9 +29,16 @@ async function requireBoard(transaction: Transaction): Promise<Plateau> {
 }
 
 /** Full reset: players, snapshots and every per-season board field, in one transaction. */
-export async function startSeason(modeId: string, variantId: string, mapId: string, random: Random = Math.random): Promise<{ star: number }> {
+export async function startSeason(
+  modeId: string,
+  variantId: string,
+  mapId: string,
+  random: Random = Math.random,
+  seasonConfigInput?: SeasonConfigInput | BuiltinSeasonPresetId,
+): Promise<{ star: number; seasonConfig: SeasonConfig }> {
   const mode = getMode(modeId);
   if (!mode || !mode.variants[variantId] || !mode.maps[mapId]) throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
+  const seasonConfig = resolvePresetOrConfig(seasonConfigInput);
   const cases = mode.getBoardCases(mapId);
   const hasStarFlags = cases.some(c => c.starEligible !== undefined);
   const candidates = cases.filter(c => (hasStarFlags ? c.starEligible === true : c.type !== 'Boutique' && c.type !== 'Boo' && c.id !== 1)).map(c => c.id);
@@ -35,6 +50,7 @@ export async function startSeason(modeId: string, variantId: string, mapId: stri
     [pool[i], pool[j]] = [at(pool, j), at(pool, i)];
   }
   const star = at(pool, 0), etoile = at(pool, 1), pieces_20 = at(pool, 2), pieces_10 = at(pool, 3), pieces_5 = at(pool, 4);
+  const hiddenBlocks: JsonObject = seasonConfig.events.hiddenBlocks ? { etoile, pieces_20, pieces_10, pieces_5 } : {};
   return run(async transaction => {
     await Joueur.destroy({ where: {}, transaction });
     await TourSnapshot.destroy({ where: {}, transaction });
@@ -42,13 +58,35 @@ export async function startSeason(modeId: string, variantId: string, mapId: stri
       position_etoile: star, pieges_actifs: [], tour: 0, enigme_resolue: true, enigme_status: 'finished',
       enigme_reponse: null, enigme_text: null, enigme_indice1: null, enigme_indice2: null, enigme_indice3: null,
       enigme_publiee: false, indice1_publie: false, indice2_publie: false, indice3_publie: false,
-      enigme_gagnants: [], fin_enigme_timestamp: null, blocs_caches: { etoile, pieces_20, pieces_10, pieces_5 },
+      enigme_gagnants: [], fin_enigme_timestamp: null, blocs_caches: hiddenBlocks,
       game_mode: modeId, game_variant: variantId, game_map: mapId, mode_data: {},
+      season_config: toPersistedSeasonConfig(seasonConfig),
     };
-    const plateau = await Plateau.findByPk(1, { transaction });
+    const plateau = await Plateau.findByPk(1, { attributes: ['id'], transaction });
     if (plateau) await plateau.update(values, { transaction });
     else await Plateau.create({ id: 1, ...values }, { transaction });
-    return { star };
+    return { star, seasonConfig };
+  });
+}
+
+/** Validate and persist an updated SeasonConfig on the active board atomically under the global MJ lock. */
+export async function updateSeasonConfig(input: SeasonConfigInput | BuiltinSeasonPresetId): Promise<SeasonConfig> {
+  const next = resolvePresetOrConfig(input);
+  return run(async transaction => {
+    // Load only scalar columns so the MJ can repair a board even if stored season_config is corrupted.
+    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'tour', 'enigme_status'], transaction });
+    if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
+    if (plateau.enigme_status === 'season_ended') {
+      throw new GameRuleError('CLOSED', 'Impossible de modifier la configuration : la saison est terminée.');
+    }
+    if (next.season.maxTours < plateau.tour) {
+      throw new GameRuleError(
+        'CONFIG',
+        `Impossible d'appliquer une durée de ${next.season.maxTours} tours : la saison est déjà au tour ${plateau.tour}.`,
+      );
+    }
+    await Plateau.update({ season_config: toPersistedSeasonConfig(next) }, { where: { id: 1 }, transaction });
+    return next;
   });
 }
 
@@ -122,7 +160,8 @@ export async function giveItem(userId: string, itemName: string): Promise<void> 
     const catalog = Object.values(getActiveMode(plateau).getItems(plateau.game_variant));
     if (!catalog.some(item => item.name === itemName)) throw new GameRuleError('ITEM', `Objet inconnu : ${itemName}`);
     const [joueur] = await Joueur.findOrCreate({ where: { discord_id: userId }, transaction });
-    if (joueur.inventaire.length >= 3) throw new GameRuleError('FULL', `L'inventaire de <@${userId}> est plein (max 3).`);
+    const limit = resolveSeasonConfig(plateau).economy.inventoryLimit;
+    if (joueur.inventaire.length >= limit) throw new GameRuleError('FULL', `L'inventaire de <@${userId}> est plein (max ${limit}).`);
     joueur.inventaire = [...joueur.inventaire, itemName];
     await joueur.save({ transaction });
   });
@@ -158,16 +197,18 @@ export async function resetCooldown(userId: string): Promise<void> {
 }
 
 export async function setTour(tour: number): Promise<void> {
-  if (!Number.isInteger(tour) || tour < 0 || tour > 30) throw new GameRuleError('TOUR', 'Le tour doit être compris entre 0 et 30.');
+  if (!Number.isInteger(tour) || tour < 0) throw new GameRuleError('TOUR', 'Le tour doit être un entier positif.');
   return run(async transaction => {
     const plateau = await requireBoard(transaction);
+    const maxTours = resolveSeasonConfig(plateau).season.maxTours;
+    if (tour > maxTours) throw new GameRuleError('TOUR', `Le tour doit être compris entre 0 et ${maxTours}.`);
     plateau.tour = tour;
     await plateau.save({ transaction });
   });
 }
 
 /** Exceptional MJ action: start a turn without enigma. */
-export async function skipEnigma(): Promise<number> {
+export async function skipEnigma(): Promise<{ tour: number; maxTours: number }> {
   return run(async transaction => {
     const plateau = await requireBoard(transaction);
     if (plateau.enigme_status === 'season_ended') throw new GameRuleError('CLOSED', 'Aucune saison en cours.');
@@ -176,7 +217,7 @@ export async function skipEnigma(): Promise<number> {
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
     await plateau.save({ transaction });
-    return plateau.tour;
+    return { tour: plateau.tour, maxTours: resolveSeasonConfig(plateau).season.maxTours };
   });
 }
 

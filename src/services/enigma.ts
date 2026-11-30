@@ -1,4 +1,5 @@
 import { Joueur, Plateau, sequelize } from '../db/models';
+import { DEFAULT_SEASON_CONFIG, resolveSeasonConfig } from '../domain/season-config';
 import { GameRuleError, JsonObject } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { gameNow } from '../utils/clock';
@@ -13,12 +14,15 @@ const diceLabels: Record<string, string> = { gold: "Dé d'Or 🎲✨", silver: "
 export function diceLabel(tranche: string): string { return diceLabels[bonusFor(tranche)] ?? 'aucun dé'; }
 
 /** Reward bracket of an answer, from the Paris hour at which it was submitted. */
-export function rewardBracket(submittedAt: Date): { tranche: string; pieces: number } {
+export function rewardBracket(
+  submittedAt: Date,
+  rewards: readonly [number, number, number, number] = DEFAULT_SEASON_CONFIG.economy.enigmaRewards,
+): { tranche: string; pieces: number } {
   const { hour } = parisClock(submittedAt);
-  if (hour < 18) return { tranche: '17h-18h', pieces: 10 };
-  if (hour < 19) return { tranche: '18h-19h', pieces: 7 };
-  if (hour < 20) return { tranche: '19h-20h', pieces: 4 };
-  return { tranche: '20h-21h', pieces: 2 };
+  if (hour < 18) return { tranche: '17h-18h', pieces: rewards[0] };
+  if (hour < 19) return { tranche: '18h-19h', pieces: rewards[1] };
+  if (hour < 20) return { tranche: '19h-20h', pieces: rewards[2] };
+  return { tranche: '20h-21h', pieces: rewards[3] };
 }
 
 export async function finishEnigma() {
@@ -88,7 +92,8 @@ export async function validateAnswer(userId: string, submittedAt: Date, proposal
     const judged = judgedProposals(plateau);
     if (proposalId && judged.includes(proposalId)) throw new GameRuleError('ALREADY', 'Cette proposition a déjà été traitée.');
     if (plateau.enigme_gagnants.some(g => g.discord_id === userId)) throw new GameRuleError('ALREADY', 'Cette réponse a déjà été validée.');
-    const { tranche, pieces } = rewardBracket(submittedAt);
+    const cfg = resolveSeasonConfig(plateau);
+    const { tranche, pieces } = rewardBracket(submittedAt, cfg.economy.enigmaRewards);
     const ile = plateau.game_mode === 'ile_defis';
     const winner: JsonObject = { discord_id: userId, pieces: ile ? 0 : pieces, tranche };
     plateau.enigme_gagnants = [...plateau.enigme_gagnants, winner];

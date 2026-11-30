@@ -38,5 +38,10 @@ export const ids = {
   }, (kind: 'portail' | 'cascade' | 'liane' | 'dragon') => `ile_tenter_${kind}`),
   judge: codec<{ action: 'good' | 'bad' | 'spam'; userId: string }>(/^reponse_(good|bad|spam)_([^_]+)(?:_.*)?$/, p => { const action = first(p); if (action !== 'good' && action !== 'bad' && action !== 'spam') throw new GameRuleError('ACTION', 'Action invalide.'); return { action, userId: at(p, 1) }; }, (v: { action: 'good' | 'bad' | 'spam'; userId: string }) => `reponse_${v.action}_${v.userId}`),
   adminMap: codec(/^admin_start_map::([\w-]+)::([\w-]+)$/, p => ({ modeId: first(p), variantId: at(p, 1) }), (v: { modeId: string; variantId: string }) => `admin_start_map::${v.modeId}::${v.variantId}`),
-  adminConfirm: codec(/^admin_start_confirm::([\w-]+)::([\w-]+)::([\w-]+)$/, p => ({ modeId: first(p), variantId: at(p, 1), mapId: at(p, 2) }), (v: { modeId: string; variantId: string; mapId: string }) => `admin_start_confirm::${v.modeId}::${v.variantId}::${v.mapId}`),
+  adminPreset: codec(/^admin_start_preset::([\w-]+)::([\w-]+)::([\w-]+)$/, p => ({ modeId: first(p), variantId: at(p, 1), mapId: at(p, 2) }), (v: { modeId: string; variantId: string; mapId: string }) => `admin_start_preset::${v.modeId}::${v.variantId}::${v.mapId}`),
+  adminConfirm: codec(
+    /^admin_start_confirm::([\w-]+)::([\w-]+)::([\w-]+)(?:::([\w-]+))?$/,
+    p => ({ modeId: first(p), variantId: at(p, 1), mapId: at(p, 2), presetId: p[3] ?? 'standard' }),
+    (v: { modeId: string; variantId: string; mapId: string; presetId?: string }) => `admin_start_confirm::${v.modeId}::${v.variantId}::${v.mapId}::${v.presetId ?? 'standard'}`,
+  ),
 };

@@ -6,7 +6,7 @@ const { migrate } = require('../src/db/migrations');
 test('migrations bootstrap once and preserve existing player data', async () => {
   const db = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false });
   try {
-    assert.deepEqual(await migrate(db), ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots']);
+    assert.deepEqual(await migrate(db), ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config']);
     await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('test', 42)");
     assert.deepEqual(await migrate(db), []);
     const [row] = await db.query("SELECT pieces FROM joueurs WHERE discord_id = 'test'", { type: QueryTypes.SELECT });
@@ -18,6 +18,8 @@ test('migrations bootstrap once and preserve existing player data', async () => 
     assert.ok(snapCols.mode_data);
     assert.ok(snapCols.plateau_mode_data);
     assert.ok(snapCols.stat_cases_avancees);
+    const plateauCols = await db.getQueryInterface().describeTable('plateau');
+    assert.ok(plateauCols.season_config);
   } finally { await db.close(); }
 });
 test('a valid legacy v1 database is adopted without losing data and newer schema versions are rejected', async () => {
@@ -27,7 +29,7 @@ test('a valid legacy v1 database is adopted without losing data and newer schema
     await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('legacy', 99)");
     await db.query('DROP TABLE schema_migrations');
     const applied = await migrate(db);
-    assert.deepEqual(applied, ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots']);
+    assert.deepEqual(applied, ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config']);
     const [row] = await db.query("SELECT pieces FROM joueurs WHERE discord_id = 'legacy'", { type: QueryTypes.SELECT });
     assert.equal(row.pieces, 99);
     await db.query("INSERT INTO schema_migrations (name) VALUES ('999-future-schema')");

@@ -1,0 +1,487 @@
+import { ITEMS } from './items';
+import { GameRuleError, Item, JsonObject } from './types';
+
+export type BuiltinSeasonPresetId = 'standard' | 'turbo' | 'chaos';
+export type SeasonPresetId = BuiltinSeasonPresetId | 'custom';
+export type BonusStarId = 'chance' | 'malchance' | 'voyageur' | 'paresseux' | 'genie' | 'acheteur';
+
+export const BONUS_STAR_IDS: readonly BonusStarId[] = [
+  'chance',
+  'malchance',
+  'voyageur',
+  'paresseux',
+  'genie',
+  'acheteur',
+] as const;
+
+export const BONUS_STAR_LABELS: Record<BonusStarId, string> = {
+  chance: 'Étoile de la Chance 🍀',
+  malchance: 'Étoile de la Malchance 🌩️',
+  voyageur: 'Étoile du Grand Voyageur 🏃',
+  paresseux: 'Étoile du Paresseux 🐢',
+  genie: 'Étoile du Génie 🧠',
+  acheteur: "Étoile de l'Acheteur Compulsif 🎒",
+};
+
+export interface ItemRule {
+  enabled: boolean;
+  price?: number;
+  sundayOnly?: boolean;
+}
+
+export interface SeasonRules {
+  maxTours: number;
+  ghostAfterDays: number;
+  bonusStarsCount: number;
+  enabledBonusStars: BonusStarId[];
+}
+
+export interface EconomyRules {
+  starPrice: number;
+  booStarPrice: number;
+  blueCoins: number;
+  redCoins: number;
+  inventoryLimit: number;
+  enigmaRewards: [number, number, number, number];
+}
+
+export interface EventRules {
+  hiddenBlocks: boolean;
+  saturdayBets: boolean;
+  sundayBlackMarket: boolean;
+  bowser: boolean;
+  coupDuSort: boolean;
+}
+
+export interface SeasonConfig {
+  preset: SeasonPresetId;
+  season: SeasonRules;
+  economy: EconomyRules;
+  items: Record<string, ItemRule>;
+  events: EventRules;
+}
+
+export interface SeasonConfigInput {
+  preset?: SeasonPresetId;
+  season?: Partial<SeasonRules>;
+  economy?: Partial<EconomyRules>;
+  items?: Record<string, Partial<ItemRule>>;
+  events?: Partial<EventRules>;
+}
+
+export interface ResolvedItem extends Item {
+  key: string;
+  enabled: boolean;
+  sundayOnly: boolean;
+}
+
+const VALID_PRESETS: readonly SeasonPresetId[] = ['standard', 'turbo', 'chaos', 'custom'];
+const BUILTIN_PRESETS: readonly BuiltinSeasonPresetId[] = ['standard', 'turbo', 'chaos'];
+const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events']);
+const SEASON_KEYS = new Set(['maxTours', 'ghostAfterDays', 'bonusStarsCount', 'enabledBonusStars']);
+const ECONOMY_KEYS = new Set(['starPrice', 'booStarPrice', 'blueCoins', 'redCoins', 'inventoryLimit', 'enigmaRewards']);
+const EVENT_KEYS = new Set(['hiddenBlocks', 'saturdayBets', 'sundayBlackMarket', 'bowser', 'coupDuSort']);
+const ITEM_RULE_KEYS = new Set(['enabled', 'price', 'sundayOnly']);
+
+function defaultItemsMap(): Record<string, ItemRule> {
+  const entries: Record<string, ItemRule> = {};
+  for (const key of Object.keys(ITEMS)) entries[key] = { enabled: true };
+  return entries;
+}
+
+export const DEFAULT_SEASON_CONFIG: SeasonConfig = {
+  preset: 'standard',
+  season: {
+    maxTours: 30,
+    ghostAfterDays: 3,
+    bonusStarsCount: 2,
+    enabledBonusStars: [...BONUS_STAR_IDS],
+  },
+  economy: {
+    starPrice: 20,
+    booStarPrice: 50,
+    blueCoins: 3,
+    redCoins: 3,
+    inventoryLimit: 3,
+    enigmaRewards: [10, 7, 4, 2],
+  },
+  items: defaultItemsMap(),
+  events: {
+    hiddenBlocks: true,
+    saturdayBets: true,
+    sundayBlackMarket: true,
+    bowser: true,
+    coupDuSort: true,
+  },
+};
+
+export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
+  standard: structuredClone(DEFAULT_SEASON_CONFIG),
+  turbo: {
+    preset: 'turbo',
+    season: {
+      maxTours: 15,
+      ghostAfterDays: 2,
+      bonusStarsCount: 2,
+      enabledBonusStars: [...BONUS_STAR_IDS],
+    },
+    economy: {
+      starPrice: 15,
+      booStarPrice: 35,
+      blueCoins: 5,
+      redCoins: 4,
+      inventoryLimit: 3,
+      enigmaRewards: [14, 10, 6, 3],
+    },
+    items: {
+      ...defaultItemsMap(),
+      DOUBLE_DE: { enabled: true, price: 10 },
+      DE_TRIPLE: { enabled: true, price: 15 },
+      TUYAU_DORE: { enabled: true, price: 20 },
+    },
+    events: {
+      hiddenBlocks: true,
+      saturdayBets: true,
+      sundayBlackMarket: true,
+      bowser: true,
+      coupDuSort: true,
+    },
+  },
+  chaos: {
+    preset: 'chaos',
+    season: {
+      maxTours: 25,
+      ghostAfterDays: 3,
+      bonusStarsCount: 3,
+      enabledBonusStars: [...BONUS_STAR_IDS],
+    },
+    economy: {
+      starPrice: 15,
+      booStarPrice: 30,
+      blueCoins: 4,
+      redCoins: 5,
+      inventoryLimit: 4,
+      enigmaRewards: [12, 9, 6, 3],
+    },
+    items: {
+      ...defaultItemsMap(),
+      PIEGE_PIECES: { enabled: true, price: 3 },
+      MIROIR: { enabled: true, price: 10 },
+      SIFFLET: { enabled: true, price: 10 },
+      DE_TRIPLE: { enabled: true, price: 15, sundayOnly: false },
+      TUYAU_DORE: { enabled: true, price: 18 },
+      PIEGE_ETOILE: { enabled: true, price: 20, sundayOnly: false },
+    },
+    events: {
+      hiddenBlocks: true,
+      saturdayBets: true,
+      sundayBlackMarket: true,
+      bowser: true,
+      coupDuSort: true,
+    },
+  },
+};
+
+export interface PresetMeta {
+  id: BuiltinSeasonPresetId;
+  name: string;
+  emoji: string;
+  description: string;
+}
+
+export const SEASON_PRESET_LIST: readonly PresetMeta[] = [
+  {
+    id: 'standard',
+    name: 'Standard',
+    emoji: '⚖️',
+    description: '30 tours, étoile à 20 pièces, règles classiques équilibrées.',
+  },
+  {
+    id: 'turbo',
+    name: 'Turbo',
+    emoji: '⚡',
+    description: '15 tours, étoile à 15 pièces, gains accélérés et rythme rapide.',
+  },
+  {
+    id: 'chaos',
+    name: 'Chaos',
+    emoji: '🔥',
+    description: '25 tours, 3 étoiles bonus, inventaire 4, objets agressifs à prix réduits.',
+  },
+] as const;
+
+export function isBuiltinPreset(value: string): value is BuiltinSeasonPresetId {
+  return (BUILTIN_PRESETS as readonly string[]).includes(value);
+}
+
+export function getSeasonPreset(id: BuiltinSeasonPresetId): SeasonConfig {
+  return structuredClone(SEASON_PRESETS[id]);
+}
+
+function fail(message: string): never {
+  throw new GameRuleError('CONFIG', `Configuration de saison invalide : ${message}`);
+}
+
+function asObject(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${label} doit être un objet.`);
+  return value as Record<string, unknown>;
+}
+
+function assertAllowedKeys(obj: Record<string, unknown>, allowed: Set<string>, label: string): void {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) fail(`clé inconnue "${key}" dans ${label}.`);
+  }
+}
+
+function boundedInt(value: unknown, label: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
+    fail(`${label} doit être un entier entre ${min} et ${max}.`);
+  }
+  return value;
+}
+
+function bool(value: unknown, label: string): boolean {
+  if (typeof value !== 'boolean') fail(`${label} doit être un booléen.`);
+  return value;
+}
+
+function matchesBuiltinPreset(cfg: SeasonConfig, preset: BuiltinSeasonPresetId): boolean {
+  const ref = SEASON_PRESETS[preset];
+  if (
+    cfg.season.maxTours !== ref.season.maxTours
+    || cfg.season.ghostAfterDays !== ref.season.ghostAfterDays
+    || cfg.season.bonusStarsCount !== ref.season.bonusStarsCount
+    || cfg.season.enabledBonusStars.length !== ref.season.enabledBonusStars.length
+    || cfg.season.enabledBonusStars.some((id, idx) => id !== ref.season.enabledBonusStars[idx])
+  ) return false;
+  if (
+    cfg.economy.starPrice !== ref.economy.starPrice
+    || cfg.economy.booStarPrice !== ref.economy.booStarPrice
+    || cfg.economy.blueCoins !== ref.economy.blueCoins
+    || cfg.economy.redCoins !== ref.economy.redCoins
+    || cfg.economy.inventoryLimit !== ref.economy.inventoryLimit
+    || cfg.economy.enigmaRewards.some((v, idx) => v !== ref.economy.enigmaRewards[idx])
+  ) return false;
+  if (
+    cfg.events.hiddenBlocks !== ref.events.hiddenBlocks
+    || cfg.events.saturdayBets !== ref.events.saturdayBets
+    || cfg.events.sundayBlackMarket !== ref.events.sundayBlackMarket
+    || cfg.events.bowser !== ref.events.bowser
+    || cfg.events.coupDuSort !== ref.events.coupDuSort
+  ) return false;
+  for (const key of Object.keys(ITEMS)) {
+    const a = cfg.items[key];
+    const b = ref.items[key];
+    if (a?.enabled !== b?.enabled || a?.price !== b?.price || a?.sundayOnly !== b?.sundayOnly) return false;
+  }
+  return true;
+}
+
+/** Validate and normalize a full or partial SeasonConfig object against strict domain bounds. */
+export function validateSeasonConfig(raw: unknown): SeasonConfig {
+  const input = asObject(raw, 'season_config');
+  assertAllowedKeys(input, ROOT_KEYS, 'season_config');
+
+  let preset: SeasonPresetId = 'custom';
+  if (input.preset !== undefined) {
+    if (typeof input.preset !== 'string' || !(VALID_PRESETS as readonly string[]).includes(input.preset)) {
+      fail(`preset inconnu "${String(input.preset)}".`);
+    }
+    preset = input.preset as SeasonPresetId;
+  } else if (
+    input.season === undefined
+    && input.economy === undefined
+    && input.items === undefined
+    && input.events === undefined
+  ) {
+    preset = 'standard';
+  }
+
+  const base = isBuiltinPreset(preset) ? getSeasonPreset(preset) : structuredClone(DEFAULT_SEASON_CONFIG);
+
+  // Season section
+  const seasonRaw = input.season === undefined ? {} : asObject(input.season, 'season');
+  assertAllowedKeys(seasonRaw, SEASON_KEYS, 'season');
+  const maxTours = seasonRaw.maxTours === undefined
+    ? base.season.maxTours
+    : boundedInt(seasonRaw.maxTours, 'season.maxTours', 1, 365);
+  const ghostAfterDays = seasonRaw.ghostAfterDays === undefined
+    ? base.season.ghostAfterDays
+    : boundedInt(seasonRaw.ghostAfterDays, 'season.ghostAfterDays', 1, 30);
+
+  let enabledBonusStars: BonusStarId[] = [...base.season.enabledBonusStars];
+  if (seasonRaw.enabledBonusStars !== undefined) {
+    if (!Array.isArray(seasonRaw.enabledBonusStars)) fail('season.enabledBonusStars doit être un tableau.');
+    const seen = new Set<string>();
+    const parsed: BonusStarId[] = [];
+    for (const id of seasonRaw.enabledBonusStars) {
+      if (typeof id !== 'string' || !(BONUS_STAR_IDS as readonly string[]).includes(id)) {
+        fail(`catégorie d'étoile bonus inconnue "${String(id)}".`);
+      }
+      if (seen.has(id)) fail(`catégorie d'étoile bonus dupliquée "${id}".`);
+      seen.add(id);
+      parsed.push(id as BonusStarId);
+    }
+    enabledBonusStars = parsed;
+  }
+
+  const bonusStarsCount = seasonRaw.bonusStarsCount === undefined
+    ? Math.min(base.season.bonusStarsCount, enabledBonusStars.length)
+    : boundedInt(seasonRaw.bonusStarsCount, 'season.bonusStarsCount', 0, BONUS_STAR_IDS.length);
+  if (bonusStarsCount > enabledBonusStars.length) {
+    fail(`season.bonusStarsCount (${bonusStarsCount}) dépasse le nombre de catégories actives (${enabledBonusStars.length}).`);
+  }
+
+  // Economy section
+  const economyRaw = input.economy === undefined ? {} : asObject(input.economy, 'economy');
+  assertAllowedKeys(economyRaw, ECONOMY_KEYS, 'economy');
+  const starPrice = economyRaw.starPrice === undefined ? base.economy.starPrice : boundedInt(economyRaw.starPrice, 'economy.starPrice', 0, 1000);
+  const booStarPrice = economyRaw.booStarPrice === undefined ? base.economy.booStarPrice : boundedInt(economyRaw.booStarPrice, 'economy.booStarPrice', 0, 1000);
+  const blueCoins = economyRaw.blueCoins === undefined ? base.economy.blueCoins : boundedInt(economyRaw.blueCoins, 'economy.blueCoins', 0, 1000);
+  const redCoins = economyRaw.redCoins === undefined ? base.economy.redCoins : boundedInt(economyRaw.redCoins, 'economy.redCoins', 0, 1000);
+  const inventoryLimit = economyRaw.inventoryLimit === undefined ? base.economy.inventoryLimit : boundedInt(economyRaw.inventoryLimit, 'economy.inventoryLimit', 1, 5);
+
+  let enigmaRewards: [number, number, number, number] = [...base.economy.enigmaRewards];
+  if (economyRaw.enigmaRewards !== undefined) {
+    if (!Array.isArray(economyRaw.enigmaRewards) || economyRaw.enigmaRewards.length !== 4) {
+      fail('economy.enigmaRewards doit contenir exactement 4 tranches.');
+    }
+    enigmaRewards = [
+      boundedInt(economyRaw.enigmaRewards[0], 'economy.enigmaRewards[0]', 0, 1000),
+      boundedInt(economyRaw.enigmaRewards[1], 'economy.enigmaRewards[1]', 0, 1000),
+      boundedInt(economyRaw.enigmaRewards[2], 'economy.enigmaRewards[2]', 0, 1000),
+      boundedInt(economyRaw.enigmaRewards[3], 'economy.enigmaRewards[3]', 0, 1000),
+    ];
+  }
+
+  // Events section
+  const eventsRaw = input.events === undefined ? {} : asObject(input.events, 'events');
+  assertAllowedKeys(eventsRaw, EVENT_KEYS, 'events');
+  const events: EventRules = {
+    hiddenBlocks: eventsRaw.hiddenBlocks === undefined ? base.events.hiddenBlocks : bool(eventsRaw.hiddenBlocks, 'events.hiddenBlocks'),
+    saturdayBets: eventsRaw.saturdayBets === undefined ? base.events.saturdayBets : bool(eventsRaw.saturdayBets, 'events.saturdayBets'),
+    sundayBlackMarket: eventsRaw.sundayBlackMarket === undefined ? base.events.sundayBlackMarket : bool(eventsRaw.sundayBlackMarket, 'events.sundayBlackMarket'),
+    bowser: eventsRaw.bowser === undefined ? base.events.bowser : bool(eventsRaw.bowser, 'events.bowser'),
+    coupDuSort: eventsRaw.coupDuSort === undefined ? base.events.coupDuSort : bool(eventsRaw.coupDuSort, 'events.coupDuSort'),
+  };
+
+  // Items section
+  const itemsRaw = input.items === undefined ? {} : asObject(input.items, 'items');
+  const items: Record<string, ItemRule> = structuredClone(base.items);
+  for (const [key, rawRule] of Object.entries(itemsRaw)) {
+    if (!Object.hasOwn(ITEMS, key)) fail(`clé d'objet inconnue "${key}".`);
+    const ruleObj = asObject(rawRule, `items.${key}`);
+    assertAllowedKeys(ruleObj, ITEM_RULE_KEYS, `items.${key}`);
+    const prev = items[key] ?? { enabled: true };
+    const next: ItemRule = {
+      enabled: ruleObj.enabled === undefined ? prev.enabled : bool(ruleObj.enabled, `items.${key}.enabled`),
+    };
+    const price = ruleObj.price === undefined ? prev.price : boundedInt(ruleObj.price, `items.${key}.price`, 0, 1000);
+    if (price !== undefined) next.price = price;
+    const sundayOnly = ruleObj.sundayOnly === undefined ? prev.sundayOnly : bool(ruleObj.sundayOnly, `items.${key}.sundayOnly`);
+    if (sundayOnly !== undefined) next.sundayOnly = sundayOnly;
+    items[key] = next;
+  }
+
+  const normalized: SeasonConfig = {
+    preset,
+    season: { maxTours, ghostAfterDays, bonusStarsCount, enabledBonusStars },
+    economy: { starPrice, booStarPrice, blueCoins, redCoins, inventoryLimit, enigmaRewards },
+    items,
+    events,
+  };
+  if (isBuiltinPreset(preset) && !matchesBuiltinPreset(normalized, preset)) {
+    normalized.preset = 'custom';
+  }
+
+  // Shop availability invariants
+  const normalCount = Object.keys(ITEMS).filter(key => {
+    const resolved = resolveItemByKey(key, normalized);
+    return resolved.enabled && !resolved.sundayOnly;
+  }).length;
+  if (normalCount < 1) {
+    fail('au moins un objet doit être activé dans la boutique normale.');
+  }
+  if (events.sundayBlackMarket) {
+    const sundayCount = Object.keys(ITEMS).filter(key => {
+      const resolved = resolveItemByKey(key, normalized);
+      return resolved.enabled && resolved.sundayOnly;
+    }).length;
+    if (sundayCount < 1) {
+      fail('au moins un objet doit être activé dans le Marché Noir tant que events.sundayBlackMarket est actif.');
+    }
+  }
+
+  return normalized;
+}
+
+/** Validate stored SQLite JSON in model hooks: throws TypeError (not GameRuleError) so DB corruption is logged as [ERROR]. */
+export function assertPersistedSeasonConfig(raw: unknown): void {
+  try {
+    validateSeasonConfig(raw);
+  } catch (error) {
+    if (error instanceof GameRuleError) throw new TypeError(error.message);
+    throw error;
+  }
+}
+
+/** Resolve a preset name or partial/full config input into a validated SeasonConfig. */
+export function resolvePresetOrConfig(input?: SeasonConfigInput | BuiltinSeasonPresetId | null): SeasonConfig {
+  if (input === undefined || input === null) return structuredClone(DEFAULT_SEASON_CONFIG);
+  if (typeof input === 'string') {
+    if (!isBuiltinPreset(input)) fail(`preset inconnu "${input}".`);
+    return getSeasonPreset(input);
+  }
+  return validateSeasonConfig(input);
+}
+
+/** Resolve the effective SeasonConfig for a board (null/absent falls back to DEFAULT_SEASON_CONFIG). */
+export function resolveSeasonConfig(plateau?: { season_config?: unknown } | null): SeasonConfig {
+  if (!plateau || plateau.season_config === null || plateau.season_config === undefined) {
+    return structuredClone(DEFAULT_SEASON_CONFIG);
+  }
+  return validateSeasonConfig(plateau.season_config);
+}
+
+/** Convert a validated SeasonConfig to a plain JSON-compatible object for Sequelize storage. */
+export function toPersistedSeasonConfig(cfg: SeasonConfig): JsonObject {
+  return structuredClone(cfg) as unknown as JsonObject;
+}
+
+/** Resolve one item by catalog key with effective price, sundayOnly flag, dynamic description and enabled status. */
+export function resolveItemByKey(key: string, cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ResolvedItem {
+  const base = ITEMS[key];
+  if (!base) throw new GameRuleError('ITEM', `Objet inconnu : ${key}`);
+  const rule = cfg.items[key];
+  const description = key === 'TUYAU_DORE'
+    ? `TP direct devant l'Étoile (il faut encore ${cfg.economy.starPrice} pièces pour l'acheter).`
+    : base.description;
+  return {
+    ...base,
+    key,
+    description,
+    enabled: rule ? rule.enabled : true,
+    price: rule?.price ?? base.price,
+    sundayOnly: rule?.sundayOnly ?? Boolean(base.sundayOnly),
+  };
+}
+
+/** Resolve one item by its lowercase id with effective overrides from SeasonConfig. */
+export function resolveItemById(id: string, cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ResolvedItem | undefined {
+  for (const key of Object.keys(ITEMS)) {
+    const base = ITEMS[key];
+    if (base && base.id === id) return resolveItemByKey(key, cfg);
+  }
+  return undefined;
+}
+
+/** Return all catalog items resolved with effective enabled flag, price, description and channel. */
+export function resolveAllItems(cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ResolvedItem[] {
+  return Object.keys(ITEMS).map(key => resolveItemByKey(key, cfg));
+}
+
+/** Turn number from which Blue/Red case coin gains and losses are doubled (26 for 30 tours). */
+export function lastTurnsThreshold(maxTours: number): number {
+  const boostTurns = Math.min(5, Math.max(1, Math.floor(maxTours / 3)));
+  return Math.max(1, maxTours - boostTurns + 1);
+}

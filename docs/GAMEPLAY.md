@@ -12,6 +12,8 @@ Référence des mécaniques **telles qu'implémentées** (source : `src/gamemode
 
 Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario Party** (map Night Sky) et **L'Île aux défis** (map Board Game Island).
 
+> **Configuration de saison (`SeasonConfig`)** : Les valeurs indiquées ci-dessous correspondent au preset **`standard`** (par défaut). Lors de `/admin start` ou en cours de saison (`/admin config voir`, `/admin config preset`), le MJ peut choisir un preset (**`standard`**, **`turbo`**, **`chaos`**) ou une configuration personnalisée **`custom`** (durée, seuil fantôme, prix de l'Étoile et de Boo, gains/pertes Bleue/Rouge, limite d'inventaire, récompenses d'énigme, catégories d'étoiles bonus, activation/prix/canal de chaque objet et événements optionnels). La commande `/documentation` reflète automatiquement les règles effectives de la saison en cours.
+
 ---
 
 ## ⏰ Cycle quotidien (heure de Paris)
