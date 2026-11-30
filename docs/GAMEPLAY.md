@@ -18,7 +18,7 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 
 ## ⏰ Cycle quotidien (heure de Paris — configurable via `/admin planning`)
 
-> **Planning configurable (`GamePlanning`)** : Les jours et horaires ci-dessous sont ceux par défaut (`DEFAULT_PLANNING`). Le Maître du Jeu peut les consulter (`/admin planning voir`), les adapter à tout moment hors énigme active (`/admin planning modifier`, avec réarmement immédiat des crons et annonce) ou restaurer le planning par défaut (`/admin planning reinitialiser`). La commande `/documentation` reflète automatiquement les horaires effectifs.
+> **Planning configurable (`GamePlanning`)** : Les jours et horaires ci-dessous sont ceux par défaut (`DEFAULT_PLANNING`). Le Maître du Jeu peut les consulter (`/admin planning voir`), les adapter à tout moment hors énigme active ou paris ouverts (`/admin planning modifier`, avec réarmement immédiat des crons et annonce) ou restaurer le planning par défaut (`/admin planning reinitialiser`). La commande `/documentation` reflète automatiquement les horaires effectifs.
 
 | Heure (par défaut) | Événement |
 | :--- | :--- |

@@ -228,15 +228,7 @@ export async function settleBets(random: Random = Math.random): Promise<BetResul
 
 /** Atomically claim an unpublished hint before sending it outside the game lock. */
 export async function claimHint(index: 1 | 2 | 3): Promise<string | null> {
-  return run(async transaction => {
-    const plateau = await Plateau.findByPk(1, { transaction });
-    if (!plateau || plateau.enigme_status !== 'active') return null;
-    const text = plateau[`enigme_indice${index}`];
-    if (!text || plateau[`indice${index}_publie`]) return null;
-    plateau[`indice${index}_publie`] = true;
-    await plateau.save({ transaction });
-    return text;
-  });
+  return (await claimHintDetails(index))?.text ?? null;
 }
 
 /** Claim an unpublished hint together with the active planning so the announcement uses the configured hint hour. */

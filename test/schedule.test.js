@@ -23,12 +23,17 @@ const adminService = require('../src/services/admin');
 const enigmaService = require('../src/services/enigma');
 const seasonService = require('../src/services/season');
 const marioTurn = require('../src/gamemodes/mario_party/turn');
+const ileTurn = require('../src/gamemodes/ile_defis/turn');
+const { interactions: ileInteractions } = require('../src/gamemodes/ile_defis/discord');
 const {
+  applyPlanningUpdate,
   getScheduledJobCount,
   handle17hTransition,
   handle15hReminder,
   handleSaturday8hReminder,
   handleSaturday10hBets,
+  handleSaturday21hBetsResult,
+  initCronJobsFromBoard,
   publishHint,
   rearmCronJobs,
   resumeAfterRestart,
@@ -41,6 +46,7 @@ const { createDispatcher } = require('../src/discord/router');
 const adminCommand = require('../src/commands/admin');
 const docCommand = require('../src/commands/documentation');
 const jouerCommand = require('../src/commands/jouer');
+const settingsCommand = require('../src/commands/settings');
 const { resetDevClock, setDevClock } = require('../src/utils/clock');
 const config = require('../src/config');
 
@@ -68,11 +74,11 @@ const CUSTOM_PLANNING = {
 
 function makeCommands() {
   const map = new Collection();
-  for (const cmd of [adminCommand, docCommand, jouerCommand]) map.set(cmd.data.name, cmd);
+  for (const cmd of [adminCommand, docCommand, jouerCommand, settingsCommand]) map.set(cmd.data.name, cmd);
   return map;
 }
 
-function makeSlash(commandName, { userId = config.mjUserId, group = null, subcommand = null, strings = {}, ints = {}, client } = {}) {
+function makeSlash(commandName, { userId = config.mjUserId, group = null, subcommand = null, strings = {}, ints = {}, bools = {}, client } = {}) {
   const calls = [];
   const interaction = {
     commandName,
@@ -95,6 +101,7 @@ function makeSlash(commandName, { userId = config.mjUserId, group = null, subcom
       getSubcommand: () => subcommand,
       getString: name => (name in strings ? strings[name] : null),
       getInteger: name => (name in ints ? ints[name] : null),
+      getBoolean: name => (name in bools ? bools[name] : null),
     },
     deferReply: async opts => { interaction.deferred = true; calls.push({ type: 'deferReply', opts }); },
     reply: async opts => { interaction.replied = true; calls.push({ type: 'reply', opts }); },
@@ -480,4 +487,128 @@ test('SCHED-02: /admin planning (MJ-only, voir/modifier/reinitialiser), open_bet
   const jouerReply = jouer.calls.find(c => c.type === 'editReply');
   const jouerText = JSON.stringify(jouerReply.opts.components.map(c => c.toJSON()));
   assert.match(jouerText, /C'est vendredi/);
+
+  // /admin planning modifier with 0 options is rejected cleanly
+  const emptyMod = makeSlash('admin', { group: 'planning', subcommand: 'modifier' });
+  await handleInteraction(emptyMod.interaction, dispatch);
+  assert.match(emptyMod.calls.at(-1).opts.content, /au moins un paramètre/);
+
+  // /admin planning modifier with partial patch preserves other custom fields
+  const partialMod = makeSlash('admin', {
+    group: 'planning',
+    subcommand: 'modifier',
+    ints: { rappel_enigme: 15, publication: 19, cloture: 23 },
+  });
+  await handleInteraction(partialMod.interaction, dispatch);
+  const partialSaved = resolvePlanning(await Plateau.findByPk(1));
+  assert.deepEqual(partialSaved.enigma.days, [1, 2, 3, 4]);
+  assert.equal(partialSaved.enigma.reminderHour, 15);
+  assert.equal(partialSaved.enigma.publishHour, 19);
+  assert.equal(partialSaved.enigma.closeHour, 23);
+  assert.deepEqual(partialSaved.bets, CUSTOM_PLANNING.bets);
+  assert.deepEqual(partialSaved.blackMarket, CUSTOM_PLANNING.blackMarket);
+
+  // /admin programmer_enigme modal hint labels follow active planning (20h, 21h, 22h)
+  const progModal = makeSlash('admin', { subcommand: 'programmer_enigme', strings: { reponse: 'soleil' } });
+  await handleInteraction(progModal.interaction, dispatch);
+  const modalCall = progModal.calls.find(c => c.type === 'showModal');
+  assert.ok(modalCall, 'programmer_enigme must open a modal');
+  const modalJson = JSON.stringify(modalCall.modal.toJSON());
+  assert.match(modalJson, /Indice 20h/);
+  assert.match(modalJson, /Indice 21h/);
+  assert.match(modalJson, /Indice 22h/);
+
+  // /settings displays the configured reminder delta (19h - 15h = 4 heures avant)
+  const settings = makeSlash('settings', { userId: 'regular-player', bools: { rappel_tour: true } });
+  await handleInteraction(settings.interaction, dispatch);
+  const settingsReply = settings.calls.find(c => c.type === 'editReply');
+  const settingsJson = JSON.stringify(settingsReply.opts.embeds.map(e => e.toJSON()));
+  assert.match(settingsJson, /4 heures avant/);
+});
+
+test('SCHED-01/02: prototype keys rejected, BETS_OPEN guard, corrupted startup fallback, commentary timer preservation & ile_defis Dragon hour', async t => {
+  t.after(() => { stopCronJobs(); stopRestartTimer(); });
+
+  // Prototype keys must not pass parseWeekdaysInput
+  for (const bad of ['toString', 'constructor', 'valueOf', '__proto__']) {
+    assert.throws(() => parseWeekdaysInput(bad), code('PLANNING'));
+  }
+
+  await sequelize.sync({ force: true });
+  await Plateau.create({ id: 1, tour: 2, enigme_status: 'finished', game_mode: 'mario_party', mode_data: { paris_ouverts: true }, planning: CUSTOM_PLANNING });
+
+  // Refused while bets are open (both updatePlanning and resetPlanning)
+  await assert.rejects(adminService.updatePlanning({ bets: { day: 6 } }), code('BETS_OPEN'));
+  await assert.rejects(adminService.resetPlanning(), code('BETS_OPEN'));
+
+  // Race commentary timers survive rearmCronJobs / applyPlanningUpdate
+  await Joueur.create({ discord_id: 'bettor', pieces: 10, pari_coureurId: 0, pari_montant: 5 });
+  const raceMessages = [];
+  const mockClient = {
+    channels: { fetch: async () => ({ send: async msg => { raceMessages.push(String(msg)); } }) },
+  };
+  await handleSaturday21hBetsResult(mockClient, 35);
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(raceMessages.length, 1);
+  // Bets are now closed (paris_ouverts === false), so applyPlanningUpdate succeeds during commentary
+  const applied = await applyPlanningUpdate(mockClient, () => adminService.updatePlanning({ enigma: { reminderHour: 15 } }));
+  assert.equal(applied.enigma.reminderHour, 15);
+  assert.equal(getScheduledJobCount(), 11);
+  await new Promise(resolve => setTimeout(resolve, 180));
+  assert.equal(raceMessages.length, 4, 'Rearming crons must never cancel active race commentary timers');
+  assert.match(raceMessages[3], /REMPORTE LA COURSE/);
+
+  // Startup cron init falls back to DEFAULT_PLANNING if plateau.planning is corrupted (does not throw)
+  await sequelize.query("UPDATE plateau SET planning = '{\"enigma\":{\"days\":[]}}' WHERE id = 1");
+  const prevError = console.error;
+  const errorLogs = [];
+  console.error = (...args) => { errorLogs.push(args.map(String).join(' ')); };
+  let bootedPlanning;
+  try {
+    bootedPlanning = await initCronJobsFromBoard(mockClient);
+  } finally {
+    console.error = prevError;
+  }
+  assert.deepEqual(bootedPlanning, DEFAULT_PLANNING);
+  assert.equal(getScheduledJobCount(), 11);
+  assert.ok(errorLogs.some(l => l.includes('[ERROR]')));
+  // And resetPlanning still repairs it cleanly
+  assert.deepEqual(await adminService.resetPlanning(), DEFAULT_PLANNING);
+
+  // ile_defis Dragon victory carries custom publishHour without extra DB query in discord.ts
+  await Plateau.update({ game_mode: 'ile_defis', game_map: 'board_game_island', enigme_status: 'finished', mode_data: {}, planning: CUSTOM_PLANNING }, { where: { id: 1 } });
+  await Joueur.create({
+    discord_id: 'hero',
+    position: 50,
+    a_le_droit_de_jouer: false,
+    action_en_attente: { type: 'dragon', case: 50, token: 'tok' },
+    mode_data: { bonus_de: 'gold', double_lancer: false },
+  });
+  const direct = await ileTurn.resolveChallenge({ id: 'hero', username: 'hero' }, 'dragon', null, { random: () => 0.99 });
+  assert.equal(direct.success, true);
+  assert.equal(direct.publishHour, 18);
+
+  // Verify ile_defis/discord.ts renders the configured hour (18h) in both public & private messages
+  await Joueur.update({ action_en_attente: { type: 'dragon', case: 50, token: 'tok2' }, mode_data: { bonus_de: 'gold', double_lancer: false } }, { where: { discord_id: 'hero' } });
+  await Plateau.update({ mode_data: {} }, { where: { id: 1 } });
+  const origRandom = Math.random;
+  Math.random = () => 0.99;
+  const dragonPublic = [];
+  let dragonPrivate = '';
+  try {
+    await ileInteractions.handle({
+      customId: 'ile_tenter_dragon',
+      user: { id: 'hero', username: 'hero' },
+      client: { channels: { fetch: async () => ({ send: async msg => { dragonPublic.push(String(msg)); } }) } },
+      editReply: async payload => {
+        dragonPrivate = typeof payload === 'string'
+          ? payload
+          : JSON.stringify(payload.components ? payload.components.map(c => (typeof c.toJSON === 'function' ? c.toJSON() : c)) : payload);
+      },
+    });
+  } finally {
+    Math.random = origRandom;
+  }
+  assert.match(dragonPrivate, /officiellement à 18h/);
+  assert.match(dragonPublic[0], /clôturée à 18h/);
 });

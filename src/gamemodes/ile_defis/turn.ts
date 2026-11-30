@@ -1,6 +1,7 @@
 import { saveTurnSnapshot } from '../../game/snapshot';
 import { at } from '../../domain/types';
 import { islandPending, parseIslandBoardData } from '../../domain/persisted';
+import { resolvePlanning } from '../../domain/schedule';
 import { Op, Transaction } from 'sequelize';
 import { Joueur, Plateau, sequelize } from '../../db/models';
 import { BoardCase, GameRuleError, JsonObject, IlePending, Random, newToken, randomInt } from '../../domain/types';
@@ -187,7 +188,7 @@ export async function startTurn(actor: Actor, options: Options = {}): Promise<{ 
   });
 }
 
-export interface ChallengeResult { stop: IleStop; roll: number; success: boolean; fellTo?: number; target?: number; move: MoveOutcome | null }
+export interface ChallengeResult { stop: IleStop; roll: number; success: boolean; fellTo?: number; target?: number; publishHour?: number; move: MoveOutcome | null }
 
 /** Resolve the pending obstacle (gate, cascade, dragon, vine) or crossroads choice. */
 export async function resolveChallenge(actor: Actor, stop: IleStop, choice: number | null, options: Options = {}): Promise<ChallengeResult> {
@@ -245,7 +246,8 @@ export async function resolveChallenge(actor: Actor, stop: IleStop, choice: numb
       saveBoardData(plateau, { ...data, gagnants_dragon: [...data.gagnants_dragon, joueur.discord_id] });
       await plateau.save({ transaction });
     }
-    return endTurn({ stop, roll, success });
+    const publishHour = success ? resolvePlanning(plateau).enigma.publishHour : undefined;
+    return endTurn({ stop, roll, success, publishHour });
   });
 }
 

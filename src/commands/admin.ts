@@ -27,7 +27,7 @@ import {
 } from '../domain/season-config';
 import { GameRuleError } from '../domain/types';
 import { endSeason } from '../game/endgame';
-import { handleSaturday10hBets, handleSunday11hBlackMarket, rearmCronJobs } from '../game/cron';
+import { applyPlanningUpdate, handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
 import { isSaturdayBeforeBetsEnd } from '../services/season';
@@ -286,8 +286,7 @@ async function handlePlanningCommand(interaction: ChatInputCommandInteraction, s
   }
   if (subcommand === 'modifier') {
     const patch = buildPlanningPatch(interaction);
-    const updated = await adminService.updatePlanning(patch);
-    await rearmCronJobs(interaction.client, updated);
+    const updated = await applyPlanningUpdate(interaction.client, () => adminService.updatePlanning(patch));
     console.log(`[ADMIN] Planning mis à jour par ${interaction.user.id}.`);
     await editReply(interaction, {
       content: '✅ Planning mis à jour et crons réarmés sans redémarrage.',
@@ -297,8 +296,7 @@ async function handlePlanningCommand(interaction: ChatInputCommandInteraction, s
     return;
   }
   if (subcommand === 'reinitialiser') {
-    const updated = await adminService.resetPlanning();
-    await rearmCronJobs(interaction.client, updated);
+    const updated = await applyPlanningUpdate(interaction.client, () => adminService.resetPlanning());
     console.log(`[ADMIN] Planning réinitialisé par défaut par ${interaction.user.id}.`);
     await editReply(interaction, {
       content: '✅ Planning réinitialisé aux valeurs par défaut et crons réarmés.',

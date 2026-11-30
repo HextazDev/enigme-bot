@@ -389,9 +389,8 @@ export function formatWeekdayCapitalized(day: number): string {
 }
 
 export function formatWeekdays(days: readonly number[]): string {
-  const sorted = [...days].sort((a, b) => a - b);
   // Display Mon..Fri as "Lun-Ven" when contiguous and length >= 3
-  const monFirst = sorted.map(d => (d === 0 ? 7 : d)).sort((a, b) => a - b);
+  const monFirst = days.map(d => (d === 0 ? 7 : d)).sort((a, b) => a - b);
   const contiguous = monFirst.length >= 3 && monFirst.every((d, i) => i === 0 || d === (monFirst[i - 1] ?? 0) + 1);
   if (contiguous) {
     const first = monFirst[0]! % 7;
@@ -418,7 +417,7 @@ export function formatMinuteBefore(hour: number): string {
 
 function parseSingleDay(raw: string): number {
   const key = raw.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  if (!(key in WEEKDAY_ALIASES)) fail(`jour inconnu "${raw.trim()}". Utilise ex: lun-ven ou 1,2,3,4,5.`);
+  if (!Object.hasOwn(WEEKDAY_ALIASES, key)) fail(`jour inconnu "${raw.trim()}". Utilise ex: lun-ven ou 1,2,3,4,5.`);
   return WEEKDAY_ALIASES[key]!;
 }
 

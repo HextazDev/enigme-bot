@@ -3,8 +3,8 @@ import { ids } from '../../discord/custom-ids';
 import { editGameReply } from '../../discord/game-view';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Client } from 'discord.js';
 import { Op } from 'sequelize';
-import { Joueur, Plateau } from '../../db/models';
-import { formatHour, resolvePlanning } from '../../domain/schedule';
+import { Joueur } from '../../db/models';
+import { DEFAULT_PLANNING, formatHour } from '../../domain/schedule';
 import { GameRuleError } from '../../domain/types';
 import { announce, announceWithBoard } from '../../discord/channels';
 import { armPendingTimer, clearPendingTimer } from '../../discord/pending-timers';
@@ -77,8 +77,7 @@ async function handle(i: GameComponent): Promise<boolean> {
     const stop = id.startsWith('ile_direction_') ? 'intersection' : ids.islandChallenge.decode(id);
     const choice = stop === 'intersection' ? ids.islandDirection.decode(id) : null;
     const result = await turn.resolveChallenge(actor, stop, choice);
-    const publishHour = stop === 'dragon' && result.success ? resolvePlanning(await Plateau.findByPk(1)).enigma.publishHour : null;
-    const { publicText, privateText } = describe(mention, result, publishHour);
+    const { publicText, privateText } = describe(mention, result);
     await editGameReply(i, { content: privateText, components: [] });
     await announce(i.client, publicText);
     if (result.move) await present(i.client, actor, result.move, i);
@@ -95,7 +94,7 @@ async function handle(i: GameComponent): Promise<boolean> {
   return true;
 }
 
-function describe(mention: string, r: turn.ChallengeResult, publishHour: number | null): { publicText: string; privateText: string } {
+function describe(mention: string, r: turn.ChallengeResult): { publicText: string; privateText: string } {
   switch (r.stop) {
     case 'intersection':
       return r.success
@@ -113,7 +112,7 @@ function describe(mention: string, r: turn.ChallengeResult, publishHour: number 
         ? { publicText: `🌊✨ **EXPLOIT DE LA CASCADE !** **${mention}** a obtenu un **${r.roll}** et a désactivé le piège de la Cascade pour tout le monde ! 🛡️👏`, privateText: `🌊✨ **Succès !** Tu as fait un **${r.roll}** et traversé la cascade ! Ton déplacement continue.` }
         : { publicText: `🌊💦 **PLOUF !** **${mention}** a fait un **${r.roll}** (il fallait 3+) et s'est fait emporter par la Cascade ! Il est ramené à la case **${r.fellTo}** et son tour prend fin !`, privateText: `🌊💦 **Plouf !** Tu as fait un **${r.roll}**. Tu tombes dans l'eau et es ramené à la case **${r.fellTo}** ! Ton tour est terminé.` };
     case 'dragon': {
-      const hourLabel = formatHour(publishHour ?? resolvePlanning(null).enigma.publishHour);
+      const hourLabel = formatHour(r.publishHour ?? DEFAULT_PLANNING.enigma.publishHour);
       return r.success
         ? { publicText: `🏆🐉 **LE DRAGON EST TERRASSÉ !** **${mention}** a battu le Dragon avec un score héroïque de **${r.roll}** ! La saison sera clôturée à ${hourLabel} ! 🐉👑`, privateText: `🏆🐉 **FÉLICITATIONS !** Tu as terrassé le Dragon avec un score de ${r.roll} ! La victoire finale sera annoncée officiellement à ${hourLabel} !` }
         : { publicText: `😢 **ÉCHEC !** **${mention}** a attaqué le Dragon mais son score de **${r.roll}** était insuffisant. Il retentera demain !`, privateText: `😢 **Échec...** Ton score de ${r.roll} n'a pas suffi à battre le Dragon. Tu pourras retenter demain !` };

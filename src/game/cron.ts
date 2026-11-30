@@ -41,8 +41,11 @@ function schedule(expression: string, callback: () => Promise<unknown>): void {
 export function getScheduledJobCount(): number {
   return scheduledJobs.length;
 }
-export function stopCronJobs(): void {
+function destroyScheduledJobs(): void {
   for (const job of scheduledJobs.splice(0)) void job.destroy();
+}
+export function stopCronJobs(): void {
+  destroyScheduledJobs();
   for (const timer of activeCommentaryTimers) clearTimeout(timer);
   activeCommentaryTimers.clear();
 }
@@ -180,7 +183,7 @@ function pause(ms: number): Promise<void> {
   });
 }
 /** Bet day closing: payouts are committed first; the race commentary only follows. */
-export async function handleSaturday21hBetsResult(client: ChannelHost): Promise<void> {
+export async function handleSaturday21hBetsResult(client: ChannelHost, pauseMs = 3000): Promise<void> {
   const result = await season.settleBets();
   if (!result) return;
   await afterGameAction(async () => {
@@ -194,11 +197,11 @@ export async function handleSaturday21hBetsResult(client: ChannelHost): Promise<
     // Commentary runs outside the game lock: timers are tracked and cleared on shutdown.
     void (async () => {
       await channel.send('🏁 **LA COURSE DE YOSHIS COMMENCE !** 🏁');
-      await pause(3000);
+      await pause(pauseMs);
       await channel.send('Les Yoshis sont dans le dernier virage...');
-      await pause(3000);
+      await pause(pauseMs);
       await channel.send("C'est très serré !");
-      await pause(3000);
+      await pause(pauseMs);
       await channel.send(message);
     })().catch(error => console.error('[ERROR] Annonce de la course :', error));
   });
@@ -253,7 +256,7 @@ export async function handleModalPari(interaction: ModalSubmitInteraction): Prom
 }
 
 export function initCronJobs(client: CronClient, planning: GamePlanning = DEFAULT_PLANNING): void {
-  stopCronJobs();
+  destroyScheduledJobs();
   const expr = cronExpressions(planning);
   schedule(expr.enigmaReminder, () => handle15hReminder(client));
   schedule(expr.betsReminder, () => handleSaturday8hReminder(client));
@@ -271,10 +274,34 @@ export function initCronJobs(client: CronClient, planning: GamePlanning = DEFAUL
   });
 }
 
+/** Load persisted planning (falling back to DEFAULT_PLANNING on DB corruption) and arm all cron jobs under lock. */
+export async function initCronJobsFromBoard(client: CronClient): Promise<GamePlanning> {
+  return withScheduledLock('cron-init', async () => {
+    let planning: GamePlanning = DEFAULT_PLANNING;
+    try {
+      const plateau = await Plateau.findByPk(1, { attributes: ['id', 'planning'] });
+      planning = resolvePlanning(plateau);
+    } catch (error) {
+      console.error('[ERROR] Chargement du planning au démarrage impossible, repli sur le planning par défaut :', error);
+    }
+    initCronJobs(client, planning);
+    return planning;
+  });
+}
+
 /** Rebuild all cron jobs safely under the global lock (re-entrant inside interactions, queued outside). */
 export async function rearmCronJobs(client: CronClient, planning: GamePlanning): Promise<void> {
   await withGameLock('cron-rearm', async () => {
     initCronJobs(client, planning);
+  }, true);
+}
+
+/** Persist a new planning and immediately rearm cron jobs under a single global lock (prevents DB/cron ordering races). */
+export async function applyPlanningUpdate(client: CronClient, persist: () => Promise<GamePlanning>): Promise<GamePlanning> {
+  return withGameLock('cron-rearm', async () => {
+    const updated = await persist();
+    initCronJobs(client, updated);
+    return updated;
   }, true);
 }
 
