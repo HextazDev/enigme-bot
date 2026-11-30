@@ -6,7 +6,7 @@ import { marioPending } from '../../domain/persisted';
 import { Op, Transaction } from 'sequelize';
 import { Joueur, Plateau, sequelize } from '../../db/models';
 import { BoardCase, GameRuleError, Item, MarioPending, Random, isTrap, newToken, pick, randomInt } from '../../domain/types';
-import { withGameLock, withScheduledLock } from '../../game/transaction';
+import { withGameLock } from '../../game/transaction';
 import { getActiveBoardCases } from '../registry';
 import { gameNow } from '../../utils/clock';
 import { parisClock } from '../../utils/time';
@@ -120,7 +120,7 @@ function legacyStop({ joueur, plateau, cases }: State): MarioStop | null {
  */
 export async function recoverLegacyPending(options: Options = {}): Promise<string[]> {
   const opts = withDefaults(options);
-  return withScheduledLock('restart', () => sequelize.transaction(async transaction => {
+  return withGameLock('restart', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status === 'season_ended') return [];
     const cases = getActiveBoardCases(plateau);
@@ -134,7 +134,7 @@ export async function recoverLegacyPending(options: Options = {}): Promise<strin
       recovered.push(joueur.discord_id);
     }
     return recovered;
-  }));
+  }), true);
 }
 
 /** Resume a movement interrupted without a pending choice (closed shop on the last turn). */

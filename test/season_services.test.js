@@ -83,14 +83,61 @@ test('the black market opens once per Paris day for non-ghost players only (idem
   assert.deepEqual([second.opened, second.tour], [false, 6]);
 });
 
-test('BET-01: re-running openBets while already open never wipes existing bets', async () => {
-  await setup();
-  await Joueur.create({ discord_id: 'a', pieces: 20 });
+test('BET-01: re-running openBets never wipes bets or re-applies ghost rules, and tour 0 after /admin start is eligible', async () => {
+  await setup({ tour: 0, enigme_status: 'finished' });
+  await Joueur.create({ discord_id: 'a', pieces: 20, jours_inactifs: 1, a_joue_ce_tour: false });
   assert.equal((await season.openBets()).opened, true);
+  assert.equal((await Joueur.findByPk('a')).jours_inactifs, 2, 'ghost rules applied once');
+  assert.equal((await Joueur.findByPk('a')).est_fantome, false);
   await season.placeBet('a', 1, 10);
   assert.equal((await season.openBets()).opened, false);
   const a = await Joueur.findByPk('a');
-  assert.deepEqual([a.pari_coureurId, a.pari_montant], [1, 10]);
+  assert.deepEqual([a.pari_coureurId, a.pari_montant, a.jours_inactifs, a.est_fantome], [1, 10, 2, false]);
+});
+
+test('BET-01: canOpenBets and openBets reject active enigmas, MAX_TOURS, ended seasons, and ile_defis', async () => {
+  assert.equal(season.canOpenBets(null), false);
+  assert.equal(season.canOpenBets(undefined), false);
+
+  await setup({ tour: 5, enigme_status: 'active' });
+  assert.equal(season.canOpenBets(await Plateau.findByPk(1)), false);
+  assert.equal((await season.openBets()).opened, false);
+
+  await setup({ tour: season.MAX_TOURS, enigme_status: 'finished' });
+  assert.equal(season.canOpenBets(await Plateau.findByPk(1)), false);
+  assert.equal((await season.openBets()).opened, false);
+
+  await setup({ tour: 5, enigme_status: 'season_ended' });
+  assert.equal(season.canOpenBets(await Plateau.findByPk(1)), false);
+
+  await setup({ tour: 5, enigme_status: 'finished', game_mode: 'ile_defis', game_map: 'board_game_island' });
+  assert.equal(season.canOpenBets(await Plateau.findByPk(1)), false);
+
+  await setup({ tour: 0, enigme_status: 'finished', game_mode: 'mario_party' });
+  assert.equal(season.canOpenBets(await Plateau.findByPk(1)), true);
+});
+
+test('BET-01: Saturday bet windows handle CEST (summer) and CET (winter) Paris boundaries', () => {
+  // Summer (CEST = UTC+2): Saturday 2026-10-10
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-10T07:59:00Z')), false); // Sat 09:59 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-10T08:00:00Z')), true);  // Sat 10:00 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-10T18:59:00Z')), true);  // Sat 20:59 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-10T19:00:00Z')), false); // Sat 21:00 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-09T12:00:00Z')), false); // Fri 14:00 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-11T10:00:00Z')), false); // Sun 12:00 CEST
+
+  // Winter (CET = UTC+1): Saturday 2026-11-14
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-11-14T08:59:00Z')), false); // Sat 09:59 CET
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-11-14T09:00:00Z')), true);  // Sat 10:00 CET
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-11-14T19:59:00Z')), true);  // Sat 20:59 CET
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-11-14T20:00:00Z')), false); // Sat 21:00 CET
+
+  // Manual MJ window (Saturday 00:00..20:59 Paris)
+  assert.equal(season.isSaturdayBeforeBetsEnd(new Date('2026-10-10T07:00:00Z')), true);  // Sat 09:00 CEST
+  assert.equal(season.isSaturdayBeforeBetsEnd(new Date('2026-10-10T19:00:00Z')), false); // Sat 21:00 CEST
+  assert.equal(season.isSaturdayBeforeBetsEnd(new Date('2026-11-14T19:59:00Z')), true);  // Sat 20:59 CET
+  assert.equal(season.isSaturdayBeforeBetsEnd(new Date('2026-11-14T20:00:00Z')), false); // Sat 21:00 CET
+  assert.equal(season.isSaturdayBeforeBetsEnd(new Date('2026-10-09T18:00:00Z')), false); // Fri 20:00 CEST
 });
 
 test('GAME-01: isSaturdayClosed allows Saturday before 10h Paris and closes at 10h or when paris_ouverts is true', () => {

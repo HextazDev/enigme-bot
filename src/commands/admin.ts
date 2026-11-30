@@ -3,9 +3,10 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteracti
 import { Joueur, Plateau } from '../db/models';
 import { GameRuleError } from '../domain/types';
 import { endSeason } from '../game/endgame';
-import { handleSunday11hBlackMarket } from '../game/cron';
+import { handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
+import { isSaturdayBeforeBetsEnd } from '../services/season';
 import { announce } from '../discord/channels';
 import { clearPendingTimer } from '../discord/pending-timers';
 import { parisClock } from '../utils/time';
@@ -38,6 +39,7 @@ export const data = new SlashCommandBuilder()
   .addSubcommand(s => s.setName('tour').setDescription('Définit le numéro du tour actuel.')
     .addIntegerOption(o => o.setName('numero').setDescription('Le numéro du tour (0 à 30)').setRequired(true).setMinValue(0).setMaxValue(30)))
   .addSubcommand(s => s.setName('open_black_market').setDescription("Force l'ouverture du Marché Noir (utile si le cron a planté le dimanche)."))
+  .addSubcommand(s => s.setName('open_bets').setDescription("Force l'ouverture des paris du samedi (utile si le cron de 10h a été manqué)."))
   .addSubcommand(s => s.setName('annuler_tour').setDescription("Annule le tour en cours d'un joueur et le remet à son état initial.")
     .addUserOption(o => o.setName('joueur').setDescription('Le joueur concerné').setRequired(true)));
 
@@ -156,6 +158,13 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       console.log(`[ADMIN] Marché Noir ouvert manuellement par ${interaction.user.id}.`);
       await editReply(interaction, '✅ Le Marché Noir a été ouvert manuellement avec succès et tous les joueurs ont été débloqués.');
       return;
+    case 'open_bets': {
+      if (!isSaturdayBeforeBetsEnd()) throw new GameRuleError('NOT_SATURDAY', 'Cette commande ne peut être utilisée que le samedi avant 21h !');
+      if (!await handleSaturday10hBets(interaction.client, true)) throw new GameRuleError('CLOSED', 'Les paris ne sont pas disponibles (déjà ouverts, énigme en cours, saison inactive ou mode sans boutique).');
+      console.log(`[ADMIN] Paris du samedi ouverts manuellement par ${interaction.user.id}.`);
+      await editReply(interaction, '✅ Les paris du samedi ont été ouverts manuellement avec succès.');
+      return;
+    }
     case 'annuler_tour': {
       const userId = target().id;
       const { tour } = await adminService.undoTurn(userId);

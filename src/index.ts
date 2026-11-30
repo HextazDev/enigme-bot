@@ -1,27 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Client, Collection, Events, GatewayIntentBits, Options } from 'discord.js';
-import { Plateau, sequelize } from './db/models';
+import { sequelize } from './db/models';
 import { migrate } from './db/migrations';
 import { handleInteraction } from './discord/interaction';
 import { Command, CommandRegistry, commandEnabled, createDispatcher } from './discord/router';
 import { clearAllPendingTimers } from './discord/pending-timers';
-import { initCronJobs, publishHint, stopCronJobs } from './game/cron';
+import { initCronJobs, resumeAfterRestart, stopCronJobs, stopRestartTimer } from './game/cron';
 import { flushEndgameDelays } from './game/endgame';
-import { triggerEnigmaEnd } from './game/enigma';
-import { drainGameQueue, withScheduledLock } from './game/transaction';
-import { getActiveInteractions } from './gamemodes/registry';
-import { gameNow } from './utils/clock';
+import { drainGameQueue } from './game/transaction';
 import { startKumaHeartbeat, stopKumaHeartbeat } from './utils/health';
-import { parisClock } from './utils/time';
 import config = require('./config');
 
 declare module 'discord.js' {
   interface Client { commands: CommandRegistry }
 }
 
-const MAX_TIMEOUT_MS = 2_147_483_647;
-let restartEnigmaTimer: NodeJS.Timeout | null = null;
 let shuttingDown = false;
 
 process.on('unhandledRejection', error => console.error('[ERROR] Promesse rejetée non interceptée :', error));
@@ -54,34 +48,6 @@ client.on(Events.ShardDisconnect, () => console.warn('[WARN] Déconnecté de Dis
 client.on(Events.ShardReconnecting, () => console.warn('[WARN] Reconnexion à Discord...'));
 client.on(Events.ShardResume, () => console.log('[HEALTH] Connexion Discord reprise.'));
 
-/** After a restart: close an overdue enigma, publish missed hints and re-arm the timers of pending choices. */
-async function resumeAfterRestart(): Promise<void> {
-  const plateau = await withScheduledLock('restart', async () => {
-    let board = await Plateau.findByPk(1);
-    if (!board) board = await Plateau.create({ id: 1, position_etoile: 1, pieges_actifs: [] });
-    await getActiveInteractions(board).rearmTimers(client);
-    return board;
-  });
-  if (plateau.enigme_status !== 'active' || !plateau.fin_enigme_timestamp) return;
-  const remaining = Number(plateau.fin_enigme_timestamp) - gameNow().getTime();
-  if (remaining <= 0) {
-    console.log("[CRON] Redémarrage : l'énigme aurait dû se clôturer, clôture immédiate.");
-    await withScheduledLock('restart', () => triggerEnigmaEnd(client));
-    return;
-  }
-  console.log(`[CRON] Redémarrage : fin de l'énigme dans ${Math.floor(remaining / 60000)} minutes.`);
-  if (restartEnigmaTimer) clearTimeout(restartEnigmaTimer);
-  restartEnigmaTimer = setTimeout(() => {
-    restartEnigmaTimer = null;
-    withScheduledLock('restart', () => triggerEnigmaEnd(client)).catch(error => console.error("[ERROR] Clôture de l'énigme :", error));
-  }, Math.min(remaining, MAX_TIMEOUT_MS));
-  restartEnigmaTimer.unref();
-  const { hour } = parisClock();
-  for (const index of [1, 2, 3] as const) {
-    if (hour >= 17 + index) await withScheduledLock('restart', () => publishHint(client, index));
-  }
-}
-
 const dispatch = createDispatcher(client.commands);
 let interactionsBound = false;
 function bindInteractions(): void {
@@ -97,7 +63,11 @@ function bindInteractions(): void {
 client.once(Events.ClientReady, async ready => {
   console.log(`[HEALTH] Prêt ! Connecté en tant que ${ready.user.tag}`);
   try {
-    await resumeAfterRestart();
+    await resumeAfterRestart(client);
+  } catch (error) {
+    console.error('[ERROR] Reprise après redémarrage :', error);
+  }
+  try {
     initCronJobs(client);
     startKumaHeartbeat(client);
     bindInteractions();
@@ -112,9 +82,9 @@ function shutdown(signal: string): void {
   console.log(`[HEALTH] ${signal} reçu, arrêt propre...`);
   stopKumaHeartbeat();
   stopCronJobs();
+  stopRestartTimer();
   clearAllPendingTimers();
   flushEndgameDelays();
-  if (restartEnigmaTimer) { clearTimeout(restartEnigmaTimer); restartEnigmaTimer = null; }
   drainGameQueue()
     .then(() => client.destroy())
     .then(() => sequelize.close())

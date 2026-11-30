@@ -234,4 +234,110 @@ test('CRON-16: modal_programmer_enigme announces the real next publication date 
   assert.match(contents(friModal.calls).join('\n'), /\*\*lundi 12\/10 à 17h\*\*/);
 });
 
+test('BET-01: /admin open_bets validates MJ, Saturday < 21h, idempotence, and publishes bet buttons', async t => {
+  const adminCmd = require('../src/commands/admin');
+  const config = require('../src/config');
+  await sequelize.sync({ force: true });
+  await Plateau.create({ id: 1, tour: 2, enigme_status: 'finished', game_mode: 'mario_party', game_map: 'night_sky' });
+  await Joueur.create({ discord_id: 'p1', pieces: 20, jours_inactifs: 1, a_joue_ce_tour: false });
+  const adminDispatch = createDispatcher(new Collection([['admin', adminCmd]]));
+  const makeAdminCmd = (userId = config.mjUserId) => {
+    const calls = [];
+    return {
+      calls, commandName: 'admin', client, deferred: false, replied: false,
+      user: { id: userId, username: 'MJ' },
+      options: { getSubcommand: () => 'open_bets' },
+      isRepliable: () => true, isMessageComponent: () => false, isChatInputCommand: () => true,
+      isButton: () => false, isStringSelectMenu: () => false, isModalSubmit: () => false,
+      deferReply: async function (opts) { calls.push(['defer', opts]); this.deferred = true; },
+      reply: async function (payload) { calls.push(['reply', payload]); this.replied = true; },
+      editReply: async function (payload) { calls.push(['edit', payload]); this.replied = true; },
+      followUp: async payload => { calls.push(['follow', payload]); },
+    };
+  };
+
+  // Non-MJ refused at boundary
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-10T10:25:00Z') }); // Sat 12:25 CEST
+  const intruder = makeAdminCmd('not-mj');
+  await handleInteraction(intruder, adminDispatch);
+  assert.match(intruder.calls[0][1].content, /Maître du Jeu/);
+  assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, undefined);
+
+  // Non-Saturday refused
+  t.mock.timers.setTime(new Date('2026-10-09T12:00:00Z').getTime()); // Fri 14:00 CEST
+  await assert.rejects(adminDispatch(makeAdminCmd()), error => error.code === 'NOT_SATURDAY');
+
+  // Saturday at 21:00 Paris refused
+  t.mock.timers.setTime(new Date('2026-10-10T19:00:00Z').getTime()); // Sat 21:00 CEST
+  await assert.rejects(adminDispatch(makeAdminCmd()), error => error.code === 'NOT_SATURDAY');
+
+  // Saturday 09:00 Paris (< 10h) succeeds for manual /admin open_bets and carries the manual MJ label
+  t.mock.timers.setTime(new Date('2026-10-10T07:00:00Z').getTime());
+  const before = sent.length;
+  const ok = makeAdminCmd();
+  await handleInteraction(ok, adminDispatch);
+  assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, true);
+  assert.equal((await Joueur.findByPk('p1')).jours_inactifs, 2);
+  const posted = sent.slice(before).find(msg => typeof msg === 'object' && msg.components);
+  assert.ok(posted, 'must publish the bet announcement with buttons');
+  assert.match(posted.content, /Action manuelle du MJ/);
+  assert.equal(posted.components[0].toJSON().components.length, 5);
+  assert.match(content(ok.calls.find(([kind]) => kind === 'edit')[1]), /paris/i);
+
+  // Second call while already open refuses with CLOSED and does not re-apply ghost rules
+  const beforeAgain = sent.length;
+  await assert.rejects(adminDispatch(makeAdminCmd()), error => error.code === 'CLOSED');
+  assert.equal(sent.length, beforeAgain);
+  assert.equal((await Joueur.findByPk('p1')).jours_inactifs, 2);
+
+  // Active enigma, ile_defis, and season_ended all refuse with CLOSED
+  t.mock.timers.setTime(new Date('2026-10-10T10:25:00Z').getTime());
+  await Plateau.update({ enigme_status: 'active', mode_data: {} }, { where: { id: 1 } });
+  await assert.rejects(adminDispatch(makeAdminCmd()), error => error.code === 'CLOSED');
+  await Plateau.update({ enigme_status: 'finished', game_mode: 'ile_defis', game_map: 'board_game_island', mode_data: {} }, { where: { id: 1 } });
+  await assert.rejects(adminDispatch(makeAdminCmd()), error => error.code === 'CLOSED');
+  await Plateau.update({ enigme_status: 'season_ended', game_mode: 'mario_party', game_map: 'night_sky', mode_data: {} }, { where: { id: 1 } });
+  await assert.rejects(adminDispatch(makeAdminCmd()), error => error.code === 'CLOSED');
+});
+
+test('BET-01: /admin start on Saturday 10h-21h opens bets in mario_party via handleInteraction, not in ile_defis or outside window', async t => {
+  const config = require('../src/config');
+  await sequelize.sync({ force: true });
+  await Plateau.create({ id: 1, tour: 0, enigme_status: 'season_ended' });
+  const confirm = customId => {
+    const c = component(customId);
+    c.user = { id: config.mjUserId, username: 'MJ' };
+    c.deferred = false;
+    c.isRepliable = () => true;
+    c.isMessageComponent = () => true;
+    c.deferUpdate = async function () { this.calls.push(['deferUpdate']); this.deferred = true; };
+    c.reply = async function (payload) { this.calls.push(['reply', payload]); this.replied = true; };
+    return c;
+  };
+
+  // Saturday 12:25 CEST + mario_party -> season announcement then bet buttons (ordered under global lock)
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-10T10:25:00Z') });
+  const beforeMario = sent.length;
+  await handleInteraction(confirm('admin_start_confirm::mario_party::standard::night_sky'), dispatch);
+  const marioBoard = await Plateau.findByPk(1);
+  assert.equal(marioBoard.tour, 0);
+  assert.equal(marioBoard.mode_data.paris_ouverts, true);
+  const marioSent = sent.slice(beforeMario);
+  assert.equal(marioSent.length, 2);
+  assert.match(String(marioSent[0]), /UNE NOUVELLE SAISON COMMENCE/);
+  assert.ok(typeof marioSent[1] === 'object' && marioSent[1].components, 'bet buttons posted after season start announcement');
+  assert.doesNotMatch(marioSent[1].content, /Action manuelle du MJ/);
+
+  // Saturday 12:25 CEST + ile_defis -> bets stay closed
+  const beforeIsland = sent.length;
+  await handleInteraction(confirm('admin_start_confirm::ile_defis::standard::board_game_island'), dispatch);
+  assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, undefined);
+  assert.ok(!sent.slice(beforeIsland).some(msg => typeof msg === 'object' && msg.components));
+
+  // Wednesday 12:00 CEST + mario_party -> bets stay closed
+  t.mock.timers.setTime(new Date('2026-10-07T10:00:00Z').getTime());
+  await handleInteraction(confirm('admin_start_confirm::mario_party::standard::night_sky'), dispatch);
+  assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, undefined);
+});
+
 test.after(() => sequelize.close());
