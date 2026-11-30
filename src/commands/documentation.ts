@@ -2,6 +2,16 @@ import { editReply } from '../discord/replies';
 import { ChatInputCommandInteraction, EmbedBuilder, SlashCommandBuilder } from 'discord.js';
 import { Plateau } from '../db/models';
 import {
+  formatHour,
+  formatMinuteBefore,
+  formatWeekday,
+  formatWeekdayCapitalized,
+  formatWeekdays,
+  hintHours,
+  resolvePlanning,
+  rewardBrackets,
+} from '../domain/schedule';
+import {
   BONUS_STAR_LABELS,
   lastTurnsThreshold,
   resolveAllItems,
@@ -15,10 +25,26 @@ export const data = new SlashCommandBuilder()
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const plateau = await Plateau.findByPk(1);
   const cfg = resolveSeasonConfig(plateau);
-  const [r1, r2, r3, r4] = cfg.economy.enigmaRewards;
-  const rewardsSlash = `${r1}/${r2}/${r3}/${r4}`;
+  const planning = resolvePlanning(plateau);
+  const rewards = cfg.economy.enigmaRewards;
+  const rewardsSlash = rewards.join('/');
   const threshold = lastTurnsThreshold(cfg.season.maxTours);
   const bonusNames = cfg.season.enabledBonusStars.map(id => BONUS_STAR_LABELS[id]).join(', ');
+
+  const publishLabel = formatHour(planning.enigma.publishHour);
+  const closeLabel = formatHour(planning.enigma.closeHour);
+  const [h1, h2, h3] = hintHours(planning);
+  const brackets = rewardBrackets(planning);
+  const rewardsByBracket = brackets.map(b => `**${rewards[b.index]} pièces** (${b.tranche})`).join(', ');
+  const enigmaDaysLabel = formatWeekdays(planning.enigma.days);
+  const betDayLabel = formatWeekday(planning.bets.day);
+  const betDayCap = formatWeekdayCapitalized(planning.bets.day);
+  const betOpenLabel = formatHour(planning.bets.openHour);
+  const betCloseLabel = formatHour(planning.bets.closeHour);
+  const bmDayLabel = formatWeekday(planning.blackMarket.day);
+  const bmDayCap = formatWeekdayCapitalized(planning.blackMarket.day);
+  const bmOpenLabel = formatHour(planning.blackMarket.openHour);
+  const beforePublishLabel = formatMinuteBefore(planning.enigma.publishHour);
 
   const allItems = resolveAllItems(cfg).filter(i => i.enabled);
   const normalItems = allItems.filter(i => !i.sundayOnly);
@@ -29,10 +55,10 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     .setColor('#3498db')
     .setDescription(
       `Le but du jeu est de récolter le plus d'**Étoiles ⭐** (les pièces 🪙 servent à départager en cas d'égalité).\n\n`
-      + `**1. L'Énigme du jour (17h-21h)**\n`
-      + `En semaine, l'énigme est publiée à **17h** et reste ouverte jusqu'à **21h**. Des indices sont publiés automatiquement à **18h**, **19h** et **20h**. Utilise \`/deviner [mot]\` pour proposer une réponse au MJ. Chaque participation rapporte **1 pièce** (max 3/jour), toutes les 30 minutes. Les récompenses sont dégressives : **${r1} pièces** (17h-18h), **${r2} pièces** (18h-19h), **${r3} pièces** (19h-20h), **${r4} pièces** (20h-21h). Le plateau est verrouillé pendant l'énigme et rouvre à 21h jusqu'à 17h le lendemain. Un joueur qui a trouvé ne peut plus deviner.\n\n`
+      + `**1. L'Énigme du jour (${publishLabel}-${closeLabel})**\n`
+      + `Les jours d'énigme (${enigmaDaysLabel}), l'énigme est publiée à **${publishLabel}** et reste ouverte jusqu'à **${closeLabel}**. Des indices sont publiés automatiquement à **${formatHour(h1)}**, **${formatHour(h2)}** et **${formatHour(h3)}**. Utilise \`/deviner [mot]\` pour proposer une réponse au MJ. Chaque participation rapporte **1 pièce** (max 3/jour), toutes les 30 minutes. Les récompenses sont dégressives : ${rewardsByBracket}. Le plateau est verrouillé pendant l'énigme et rouvre à ${closeLabel} jusqu'à ${publishLabel} le lendemain. Un joueur qui a trouvé ne peut plus deviner.\n\n`
       + `**2. Jouer sur le plateau**\n`
-      + `Tu as le droit à **1 lancer de dé par jour**. Le plateau est ouvert de **21h à 16h59** le lendemain. Tu pourras lancer un dé (1 à 10) et avancer sur le plateau. Garde l'œil ouvert, certaines intersections demandent de choisir son chemin !\n\n`
+      + `Tu as le droit à **1 lancer de dé par jour**. Le plateau est ouvert de **${closeLabel} à ${beforePublishLabel}** le lendemain. Tu pourras lancer un dé (1 à 10) et avancer sur le plateau. Garde l'œil ouvert, certaines intersections demandent de choisir son chemin !\n\n`
       + `**3. L'Étoile, la Boutique et Boo (Passer devant)**\n`
       + `L'Étoile se trouve sur une case du plateau. Si tu **passes devant** ou t'arrêtes dessus, ton déplacement se met en pause. Tu peux l'acheter pour **${cfg.economy.starPrice} pièces**. Ensuite, tu continues d'avancer. Même chose pour la Boutique ou le fantôme Boo ! Mieux encore : Certaines Zones Bonus sont verrouillées derrière un portail doré (case 46, 55), il te faudra posséder la Clé !\n\n`
       + `**4. Mode Fantôme 👻**\n`
@@ -70,24 +96,24 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       `Tu peux avoir maximum **${cfg.economy.inventoryLimit} objet(s)** dans ton inventaire. Tu peux en utiliser un avant de lancer ton dé.\n\n`
       + `${normalLines}\n\n`
       + (cfg.events.sundayBlackMarket
-        ? `*Objets exclusifs du Marché Noir (Dimanche) :*\n${sundayLines}`
-        : '*Le Marché Noir du dimanche est désactivé pour cette saison.*'),
+        ? `*Objets exclusifs du Marché Noir (${bmDayCap}) :*\n${sundayLines}`
+        : '*Le Marché Noir est désactivé pour cette saison.*'),
     );
 
   const embedEvents = new EmbedBuilder()
     .setTitle('📅 Événements Spéciaux')
     .setColor('#9b59b6')
     .setDescription(
-      `🧩 **En semaine (Lun-Ven) — Énigme**\n`
-      + `L'énigme est publiée à **17h** avec des indices à **18h**, **19h** et **20h**. Le plateau est verrouillé de 17h à 21h. À **21h**, l'énigme se clôture et le plateau rouvre jusqu'à 17h le lendemain. Les récompenses dépendent de l'heure de la bonne réponse (${rewardsSlash} pièces).\n\n`
-      + `🎰 **Samedi (Les Paris)**\n`
+      `🧩 **Jours d'énigme (${enigmaDaysLabel}) — Énigme**\n`
+      + `L'énigme est publiée à **${publishLabel}** avec des indices à **${formatHour(h1)}**, **${formatHour(h2)}** et **${formatHour(h3)}**. Le plateau est verrouillé de ${publishLabel} à ${closeLabel}. À **${closeLabel}**, l'énigme se clôture et le plateau rouvre jusqu'à ${publishLabel} le lendemain. Les récompenses dépendent de l'heure de la bonne réponse (${rewardsSlash} pièces).\n\n`
+      + `🎰 **${betDayCap} (Les Paris : ${betOpenLabel}-${betCloseLabel})**\n`
       + (cfg.events.saturdayBets
-        ? `Le samedi, il n'y a pas d'énigme ni de lancer de dé. À la place, tu peux parier tes pièces sur une course de Yoshis ! Le système fonctionne comme les prédictions Twitch : tu mises sur un Yoshi, et si ton Yoshi gagne, tu remportes une part du pot total proportionnelle à ta mise. (Mise max : 30 pièces. Un ticket gratuit de 3 pièces est offert à tous !)\n\n`
-        : `*Les paris du samedi sont désactivés pour cette saison.*\n\n`)
-      + `🏴‍☠️ **Dimanche (Marché Noir)**\n`
+        ? `Le ${betDayLabel}, il n'y a pas d'énigme ni de lancer de dé dès ${betOpenLabel}. À la place, tu peux parier tes pièces sur une course de Yoshis jusqu'à ${betCloseLabel} ! Le système fonctionne comme les prédictions Twitch : tu mises sur un Yoshi, et si ton Yoshi gagne, tu remportes une part du pot total proportionnelle à ta mise. (Mise max : 30 pièces. Un ticket gratuit de 3 pièces est offert à tous !)\n\n`
+        : `*Les paris du ${betDayLabel} sont désactivés pour cette saison.*\n\n`)
+      + `🏴‍☠️ **${bmDayCap} (Marché Noir dès ${bmOpenLabel})**\n`
       + (cfg.events.sundayBlackMarket
-        ? `Le dimanche, il n'y a pas d'énigme. La boutique classique est remplacée par le Marché Noir avec des objets exclusifs.`
-        : `*Le Marché Noir du dimanche est désactivé pour cette saison.*`),
+        ? `Le ${bmDayLabel}, il n'y a pas d'énigme. La boutique classique est remplacée par le Marché Noir avec des objets exclusifs.`
+        : `*Le Marché Noir du ${bmDayLabel} est désactivé pour cette saison.*`),
     );
 
   const embedCommands = new EmbedBuilder()
@@ -108,7 +134,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       + `**\`/settings\`**\n`
       + `Active ou désactive tes rappels automatiques en MP.\n\n`
       + `**\`/documentation\`**\n`
-      + `Affiche ce message avec toutes les règles effectives de la saison en cours !`,
+      + `Affiche ce message avec toutes les règles et le planning effectifs de la saison en cours !`,
     );
 
   await editReply(interaction, { embeds: [embedRegles, embedCases, embedObjets, embedEvents, embedCommands] });

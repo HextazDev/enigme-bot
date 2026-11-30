@@ -16,13 +16,15 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 
 ---
 
-## ⏰ Cycle quotidien (heure de Paris)
+## ⏰ Cycle quotidien (heure de Paris — configurable via `/admin planning`)
 
-| Heure | Événement |
+> **Planning configurable (`GamePlanning`)** : Les jours et horaires ci-dessous sont ceux par défaut (`DEFAULT_PLANNING`). Le Maître du Jeu peut les consulter (`/admin planning voir`), les adapter à tout moment hors énigme active (`/admin planning modifier`, avec réarmement immédiat des crons et annonce) ou restaurer le planning par défaut (`/admin planning reinitialiser`). La commande `/documentation` reflète automatiquement les horaires effectifs.
+
+| Heure (par défaut) | Événement |
 | :--- | :--- |
 | **17h** (lun-ven) | Publication de l'énigme programmée : le plateau se verrouille, le tour avance (+1). Sans énigme programmée, le tour avance et le plateau reste ouvert. Les joueurs n'ayant pas joué gagnent un jour d'inactivité. |
 | **18h, 19h, 20h** | Indices 1, 2 et 3. |
-| **21h** | Clôture : réponse et gagnants annoncés, les joueurs non fantômes peuvent jouer jusqu'au lendemain 17h. |
+| **21h** | Clôture : réponse et gagnants annoncés, les joueurs non fantômes peuvent jouer jusqu'à l'heure de publication suivante. |
 | **15h** | Rappel MP aux joueurs ayant activé `rappel_tour` (`/settings`) et n'ayant pas joué. |
 
 ### Énigme (`/deviner`)

@@ -7,6 +7,15 @@ import {
   resolveSeasonConfig,
   toPersistedSeasonConfig,
 } from '../domain/season-config';
+import {
+  DEFAULT_PLANNING,
+  GamePlanning,
+  GamePlanningInput,
+  formatHour,
+  resolvePlanning,
+  toPersistedPlanning,
+  validatePlanning,
+} from '../domain/schedule';
 import { at, JsonObject } from '../domain/types';
 import { Transaction } from 'sequelize';
 import { Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
@@ -89,6 +98,35 @@ export async function updateSeasonConfig(input: SeasonConfigInput | BuiltinSeaso
       );
     }
     await Plateau.update({ season_config: toPersistedSeasonConfig(next) }, { where: { id: 1 }, transaction });
+    return next;
+  });
+}
+
+/** Validate and persist a new (full or partial) game planning atomically. Refused while an enigma is active. */
+export async function updatePlanning(input: GamePlanningInput): Promise<GamePlanning> {
+  return run(async transaction => {
+    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'enigme_status', 'planning'], transaction });
+    if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
+    if (plateau.enigme_status === 'active') {
+      throw new GameRuleError('ACTIVE', "Impossible de modifier le planning pendant qu'une énigme est en cours. Attends sa clôture.");
+    }
+    const current = resolvePlanning(plateau);
+    const next = validatePlanning(input, current);
+    await Plateau.update({ planning: toPersistedPlanning(next) }, { where: { id: 1 }, transaction });
+    return next;
+  });
+}
+
+/** Reset the persisted planning back to DEFAULT_PLANNING. Loads scalar columns only so corrupted JSON can be repaired. */
+export async function resetPlanning(): Promise<GamePlanning> {
+  return run(async transaction => {
+    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'enigme_status'], transaction });
+    if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
+    if (plateau.enigme_status === 'active') {
+      throw new GameRuleError('ACTIVE', "Impossible de réinitialiser le planning pendant qu'une énigme est en cours. Attends sa clôture.");
+    }
+    const next = structuredClone(DEFAULT_PLANNING) as GamePlanning;
+    await Plateau.update({ planning: toPersistedPlanning(next) }, { where: { id: 1 }, transaction });
     return next;
   });
 }
@@ -215,7 +253,10 @@ export async function skipEnigma(): Promise<{ tour: number; maxTours: number }> 
   return run(async transaction => {
     const plateau = await requireBoard(transaction);
     if (plateau.enigme_status === 'season_ended') throw new GameRuleError('CLOSED', 'Aucune saison en cours.');
-    if (plateau.enigme_status === 'active') throw new GameRuleError('ACTIVE', "Une énigme est en cours : attends sa clôture à 21h.");
+    if (plateau.enigme_status === 'active') {
+      const closeHour = resolvePlanning(plateau).enigma.closeHour;
+      throw new GameRuleError('ACTIVE', `Une énigme est en cours : attends sa clôture à ${formatHour(closeHour)}.`);
+    }
     plateau.tour += 1;
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';

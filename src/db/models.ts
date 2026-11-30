@@ -8,6 +8,7 @@ import {
   assertArchivedPlayers,
 } from '../domain/history';
 import { assertPersistedSeasonConfig } from '../domain/season-config';
+import { assertPersistedPlanning } from '../domain/schedule';
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
 import sequelize = require('./database');
 import { JsonObject, PendingAction } from '../domain/types';
@@ -72,6 +73,7 @@ export class Plateau extends Model<InferAttributes<Plateau>, InferCreationAttrib
   declare mode_data: CreationOptional<JsonObject>;
   declare season_config: CreationOptional<JsonObject | null>;
   declare season_started_at: CreationOptional<Date | null>;
+  declare planning: CreationOptional<JsonObject | null>;
 }
 
 export class SeasonArchive extends Model<InferAttributes<SeasonArchive>, InferCreationAttributes<SeasonArchive>> {
@@ -354,6 +356,11 @@ Plateau.init({
     allowNull: true,
     defaultValue: null,
   },
+  planning: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    defaultValue: null,
+  },
 }, {
   sequelize,
   modelName: 'Plateau',
@@ -500,6 +507,9 @@ Plateau.addHook('afterFind', result => {
     if (!(plateau instanceof Plateau)) continue;
     if (Object.hasOwn(plateau.dataValues, 'season_config') && plateau.season_config !== null && plateau.season_config !== undefined) {
       assertPersistedSeasonConfig(plateau.season_config);
+    }
+    if (Object.hasOwn(plateau.dataValues, 'planning') && plateau.planning !== null && plateau.planning !== undefined) {
+      assertPersistedPlanning(plateau.planning);
     }
     if (!Object.hasOwn(plateau.dataValues, 'mode_data')) continue;
     const data = record(plateau.mode_data, 'données plateau');

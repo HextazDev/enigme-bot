@@ -1,14 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Client, Collection, Events, GatewayIntentBits, Options } from 'discord.js';
-import { sequelize } from './db/models';
+import { Plateau, sequelize } from './db/models';
 import { migrate } from './db/migrations';
+import { resolvePlanning } from './domain/schedule';
 import { handleInteraction } from './discord/interaction';
 import { Command, CommandRegistry, commandEnabled, createDispatcher } from './discord/router';
 import { clearAllPendingTimers } from './discord/pending-timers';
 import { initCronJobs, resumeAfterRestart, stopCronJobs, stopRestartTimer } from './game/cron';
 import { flushEndgameDelays } from './game/endgame';
-import { drainGameQueue } from './game/transaction';
+import { drainGameQueue, withScheduledLock } from './game/transaction';
 import { startKumaHeartbeat, stopKumaHeartbeat } from './utils/health';
 import config = require('./config');
 
@@ -68,7 +69,10 @@ client.once(Events.ClientReady, async ready => {
     console.error('[ERROR] Reprise après redémarrage :', error);
   }
   try {
-    initCronJobs(client);
+    await withScheduledLock('cron-init', async () => {
+      const plateau = await Plateau.findByPk(1);
+      initCronJobs(client, resolvePlanning(plateau));
+    });
     startKumaHeartbeat(client);
     bindInteractions();
   } catch (error) {
