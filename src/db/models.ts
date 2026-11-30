@@ -1,5 +1,14 @@
 import { integer, record, strings, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
 import {
+  EnigmaConfigOverride,
+  EnigmaStatus,
+  validateConfigOverride,
+  validateDateProgrammee,
+  validateEnigmaStatus,
+  validateSynonyms,
+} from '../enigmas/format-interface';
+import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
+import {
   ArchivedBonusStar,
   ArchivedConfigSummary,
   ArchivedPlayerEntry,
@@ -74,6 +83,20 @@ export class Plateau extends Model<InferAttributes<Plateau>, InferCreationAttrib
   declare season_config: CreationOptional<JsonObject | null>;
   declare season_started_at: CreationOptional<Date | null>;
   declare planning: CreationOptional<JsonObject | null>;
+  declare active_enigme_id: CreationOptional<number | null>;
+}
+
+export class Enigme extends Model<InferAttributes<Enigme>, InferCreationAttributes<Enigme>> {
+  declare id: CreationOptional<number>;
+  declare titre: string;
+  declare type: CreationOptional<string>;
+  declare payload: JsonObject;
+  declare reponse_principale: string;
+  declare synonymes_acceptes: CreationOptional<string[]>;
+  declare config_override: CreationOptional<EnigmaConfigOverride | null>;
+  declare date_programmee: CreationOptional<string | null>;
+  declare statut: CreationOptional<EnigmaStatus>;
+  declare auteur_id: CreationOptional<string | null>;
 }
 
 export class SeasonArchive extends Model<InferAttributes<SeasonArchive>, InferCreationAttributes<SeasonArchive>> {
@@ -361,11 +384,77 @@ Plateau.init({
     allowNull: true,
     defaultValue: null,
   },
+  active_enigme_id: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    defaultValue: null,
+  },
 }, {
   sequelize,
   modelName: 'Plateau',
   tableName: 'plateau',
   timestamps: false
+});
+
+Enigme.init({
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
+  },
+  titre: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  type: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    defaultValue: 'texte',
+  },
+  payload: {
+    type: DataTypes.JSON,
+    allowNull: false,
+  },
+  reponse_principale: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  synonymes_acceptes: {
+    type: DataTypes.JSON,
+    allowNull: false,
+    defaultValue: [],
+  },
+  config_override: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    defaultValue: null,
+  },
+  date_programmee: {
+    type: DataTypes.DATEONLY,
+    allowNull: true,
+    defaultValue: null,
+    set(value: unknown) {
+      this.setDataValue('date_programmee', validateDateProgrammee(value, false));
+    },
+  },
+  statut: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    defaultValue: 'en_stock',
+  },
+  auteur_id: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    defaultValue: null,
+  },
+}, {
+  sequelize,
+  modelName: 'Enigme',
+  tableName: 'enigmes',
+  timestamps: false,
+  indexes: [
+    { name: 'enigmes_statut_date', fields: ['statut', 'date_programmee'] },
+  ],
 });
 
 SeasonArchive.init({
@@ -542,5 +631,54 @@ SeasonArchive.addHook('afterFind', result => {
     if (Object.hasOwn(archive.dataValues, 'rankings')) assertArchivedPlayers(archive.rankings, 'rankings');
     if (Object.hasOwn(archive.dataValues, 'bonus_stars')) assertArchivedBonusStars(archive.bonus_stars, 'bonus_stars');
     if (Object.hasOwn(archive.dataValues, 'config_summary')) assertArchivedConfigSummary(archive.config_summary, 'config_summary');
+  }
+});
+
+function validateEnigmeWrite(enigme: Enigme): void {
+  if (typeof enigme.titre !== 'string' || !enigme.titre.trim()) {
+    throw new TypeError("Le titre de l'énigme est obligatoire.");
+  }
+  if (typeof enigme.reponse_principale !== 'string' || !enigme.reponse_principale.trim()) {
+    throw new TypeError("La réponse principale de l'énigme est obligatoire.");
+  }
+  enigme.titre = enigme.titre.trim();
+  enigme.reponse_principale = enigme.reponse_principale.trim();
+  enigme.statut = validateEnigmaStatus(enigme.statut, false);
+  enigme.date_programmee = validateDateProgrammee(enigme.date_programmee, false);
+  enigme.synonymes_acceptes = validateSynonyms(enigme.synonymes_acceptes ?? [], false);
+  enigme.config_override = validateConfigOverride(enigme.config_override ?? null, false);
+  const format = requireEnigmaFormat(enigme.type);
+  enigme.payload = format.validatePayload(enigme.payload);
+}
+
+Enigme.addHook('beforeCreate', enigme => {
+  if (!(enigme instanceof Enigme)) return;
+  validateEnigmeWrite(enigme);
+});
+Enigme.addHook('beforeUpdate', enigme => {
+  if (!(enigme instanceof Enigme)) return;
+  validateEnigmeWrite(enigme);
+});
+Enigme.addHook('afterFind', result => {
+  for (const enigme of Array.isArray(result) ? result : [result]) {
+    if (!(enigme instanceof Enigme)) continue;
+    if (Object.hasOwn(enigme.dataValues, 'statut')) validateEnigmaStatus(enigme.statut, true);
+    if (Object.hasOwn(enigme.dataValues, 'date_programmee')) validateDateProgrammee(enigme.date_programmee, true);
+    if (Object.hasOwn(enigme.dataValues, 'synonymes_acceptes')) validateSynonyms(enigme.synonymes_acceptes, true);
+    if (Object.hasOwn(enigme.dataValues, 'config_override')) validateConfigOverride(enigme.config_override, true);
+    if (Object.hasOwn(enigme.dataValues, 'payload') && Object.hasOwn(enigme.dataValues, 'type')) {
+      const format = getEnigmaFormat(enigme.type);
+      if (format) {
+        try {
+          format.validatePayload(enigme.payload);
+        } catch (error) {
+          throw error instanceof TypeError
+            ? error
+            : new TypeError(error instanceof Error ? error.message : 'Payload énigme invalide.');
+        }
+      } else {
+        record(enigme.payload, 'payload énigme');
+      }
+    }
   }
 });

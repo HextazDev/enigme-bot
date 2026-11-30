@@ -9,6 +9,7 @@ const PUBLIC_ADMIN_SUBCOMMANDS = ['start', 'lancer_enigme', 'stop', 'tour', 'giv
 export function isPublicReply(interaction: Interaction): boolean {
   if (!interaction.isChatInputCommand()) return false;
   if (interaction.commandName === 'plateau') return true;
+  if (typeof interaction.options.getSubcommandGroup === 'function' && interaction.options.getSubcommandGroup(false) !== null) return false;
   const sub = interaction.options.getSubcommand(false);
   return interaction.commandName === 'admin' && !!sub && PUBLIC_ADMIN_SUBCOMMANDS.includes(sub);
 }

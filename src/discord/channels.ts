@@ -39,6 +39,7 @@ export async function getChannel(client: ChannelHost | null | undefined, channel
 }
 export const boardChannel = (client: ChannelHost | null | undefined) => getChannel(client, config.boardChannelId);
 export const enigmaChannel = (client: ChannelHost | null | undefined) => getChannel(client, config.enigmaChannelId);
+export const alertChannel = (client: ChannelHost | null | undefined) => getChannel(client, config.alertChannelId || undefined);
 
 /** Send to the board channel; a missing channel is logged, never fatal once the game state is committed. */
 export async function announce(client: ChannelHost | null | undefined, payload: string | MessageCreateOptions): Promise<void> {
