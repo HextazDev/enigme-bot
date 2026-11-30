@@ -54,11 +54,18 @@ async function startWizard(i: StringSelectMenuInteraction | ButtonInteraction): 
     const variant = mode?.variants[variantId];
     const map = mode?.maps[selectedValue(i.values)];
     if (!mode || !variant || !map) throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
+    const presetDesc = (id: typeof SEASON_PRESET_LIST[number]['id'], fallback: string) => {
+      if (mode.hasStars) return fallback;
+      const presetCfg = getSeasonPreset(id);
+      return `${presetCfg.season.maxTours} tours, mode fantôme après ${presetCfg.season.ghostAfterDays} tour(s) inactif(s).`;
+    };
     const embed = new EmbedBuilder().setTitle('🎮 Initialisation du Plateau - Étape 4/4').setColor('#5865F2').setFooter({ text: 'Étape 4 sur 4 — Sélection du Preset de Saison' })
-      .setDescription(`Mode : **${mode.name}** | Variante : **${variant.name}** | Map : **${map.name}**\n\nSélectionnez maintenant le **preset de règles** (durée, économie, catalogue d'objets).`)
-      .addFields(SEASON_PRESET_LIST.map(p => ({ name: `${p.emoji} ${p.name}`, value: p.description })));
+      .setDescription(mode.hasStars
+        ? `Mode : **${mode.name}** | Variante : **${variant.name}** | Map : **${map.name}**\n\nSélectionnez maintenant le **preset de règles** (durée, économie, catalogue d'objets).`
+        : `Mode : **${mode.name}** | Variante : **${variant.name}** | Map : **${map.name}**\n\nSélectionnez maintenant le **preset de rythme** (durée de saison et seuil fantôme).`)
+      .addFields(SEASON_PRESET_LIST.map(p => ({ name: `${p.emoji} ${p.name}`, value: presetDesc(p.id, p.description) })));
     const select = new StringSelectMenuBuilder().setCustomId(ids.adminPreset.encode({ modeId, variantId, mapId: map.id })).setPlaceholder('Sélectionnez le preset...')
-      .addOptions(SEASON_PRESET_LIST.map(p => ({ label: p.name, value: p.id, description: p.description.slice(0, 100), emoji: p.emoji })));
+      .addOptions(SEASON_PRESET_LIST.map(p => ({ label: p.name, value: p.id, description: presetDesc(p.id, p.description).slice(0, 100), emoji: p.emoji })));
     await editReply(i, { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] });
   } else if (i.isStringSelectMenu() && id.startsWith('admin_start_preset::')) {
     const { modeId, variantId, mapId } = ids.adminPreset.decode(id);
@@ -69,12 +76,15 @@ async function startWizard(i: StringSelectMenuInteraction | ButtonInteraction): 
     if (!mode || !variant || !map || !isBuiltinPreset(presetRaw)) throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
     const presetMeta = SEASON_PRESET_LIST.find(p => p.id === presetRaw);
     const cfg = getSeasonPreset(presetRaw);
+    const presetSummary = mode.hasStars
+      ? `max ${cfg.season.maxTours} tours, Étoile ${cfg.economy.starPrice}p, inventaire ${cfg.economy.inventoryLimit}`
+      : `max ${cfg.season.maxTours} tours, fantôme ${cfg.season.ghostAfterDays} tour(s)`;
     const embed = new EmbedBuilder().setTitle("⚠️ Confirmation de l'initialisation").setColor('#FF9900')
       .setDescription(`Veuillez confirmer le lancement de la saison avec les paramètres suivants :\n\n`
         + `• **Mode de jeu :** ${mode.emoji} **${mode.name}**\n`
         + `• **Variante :** 📜 **${variant.name}**\n`
         + `• **Map / Plateau :** 🗺️ **${map.name}**\n`
-        + `• **Preset de saison :** ${presetMeta?.emoji ?? '⚙️'} **${presetMeta?.name ?? presetRaw}** *(max ${cfg.season.maxTours} tours, Étoile ${cfg.economy.starPrice}p, inventaire ${cfg.economy.inventoryLimit})*\n\n`
+        + `• **Preset de saison :** ${presetMeta?.emoji ?? '⚙️'} **${presetMeta?.name ?? presetRaw}** *(${presetSummary})*\n\n`
         + `🚨 **ATTENTION :** Confirmer lancera une réinitialisation complète de la base de données. Tous les joueurs inscrits seront supprimés et les scores remis à zéro !`);
     await editReply(i, { embeds: [embed], components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder().setCustomId(ids.adminConfirm.encode({ modeId, variantId, mapId, presetId: presetRaw })).setLabel('Confirmer et lancer').setStyle(ButtonStyle.Success),

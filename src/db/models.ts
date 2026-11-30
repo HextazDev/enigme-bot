@@ -1,5 +1,5 @@
 import { record, strings, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
-import { validateSeasonConfig } from '../domain/season-config';
+import { assertPersistedSeasonConfig } from '../domain/season-config';
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
 import sequelize = require('./database');
 import { JsonObject, PendingAction } from '../domain/types';
@@ -400,7 +400,7 @@ Plateau.addHook('afterFind', result => {
   for (const plateau of Array.isArray(result) ? result : [result]) {
     if (!(plateau instanceof Plateau)) continue;
     if (Object.hasOwn(plateau.dataValues, 'season_config') && plateau.season_config !== null && plateau.season_config !== undefined) {
-      validateSeasonConfig(plateau.season_config);
+      assertPersistedSeasonConfig(plateau.season_config);
     }
     if (!Object.hasOwn(plateau.dataValues, 'mode_data')) continue;
     const data = record(plateau.mode_data, 'données plateau');

@@ -2,9 +2,8 @@ import { LandingEvent } from './events';
 import { pick, at } from '../../domain/types';
 import { FindOptions, Transaction } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
-import { lastTurnsThreshold, resolveItemByKey, resolveSeasonConfig } from '../../domain/season-config';
+import { lastTurnsThreshold, resolveAllItems, resolveSeasonConfig } from '../../domain/season-config';
 import { BoardCase, Random, Trap } from '../../domain/types';
-import { ITEMS } from './items';
 
 export interface LandingInput {
   joueur: Joueur; plateau: Plateau; caseArrivee: BoardCase; actor: { id: string; username: string };
@@ -136,9 +135,8 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
     const blueGain = seasonConfig.economy.blueCoins * (isLastTurns ? 2 : 1);
     const redLoss = seasonConfig.economy.redCoins * (isLastTurns ? 2 : 1);
     const inventoryLimit = seasonConfig.economy.inventoryLimit;
-    const enabledStandardItems = () => Object.keys(ITEMS)
-      .map(key => resolveItemByKey(key, seasonConfig))
-      .filter(i => i.enabled && !i.sundayOnly);
+    const enabledStandardItems = () => resolveAllItems(seasonConfig)
+      .filter(i => i.enabled && !i.sundayOnly && !i.isPack);
 
     if (caseArrivee.type === 'Bleue') {
             joueur.pieces += blueGain;

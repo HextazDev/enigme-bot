@@ -70,8 +70,8 @@ function resetDaily(j: Joueur): void {
 export type Transition =
   | { kind: 'skip' }
   | { kind: 'end_season' }
-  | { kind: 'enigma'; tour: number; text: string; forgotten: string[]; ghosts: string[] }
-  | { kind: 'no_enigma'; tour: number; ghosts: string[]; seasonOver: boolean };
+  | { kind: 'enigma'; tour: number; text: string; forgotten: string[]; ghosts: string[]; seasonConfig: ReturnType<typeof resolveSeasonConfig> }
+  | { kind: 'no_enigma'; tour: number; ghosts: string[]; seasonOver: boolean; seasonConfig: ReturnType<typeof resolveSeasonConfig> };
 
 /** 17h on weekdays: publish the programmed enigma and lock the board, or keep it open for another turn. */
 export async function dailyTransition(now: Date = gameNow()): Promise<Transition> {
@@ -102,7 +102,7 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
       });
       plateau.tour += 1;
       await plateau.save({ transaction });
-      return { kind: 'enigma', tour: plateau.tour, text: plateau.enigme_text ?? '', forgotten, ghosts };
+      return { kind: 'enigma', tour: plateau.tour, text: plateau.enigme_text ?? '', forgotten, ghosts, seasonConfig: cfg };
     }
     if (!players.length) return { kind: 'skip' };
     const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
@@ -116,7 +116,7 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
     await plateau.save({ transaction });
-    return { kind: 'no_enigma', tour: plateau.tour, ghosts, seasonOver: plateau.tour >= maxTours };
+    return { kind: 'no_enigma', tour: plateau.tour, ghosts, seasonOver: plateau.tour >= maxTours, seasonConfig: cfg };
   });
 }
 
@@ -143,11 +143,11 @@ export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: 
 }
 
 /** Saturday 10h: the board closes and the Yoshi race bets open. Persisted & idempotent so a re-run never wipes bets. */
-export async function openBets(): Promise<{ opened: boolean; ghosts: string[] }> {
+export async function openBets(): Promise<{ opened: boolean; ghosts: string[]; ghostAfterDays: number }> {
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
-    if (!canOpenBets(plateau)) return { opened: false, ghosts: [] };
-    if (plateau.mode_data.paris_ouverts === true) return { opened: false, ghosts: [] };
+    if (!canOpenBets(plateau)) return { opened: false, ghosts: [], ghostAfterDays: 3 };
+    if (plateau.mode_data.paris_ouverts === true) return { opened: false, ghosts: [], ghostAfterDays: 3 };
     const cfg = resolveSeasonConfig(plateau);
     const players = await Joueur.findAll({ transaction });
     const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
@@ -159,7 +159,7 @@ export async function openBets(): Promise<{ opened: boolean; ghosts: string[] }>
     }
     plateau.mode_data = { ...plateau.mode_data, paris_ouverts: true };
     await plateau.save({ transaction });
-    return { opened: true, ghosts };
+    return { opened: true, ghosts, ghostAfterDays: cfg.season.ghostAfterDays };
   });
 }
 

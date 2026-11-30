@@ -62,7 +62,7 @@ export async function startSeason(
       game_mode: modeId, game_variant: variantId, game_map: mapId, mode_data: {},
       season_config: toPersistedSeasonConfig(seasonConfig),
     };
-    const plateau = await Plateau.findByPk(1, { transaction });
+    const plateau = await Plateau.findByPk(1, { attributes: ['id'], transaction });
     if (plateau) await plateau.update(values, { transaction });
     else await Plateau.create({ id: 1, ...values }, { transaction });
     return { star, seasonConfig };
@@ -73,9 +73,19 @@ export async function startSeason(
 export async function updateSeasonConfig(input: SeasonConfigInput | BuiltinSeasonPresetId): Promise<SeasonConfig> {
   const next = resolvePresetOrConfig(input);
   return run(async transaction => {
-    const plateau = await requireBoard(transaction);
-    plateau.season_config = toPersistedSeasonConfig(next);
-    await plateau.save({ transaction });
+    // Load only scalar columns so the MJ can repair a board even if stored season_config is corrupted.
+    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'tour', 'enigme_status'], transaction });
+    if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
+    if (plateau.enigme_status === 'season_ended') {
+      throw new GameRuleError('CLOSED', 'Impossible de modifier la configuration : la saison est terminée.');
+    }
+    if (next.season.maxTours < plateau.tour) {
+      throw new GameRuleError(
+        'CONFIG',
+        `Impossible d'appliquer une durée de ${next.season.maxTours} tours : la saison est déjà au tour ${plateau.tour}.`,
+      );
+    }
+    await Plateau.update({ season_config: toPersistedSeasonConfig(next) }, { where: { id: 1 }, transaction });
     return next;
   });
 }
@@ -198,7 +208,7 @@ export async function setTour(tour: number): Promise<void> {
 }
 
 /** Exceptional MJ action: start a turn without enigma. */
-export async function skipEnigma(): Promise<number> {
+export async function skipEnigma(): Promise<{ tour: number; maxTours: number }> {
   return run(async transaction => {
     const plateau = await requireBoard(transaction);
     if (plateau.enigme_status === 'season_ended') throw new GameRuleError('CLOSED', 'Aucune saison en cours.');
@@ -207,7 +217,7 @@ export async function skipEnigma(): Promise<number> {
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
     await plateau.save({ transaction });
-    return plateau.tour;
+    return { tour: plateau.tour, maxTours: resolveSeasonConfig(plateau).season.maxTours };
   });
 }
 

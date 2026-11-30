@@ -16,7 +16,6 @@ export const TIERS: Record<1 | 2 | 3, string[]> = {
   3: ['MIROIR', 'SIFFLET'],
 };
 export const SUNDAY_ITEMS = ['DE_TRIPLE', 'TUYAU_DORE', 'PIEGE_ETOILE', 'PACK_PROMO_1', 'PACK_PROMO_2'];
-export const INVENTORY_LIMIT = 3;
 
 export function itemById(id: string, seasonConfig: SeasonConfig = DEFAULT_SEASON_CONFIG): Item | undefined {
   return resolveItemById(id, seasonConfig);

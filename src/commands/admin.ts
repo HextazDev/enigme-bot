@@ -6,13 +6,12 @@ import {
   SEASON_PRESET_LIST,
   SeasonConfig,
   isBuiltinPreset,
-  resolveItemByKey,
+  resolveAllItems,
   resolveSeasonConfig,
 } from '../domain/season-config';
 import { GameRuleError } from '../domain/types';
 import { endSeason } from '../game/endgame';
 import { handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
-import { ITEMS } from '../gamemodes/mario_party/items';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
 import { isSaturdayBeforeBetsEnd } from '../services/season';
@@ -72,42 +71,52 @@ function enigmaModal(answer: string): ModalBuilder {
     input('indice_3', 'Indice 20h (optionnel)', TextInputStyle.Paragraph, false));
 }
 
-function seasonConfigEmbed(cfg: SeasonConfig, title = '⚙️ Configuration de la Saison'): EmbedBuilder {
-  const keys = Object.keys(ITEMS);
-  const normalItems = keys.map(k => resolveItemByKey(k, cfg)).filter(i => i.enabled && !i.sundayOnly);
-  const sundayItems = keys.map(k => resolveItemByKey(k, cfg)).filter(i => i.enabled && i.sundayOnly);
-  const disabledItems = keys.map(k => resolveItemByKey(k, cfg)).filter(i => !i.enabled);
-  const flag = (v: boolean) => (v ? '✅' : '❌');
-
-  return new EmbedBuilder()
+function seasonConfigEmbed(cfg: SeasonConfig, title = '⚙️ Configuration de la Saison', hasStars = true): EmbedBuilder {
+  const embed = new EmbedBuilder()
     .setTitle(title)
     .setColor('#5865F2')
-    .setDescription(`Preset actif : **${cfg.preset}**`)
-    .addFields(
-      {
-        name: '📅 Saison',
-        value: `• **Durée :** ${cfg.season.maxTours} tours\n`
-          + `• **Fantôme :** après ${cfg.season.ghostAfterDays} tour(s) inactif(s)\n`
-          + `• **Étoiles bonus :** ${cfg.season.bonusStarsCount} parmi ${cfg.season.enabledBonusStars.length} (${cfg.season.enabledBonusStars.map(id => BONUS_STAR_LABELS[id]).join(', ') || 'aucune'})`,
-      },
-      {
-        name: '💰 Économie',
-        value: `• **Étoile :** ${cfg.economy.starPrice}p | **Boo Étoile :** ${cfg.economy.booStarPrice}p\n`
-          + `• **Cases Bleue / Rouge :** +${cfg.economy.blueCoins}p / -${cfg.economy.redCoins}p *(x2 fin de partie)*\n`
-          + `• **Inventaire max :** ${cfg.economy.inventoryLimit} objets\n`
-          + `• **Énigme (17h/18h/19h/20h) :** ${cfg.economy.enigmaRewards.join(' / ')} pièces`,
-      },
-      {
-        name: '🛒 Objets actifs',
-        value: `**Boutique normale (${normalItems.length}) :** ${normalItems.map(i => `${i.name} (${i.price}p)`).join(', ') || 'Aucun'}\n`
-          + `**Marché Noir (${sundayItems.length}) :** ${sundayItems.map(i => `${i.name} (${i.price}p)`).join(', ') || 'Aucun'}`
-          + (disabledItems.length ? `\n**Désactivés (${disabledItems.length}) :** ${disabledItems.map(i => i.name).join(', ')}` : ''),
-      },
-      {
-        name: '🎲 Événements',
-        value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Paris du samedi · ${flag(cfg.events.sundayBlackMarket)} Marché Noir · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort`,
-      },
-    );
+    .setDescription(`Preset actif : **${cfg.preset}**`);
+
+  if (!hasStars) {
+    return embed.addFields({
+      name: '📅 Saison (mode course)',
+      value: `• **Durée :** ${cfg.season.maxTours} tours\n`
+        + `• **Fantôme :** après ${cfg.season.ghostAfterDays} tour(s) inactif(s)\n`
+        + '• *Économie, boutiques et événements Mario Party non applicables à ce mode.*',
+    });
+  }
+
+  const allItems = resolveAllItems(cfg);
+  const normalItems = allItems.filter(i => i.enabled && !i.sundayOnly);
+  const sundayItems = allItems.filter(i => i.enabled && i.sundayOnly);
+  const disabledItems = allItems.filter(i => !i.enabled);
+  const flag = (v: boolean) => (v ? '✅' : '❌');
+
+  return embed.addFields(
+    {
+      name: '📅 Saison',
+      value: `• **Durée :** ${cfg.season.maxTours} tours\n`
+        + `• **Fantôme :** après ${cfg.season.ghostAfterDays} tour(s) inactif(s)\n`
+        + `• **Étoiles bonus :** ${cfg.season.bonusStarsCount} parmi ${cfg.season.enabledBonusStars.length} (${cfg.season.enabledBonusStars.map(id => BONUS_STAR_LABELS[id]).join(', ') || 'aucune'})`,
+    },
+    {
+      name: '💰 Économie',
+      value: `• **Étoile :** ${cfg.economy.starPrice}p | **Boo Étoile :** ${cfg.economy.booStarPrice}p\n`
+        + `• **Cases Bleue / Rouge :** +${cfg.economy.blueCoins}p / -${cfg.economy.redCoins}p *(x2 fin de partie)*\n`
+        + `• **Inventaire max :** ${cfg.economy.inventoryLimit} objets\n`
+        + `• **Énigme (17h/18h/19h/20h) :** ${cfg.economy.enigmaRewards.join(' / ')} pièces`,
+    },
+    {
+      name: '🛒 Objets actifs',
+      value: `**Boutique normale (${normalItems.length}) :** ${normalItems.map(i => `${i.name} (${i.price}p)`).join(', ') || 'Aucun'}\n`
+        + `**Marché Noir (${sundayItems.length}) :** ${sundayItems.map(i => `${i.name} (${i.price}p)`).join(', ') || 'Aucun'}`
+        + (disabledItems.length ? `\n**Désactivés (${disabledItems.length}) :** ${disabledItems.map(i => i.name).join(', ')}` : ''),
+    },
+    {
+      name: '🎲 Événements',
+      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Paris du samedi · ${flag(cfg.events.sundayBlackMarket)} Marché Noir · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort`,
+    },
+  );
 }
 
 async function startMenu(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -151,18 +160,22 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const subcommand = interaction.options.getSubcommand();
   if (group === 'config') {
     if (subcommand === 'voir') {
-      const cfg = resolveSeasonConfig(await Plateau.findByPk(1));
-      await editReply(interaction, { embeds: [seasonConfigEmbed(cfg)] });
+      const plateau = await Plateau.findByPk(1);
+      const cfg = resolveSeasonConfig(plateau);
+      const hasStars = plateau ? getActiveMode(plateau).hasStars : true;
+      await editReply(interaction, { embeds: [seasonConfigEmbed(cfg, '⚙️ Configuration de la Saison', hasStars)] });
       return;
     }
     if (subcommand === 'preset') {
       const name = interaction.options.getString('nom', true);
       if (!isBuiltinPreset(name)) throw new GameRuleError('CONFIG', `Preset inconnu : ${name}`);
       const updated = await adminService.updateSeasonConfig(name);
+      const plateau = await Plateau.findByPk(1, { attributes: ['game_mode'] });
+      const hasStars = plateau ? getActiveMode(plateau).hasStars : true;
       console.log(`[ADMIN] Preset de saison mis à jour (${updated.preset}) par ${interaction.user.id}.`);
       await editReply(interaction, {
         content: `✅ Preset **${updated.preset}** appliqué à la saison en cours.`,
-        embeds: [seasonConfigEmbed(updated, '⚙️ Nouvelle Configuration Active')],
+        embeds: [seasonConfigEmbed(updated, '⚙️ Nouvelle Configuration Active', hasStars)],
       });
       return;
     }
@@ -175,8 +188,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       await interaction.showModal(enigmaModal(interaction.options.getString('reponse', true)));
       return;
     case 'lancer_enigme': {
-      const tour = await adminService.skipEnigma();
-      const maxTours = resolveSeasonConfig(await Plateau.findByPk(1)).season.maxTours;
+      const { tour, maxTours } = await adminService.skipEnigma();
       console.log(`[ADMIN] Tour incrémenté sans énigme (${tour}/${maxTours}) par ${interaction.user.id}.`);
       await editReply(interaction, `📣 **Tour ${tour}/${maxTours}** : Le tour a été incrémenté exceptionnellement sans énigme. Le plateau est ouvert.`);
       return;
@@ -226,13 +238,17 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     }
     case 'open_black_market':
       if (parisClock().weekday !== 0) throw new GameRuleError('NOT_SUNDAY', 'Cette commande ne peut être utilisée que le dimanche !');
-      if (!await handleSunday11hBlackMarket(interaction.client, true)) throw new GameRuleError('CLOSED', "Le Marché Noir n'est pas disponible (déjà ouvert aujourd'hui, saison inactive ou mode sans boutique).");
+      if (!await handleSunday11hBlackMarket(interaction.client, true)) {
+        throw new GameRuleError('CLOSED', "Le Marché Noir n'est pas disponible (déjà ouvert aujourd'hui, saison inactive, mode sans boutique ou désactivé par la configuration de saison).");
+      }
       console.log(`[ADMIN] Marché Noir ouvert manuellement par ${interaction.user.id}.`);
       await editReply(interaction, '✅ Le Marché Noir a été ouvert manuellement avec succès et tous les joueurs ont été débloqués.');
       return;
     case 'open_bets': {
       if (!isSaturdayBeforeBetsEnd()) throw new GameRuleError('NOT_SATURDAY', 'Cette commande ne peut être utilisée que le samedi avant 21h !');
-      if (!await handleSaturday10hBets(interaction.client, true)) throw new GameRuleError('CLOSED', 'Les paris ne sont pas disponibles (déjà ouverts, énigme en cours, saison inactive ou mode sans boutique).');
+      if (!await handleSaturday10hBets(interaction.client, true)) {
+        throw new GameRuleError('CLOSED', 'Les paris ne sont pas disponibles (déjà ouverts, énigme en cours, saison inactive, mode sans boutique ou désactivés par la configuration de saison).');
+      }
       console.log(`[ADMIN] Paris du samedi ouverts manuellement par ${interaction.user.id}.`);
       await editReply(interaction, '✅ Les paris du samedi ont été ouverts manuellement avec succès.');
       return;

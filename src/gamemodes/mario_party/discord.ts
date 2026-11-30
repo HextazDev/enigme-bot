@@ -1,6 +1,6 @@
 import { formatLandingEvents, formatItemUse } from './format-events';
 import { marioPending } from '../../domain/persisted';
-import { resolveSeasonConfig } from '../../domain/season-config';
+import { ResolvedItem, resolveItemById, resolveSeasonConfig } from '../../domain/season-config';
 import { ids, selectedValue, numericChoice } from '../../discord/custom-ids';
 import { editGameReply } from '../../discord/game-view';
 import { afterGameAction } from '../../game/transaction';
@@ -13,7 +13,6 @@ import { armPendingTimer, clearPendingTimer } from '../../discord/pending-timers
 import { GameComponent, ModeInteractions, Prompt } from '../mode-interface';
 import { getActiveBoardCases } from '../registry';
 import { ITEMS, itemByKey } from './items';
-import { itemById } from './shop';
 import { KEY_ITEM_NAME, MarioStop, findCase } from './rules';
 import * as turn from './turn';
 import config = require('../../config');
@@ -86,7 +85,12 @@ function promptFor(stop: MarioStop, joueur: Joueur, plateau: Plateau): Prompt {
   if (stop === 'boo') return booPrompt(joueur, plateau);
   if (stop === 'intersection') return crossroadsPrompt(joueur, plateau);
   const seasonConfig = resolveSeasonConfig(plateau);
-  return shopPrompt(joueur, joueur.boutique_du_jour.map(id => itemById(id, seasonConfig)).filter((item): item is Item => !!item));
+  return shopPrompt(
+    joueur,
+    joueur.boutique_du_jour
+      .map(id => resolveItemById(id, seasonConfig))
+      .filter((item): item is ResolvedItem => !!item && item.enabled),
+  );
 }
 
 /** Publish the result of a movement, then show the private prompt (or the end of turn) and arm the expiry. */
@@ -237,10 +241,15 @@ async function handle(i: GameComponent): Promise<boolean> {
     await useItem(i, actor, 'DE_PIPE', ids.pipe.decode(id), numericChoice(selectedValue(i.values)));
   } else if (id === 'unblock_fantome') {
     const unblocked = await turn.unblockGhost(actor.id);
-    const maxTours = resolveSeasonConfig(await Plateau.findByPk(1)).season.maxTours;
-    await editGameReply(i, { components: [], content: unblocked
-      ? `🔓 Tu as utilisé ton déblocage unique pour cette partie de ${maxTours} tours ! Tu n'es plus en mode fantôme. Utilise à nouveau /jouer pour jouer.`
-      : 'Tu ne peux pas te débloquer.' });
+    if (!unblocked) {
+      await editGameReply(i, { components: [], content: 'Tu ne peux pas te débloquer.' });
+    } else {
+      const maxTours = resolveSeasonConfig(await Plateau.findByPk(1)).season.maxTours;
+      await editGameReply(i, {
+        components: [],
+        content: `🔓 Tu as utilisé ton déblocage unique pour cette partie de ${maxTours} tours ! Tu n'es plus en mode fantôme. Utilise à nouveau /jouer pour jouer.`,
+      });
+    }
   } else return false;
   return true;
 }

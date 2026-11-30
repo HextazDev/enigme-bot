@@ -4,10 +4,9 @@ import { Plateau } from '../db/models';
 import {
   BONUS_STAR_LABELS,
   lastTurnsThreshold,
-  resolveItemByKey,
+  resolveAllItems,
   resolveSeasonConfig,
 } from '../domain/season-config';
-import { ITEMS } from '../gamemodes/mario_party/items';
 
 export const data = new SlashCommandBuilder()
   .setName('documentation')
@@ -21,7 +20,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const threshold = lastTurnsThreshold(cfg.season.maxTours);
   const bonusNames = cfg.season.enabledBonusStars.map(id => BONUS_STAR_LABELS[id]).join(', ');
 
-  const allItems = Object.keys(ITEMS).map(key => resolveItemByKey(key, cfg)).filter(i => i.enabled);
+  const allItems = resolveAllItems(cfg).filter(i => i.enabled);
   const normalItems = allItems.filter(i => !i.sundayOnly);
   const sundayItems = allItems.filter(i => i.sundayOnly);
 

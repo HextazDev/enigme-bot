@@ -1,5 +1,5 @@
-import { ITEMS } from '../gamemodes/mario_party/items';
-import { GameRuleError, Item, ItemCatalog, JsonObject } from './types';
+import { ITEMS } from './items';
+import { GameRuleError, Item, JsonObject } from './types';
 
 export type BuiltinSeasonPresetId = 'standard' | 'turbo' | 'chaos';
 export type SeasonPresetId = BuiltinSeasonPresetId | 'custom';
@@ -77,6 +77,7 @@ export interface ResolvedItem extends Item {
 
 const VALID_PRESETS: readonly SeasonPresetId[] = ['standard', 'turbo', 'chaos', 'custom'];
 const BUILTIN_PRESETS: readonly BuiltinSeasonPresetId[] = ['standard', 'turbo', 'chaos'];
+const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events']);
 const SEASON_KEYS = new Set(['maxTours', 'ghostAfterDays', 'bonusStarsCount', 'enabledBonusStars']);
 const ECONOMY_KEYS = new Set(['starPrice', 'booStarPrice', 'blueCoins', 'redCoins', 'inventoryLimit', 'enigmaRewards']);
 const EVENT_KEYS = new Set(['hiddenBlocks', 'saturdayBets', 'sundayBlackMarket', 'bowser', 'coupDuSort']);
@@ -244,9 +245,42 @@ function bool(value: unknown, label: string): boolean {
   return value;
 }
 
+function matchesBuiltinPreset(cfg: SeasonConfig, preset: BuiltinSeasonPresetId): boolean {
+  const ref = SEASON_PRESETS[preset];
+  if (
+    cfg.season.maxTours !== ref.season.maxTours
+    || cfg.season.ghostAfterDays !== ref.season.ghostAfterDays
+    || cfg.season.bonusStarsCount !== ref.season.bonusStarsCount
+    || cfg.season.enabledBonusStars.length !== ref.season.enabledBonusStars.length
+    || cfg.season.enabledBonusStars.some((id, idx) => id !== ref.season.enabledBonusStars[idx])
+  ) return false;
+  if (
+    cfg.economy.starPrice !== ref.economy.starPrice
+    || cfg.economy.booStarPrice !== ref.economy.booStarPrice
+    || cfg.economy.blueCoins !== ref.economy.blueCoins
+    || cfg.economy.redCoins !== ref.economy.redCoins
+    || cfg.economy.inventoryLimit !== ref.economy.inventoryLimit
+    || cfg.economy.enigmaRewards.some((v, idx) => v !== ref.economy.enigmaRewards[idx])
+  ) return false;
+  if (
+    cfg.events.hiddenBlocks !== ref.events.hiddenBlocks
+    || cfg.events.saturdayBets !== ref.events.saturdayBets
+    || cfg.events.sundayBlackMarket !== ref.events.sundayBlackMarket
+    || cfg.events.bowser !== ref.events.bowser
+    || cfg.events.coupDuSort !== ref.events.coupDuSort
+  ) return false;
+  for (const key of Object.keys(ITEMS)) {
+    const a = cfg.items[key];
+    const b = ref.items[key];
+    if (a?.enabled !== b?.enabled || a?.price !== b?.price || a?.sundayOnly !== b?.sundayOnly) return false;
+  }
+  return true;
+}
+
 /** Validate and normalize a full or partial SeasonConfig object against strict domain bounds. */
 export function validateSeasonConfig(raw: unknown): SeasonConfig {
   const input = asObject(raw, 'season_config');
+  assertAllowedKeys(input, ROOT_KEYS, 'season_config');
 
   let preset: SeasonPresetId = 'custom';
   if (input.preset !== undefined) {
@@ -356,6 +390,9 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     items,
     events,
   };
+  if (isBuiltinPreset(preset) && !matchesBuiltinPreset(normalized, preset)) {
+    normalized.preset = 'custom';
+  }
 
   // Shop availability invariants
   const normalCount = Object.keys(ITEMS).filter(key => {
@@ -376,6 +413,16 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
   }
 
   return normalized;
+}
+
+/** Validate stored SQLite JSON in model hooks: throws TypeError (not GameRuleError) so DB corruption is logged as [ERROR]. */
+export function assertPersistedSeasonConfig(raw: unknown): void {
+  try {
+    validateSeasonConfig(raw);
+  } catch (error) {
+    if (error instanceof GameRuleError) throw new TypeError(error.message);
+    throw error;
+  }
 }
 
 /** Resolve a preset name or partial/full config input into a validated SeasonConfig. */
@@ -401,14 +448,18 @@ export function toPersistedSeasonConfig(cfg: SeasonConfig): JsonObject {
   return structuredClone(cfg) as unknown as JsonObject;
 }
 
-/** Resolve one item by catalog key with effective price, sundayOnly flag and enabled status. */
+/** Resolve one item by catalog key with effective price, sundayOnly flag, dynamic description and enabled status. */
 export function resolveItemByKey(key: string, cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ResolvedItem {
   const base = ITEMS[key];
   if (!base) throw new GameRuleError('ITEM', `Objet inconnu : ${key}`);
   const rule = cfg.items[key];
+  const description = key === 'TUYAU_DORE'
+    ? `TP direct devant l'Étoile (il faut encore ${cfg.economy.starPrice} pièces pour l'acheter).`
+    : base.description;
   return {
     ...base,
     key,
+    description,
     enabled: rule ? rule.enabled : true,
     price: rule?.price ?? base.price,
     sundayOnly: rule?.sundayOnly ?? Boolean(base.sundayOnly),
@@ -424,14 +475,9 @@ export function resolveItemById(id: string, cfg: SeasonConfig = DEFAULT_SEASON_C
   return undefined;
 }
 
-/** Return the active (enabled) item catalog with effective prices and channels. */
-export function resolveCatalog(cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ItemCatalog {
-  const catalog: ItemCatalog = {};
-  for (const key of Object.keys(ITEMS)) {
-    const resolved = resolveItemByKey(key, cfg);
-    if (resolved.enabled) catalog[key] = resolved;
-  }
-  return catalog;
+/** Return all catalog items resolved with effective enabled flag, price, description and channel. */
+export function resolveAllItems(cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ResolvedItem[] {
+  return Object.keys(ITEMS).map(key => resolveItemByKey(key, cfg));
 }
 
 /** Turn number from which Blue/Red case coin gains and losses are doubled (26 for 30 tours). */

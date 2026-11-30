@@ -4,7 +4,6 @@ import cron from 'node-cron';
 type ScheduledTask = ReturnType<typeof cron.schedule>;
 import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, Client, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
-import { resolveSeasonConfig } from '../domain/season-config';
 import { ChannelHost, announce, boardChannel, enigmaChannel, getChannel } from '../discord/channels';
 import * as season from '../services/season';
 import { GameRuleError } from '../domain/types';
@@ -92,8 +91,7 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
     await endSeason(client);
     return;
   }
-  const plateau = await Plateau.findByPk(1);
-  const cfg = resolveSeasonConfig(plateau);
+  const cfg = result.seasonConfig;
   const maxTours = cfg.season.maxTours;
   const [r1, r2, r3, r4] = cfg.economy.enigmaRewards;
   await announceGhosts(client, result.ghosts, cfg.season.ghostAfterDays);
@@ -128,9 +126,8 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
 
 /** Saturday 10h (or MJ / catch-up): the board closes, bets on the Yoshi race open. */
 export async function handleSaturday10hBets(client: ChannelHost, manual = false): Promise<boolean> {
-  const { opened, ghosts } = await season.openBets();
+  const { opened, ghosts, ghostAfterDays } = await season.openBets();
   if (!opened) return false;
-  const ghostAfterDays = resolveSeasonConfig(await Plateau.findByPk(1)).season.ghostAfterDays;
   await announceGhosts(client, ghosts, ghostAfterDays);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(season.BET_RUNNERS.map((name, index) =>
     new ButtonBuilder().setCustomId(ids.bet.encode(index)).setLabel(`Parier sur ${name}`).setStyle(ButtonStyle.Primary)));
