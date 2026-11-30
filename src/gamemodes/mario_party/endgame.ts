@@ -1,11 +1,14 @@
-import { Client } from 'discord.js';
+import { AttachmentBuilder, Client } from 'discord.js';
 import { Joueur, Plateau } from '../../db/models';
-import { BonusStarId, resolveSeasonConfig } from '../../domain/season-config';
+import { BONUS_STAR_IDS, BonusStarId, resolveSeasonConfig } from '../../domain/season-config';
 import { Random } from '../../domain/types';
 import { announce } from '../../discord/channels';
+import { BOARD_IMAGE_EXTENSION, computePodiumRanks, generatePodiumImage } from '../../utils/canvas';
 import { AnnounceOptions, SeasonEnd } from '../mode-interface';
 import config = require('../../config');
 import { record, strings, integer } from '../../domain/persisted';
+
+const BONUS_STAR_ID_SET = new Set<string>(BONUS_STAR_IDS);
 
 export const BONUS_REVEAL_DELAY_MS = 2500;
 const defaultWait = (ms: number): Promise<void> => new Promise(resolve => {
@@ -52,7 +55,7 @@ function formatMentions(ids: string[]): string {
 }
 
 interface Summary {
-  bonus: { name: string; desc: string; winners: string[] }[];
+  bonus: { id?: BonusStarId; name: string; desc: string; winners: string[] }[];
   podium: { discord_id: string; etoiles: number; pieces: number }[];
   maxTours?: number;
 }
@@ -67,7 +70,8 @@ export const endgame: SeasonEnd<Summary> = {
       bonus: data.bonus.map(raw => {
         const star = record(raw, 'étoile bonus');
         if (typeof star.name !== 'string' || typeof star.desc !== 'string') throw new TypeError('Étoile bonus invalide');
-        return { name: star.name, desc: star.desc, winners: strings(star.winners, 'vainqueurs bonus') };
+        const id = typeof star.id === 'string' && BONUS_STAR_ID_SET.has(star.id) ? (star.id as BonusStarId) : undefined;
+        return { ...(id ? { id } : {}), name: star.name, desc: star.desc, winners: strings(star.winners, 'vainqueurs bonus') };
       }),
       podium: data.podium.map(raw => {
         const p = record(raw, 'podium');
@@ -93,7 +97,7 @@ export const endgame: SeasonEnd<Summary> = {
         w.etoiles += 1;
         updated.add(w);
       }
-      bonus.push({ name: star.name, desc: star.desc, winners: winners.map(w => w.discord_id) });
+      bonus.push({ id: star.id, name: star.name, desc: star.desc, winners: winners.map(w => w.discord_id) });
     }
     for (const p of updated) await p.save({ transaction });
     const podium = [...activePlayers].sort((a, b) => b.etoiles - a.etoiles || b.pieces - a.pieces).slice(0, 3)
@@ -130,14 +134,27 @@ export const endgame: SeasonEnd<Summary> = {
       }
       await wait(BONUS_REVEAL_DELAY_MS);
     }
-    const medals = ['🥇', '🥈', '🥉'];
+    const medals: Record<1 | 2 | 3, string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
+    const ranked = computePodiumRanks(summary.podium, 'mario_party');
     let podium = `🏆 **FIN DU PLATEAU ${maxTours} TOURS ! Voici le podium :** 🏆\n\n`;
-    summary.podium.forEach((p, index) => { podium += `${medals[index]} <@${p.discord_id}> avec ${p.etoiles} ⭐ et ${p.pieces} 🪙\n`; });
+    for (const item of ranked) {
+      const tieTag = item.tied ? ' *(ex-æquo)*' : '';
+      podium += `${medals[item.rank]} <@${item.entry.discord_id}>${tieTag} avec ${item.entry.etoiles ?? 0} ⭐ et ${item.entry.pieces ?? 0} 🪙\n`;
+    }
     const winner = summary.podium[0];
     if (winner && await giveWinnerRole(client, winner.discord_id)) {
       podium += `\n\n👑 Le titre exclusif de **Vainqueur d'une partie** a été attribué à <@${winner.discord_id}> !\nFélicitations pour cette victoire ! 🎉`;
     }
-    await announce(client, podium);
+
+    const renderPodium = options?.renderPodium ?? generatePodiumImage;
+    let attachment: AttachmentBuilder | null = null;
+    try {
+      const buffer = await renderPodium(summary.podium, summary.bonus, client?.users ? client : null, { mode: 'mario_party', maxTours });
+      attachment = new AttachmentBuilder(buffer, { name: `podium.${BOARD_IMAGE_EXTENSION}` });
+    } catch (error) {
+      console.warn('[WARN] Génération de l\'infographie podium impossible, repli texte seul :', error);
+    }
+    await announce(client, attachment ? { content: podium, files: [attachment] } : podium);
   },
 };
 

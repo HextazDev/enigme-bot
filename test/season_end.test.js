@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { loadImage } = require('canvas');
 const { Plateau, Joueur, sequelize } = require('../src/db/models');
 const { endSeason, flushEndgameDelays, resetEndgameDelays } = require('../src/game/endgame');
 const { handle17hTransition } = require('../src/game/cron');
@@ -8,6 +9,9 @@ const { BONUS_STARS, BONUS_REVEAL_DELAY_MS, bonusWinners, endgame: marioEndgame 
 const config = require('../src/config');
 
 const noDelay = async () => {};
+const payloadText = msg => (typeof msg === 'string' ? msg : String(msg?.content ?? ''));
+const payloadFiles = msg => (msg && typeof msg === 'object' && Array.isArray(msg.files) ? msg.files : []);
+const isJpeg = buffer => Buffer.isBuffer(buffer) && buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
 
 function mockGuildWithRole(awardedTo) {
   const role = { id: 'role_winner', members: new Map() };
@@ -134,7 +138,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
       const sent = [];
       const awardedTo = [];
       const mockClient = {
-        channels: { fetch: async () => ({ send: async msg => sent.push(String(msg)) }) },
+        channels: { fetch: async () => ({ send: async msg => sent.push(msg) }) },
         guilds: { fetch: async () => mockGuildWithRole(awardedTo) },
       };
 
@@ -149,9 +153,16 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
       assert.equal(active.etoiles, 3, 'Active player must win Chance bonus star instead of ghost');
       assert.equal(updatedBoard.mode_data.last_winner_id, 'active_player', 'Ghost must not become season winner');
       assert.deepEqual(awardedTo, [{ id: 'active_player', roleId: 'role_winner' }], 'Winner role must go to active winner, never ghost');
-      const podiumMsg = sent.at(-1);
+      const podiumPayload = sent.at(-1);
+      const podiumMsg = payloadText(podiumPayload);
       assert.ok(podiumMsg.includes('<@active_player>'), 'Active player must appear on podium');
       assert.ok(!podiumMsg.includes('<@ghost_leader>'), 'Ghost must be excluded from final podium');
+      const files = payloadFiles(podiumPayload);
+      assert.equal(files.length, 1, 'Final Mario Party podium must attach the podium Canvas image');
+      assert.equal(files[0].name, 'podium.jpg');
+      assert.ok(isJpeg(files[0].attachment), 'Podium attachment must be a valid JPEG buffer');
+      const img = await loadImage(files[0].attachment);
+      assert.deepEqual([img.width, img.height], [1200, 800]);
     } finally {
       config.guildId = prevGuild;
       config.winnerRoleId = prevRole;
@@ -211,7 +222,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
 
     const sent = [];
     const mockClient = {
-      channels: { fetch: async () => ({ send: async msg => sent.push(String(msg)) }) },
+      channels: { fetch: async () => ({ send: async msg => sent.push(payloadText(msg)) }) },
       guilds: { fetch: async () => null },
     };
     await marioEndgame.announce(mockClient, {
@@ -227,7 +238,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
     // Singular intro wording when a variant awards 1 bonus star
     const singularSent = [];
     const singularClient = {
-      channels: { fetch: async () => ({ send: async msg => singularSent.push(String(msg)) }) },
+      channels: { fetch: async () => ({ send: async msg => singularSent.push(payloadText(msg)) }) },
       guilds: { fetch: async () => null },
     };
     await marioEndgame.announce(singularClient, {
@@ -251,7 +262,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
     let waitCalls = 0;
     const sent = [];
     const mockClient = {
-      channels: { fetch: async () => ({ send: async msg => sent.push(String(msg)) }) },
+      channels: { fetch: async () => ({ send: async msg => sent.push(msg) }) },
       guilds: { fetch: async () => { roleFetched = true; return null; } },
     };
 
@@ -263,7 +274,8 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
     assert.equal((await Plateau.findByPk(1)).mode_data.last_winner_id, undefined);
     assert.equal(waitCalls, 0, 'All-ghost season must not waste suspense pauses on empty bonus ceremony');
     assert.equal(sent.length, 1, 'All-ghost season must send a single closing message');
-    assert.ok(sent[0].includes('Aucun joueur actif'), 'Final message should note no active player finished');
+    assert.equal(payloadFiles(sent[0]).length, 0, 'All-ghost season must not attach a podium image');
+    assert.ok(payloadText(sent[0]).includes('Aucun joueur actif'), 'Final message should note no active player finished');
   });
 
   await t.test('END-01: bonus stars are revealed sequentially with 2500ms suspense pauses outside the game lock', async () => {
@@ -282,7 +294,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
         fetch: async () => ({
           send: async msg => {
             assert.equal(getLockedUser(), null, 'Announcements must run outside the global game lock');
-            events.push({ kind: 'send', text: String(msg) });
+            events.push({ kind: 'send', text: payloadText(msg), files: payloadFiles(msg) });
           },
         }),
       },
@@ -305,6 +317,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
     assert.ok(events[2].text.includes('Étoile de la Chance') && events[2].text.includes('<@p1>'));
     assert.ok(events[4].text.includes('Étoile de la Malchance') && events[4].text.includes('<@p2>'));
     assert.ok(events[6].text.includes('podium'));
+    assert.equal(events[6].files.length, 1, 'Final podium step includes infographic attachment');
   });
 
   await t.test('END-01: a Discord error on intro or bonus star does not prevent winner role or final podium', async () => {
@@ -327,7 +340,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
             send: async msg => {
               attempt += 1;
               if (attempt <= 2) throw new Error(`transient discord 502 #${attempt}`);
-              delivered.push(String(msg));
+              delivered.push(payloadText(msg));
             },
           }),
         },
@@ -364,7 +377,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
     };
 
     const mockClient = {
-      channels: { fetch: async () => ({ send: async msg => order.push(`announce:${String(msg).slice(0, 12)}`) }) },
+      channels: { fetch: async () => ({ send: async msg => order.push(`announce:${payloadText(msg).slice(0, 12)}`) }) },
       guilds: { fetch: async () => null },
     };
 
@@ -398,7 +411,7 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
       channels: {
         fetch: async () => ({
           send: async msg => {
-            shutdownSent.push(String(msg));
+            shutdownSent.push(payloadText(msg));
             if (shutdownSent.length === 1) setImmediate(() => flushEndgameDelays());
           },
         }),
@@ -415,30 +428,93 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
     assert.ok(Date.now() - started < 1000, 'Flushed shutdown reveal must finish well under drainGameQueue timeout');
   });
 
-  await t.test('SEC-01: ile_defis endgame also excludes ghost players from final leaders', async () => {
+  await t.test('CANV-03: Mario Party ties are indicated as ex-aequo and Canvas failure falls back gracefully to text podium + winner role', async () => {
     await Joueur.destroy({ where: {} });
     const plateau = await Plateau.findByPk(1);
-    await plateau.update({
+    await plateau.update({ tour: 30, enigme_status: 'finished', game_mode: 'mario_party', mode_data: {} });
+    await Joueur.bulkCreate([
+      { discord_id: 'tie_1', est_fantome: false, etoiles: 3, pieces: 40 },
+      { discord_id: 'tie_2', est_fantome: false, etoiles: 3, pieces: 40 },
+    ]);
+
+    const tieSent = [];
+    const tieClient = {
+      channels: { fetch: async () => ({ send: async msg => tieSent.push(msg) }) },
+      guilds: { fetch: async () => null },
+    };
+    await endSeason(tieClient, () => 0, { wait: noDelay });
+    const tiePodium = tieSent.at(-1);
+    assert.ok(payloadText(tiePodium).includes('ex-æquo'), 'Tied 1st-place players should be noted as ex-æquo');
+    assert.equal(payloadFiles(tiePodium).length, 1, 'Tied podium still attaches podium.jpg');
+
+    // Canvas failure fallback: text podium + winner role must still succeed
+    await Plateau.update({ tour: 30, enigme_status: 'finished', game_mode: 'mario_party', mode_data: {} }, { where: { id: 1 } });
+    const prevGuild = config.guildId;
+    const prevRole = config.winnerRoleId;
+    config.guildId = 'guild_test';
+    config.winnerRoleId = 'role_winner';
+    try {
+      const fallbackSent = [];
+      const awardedTo = [];
+      const fallbackClient = {
+        channels: { fetch: async () => ({ send: async msg => fallbackSent.push(msg) }) },
+        guilds: { fetch: async () => mockGuildWithRole(awardedTo) },
+      };
+      await endSeason(fallbackClient, () => 0, {
+        wait: noDelay,
+        renderPodium: async () => { throw new Error('Simulated Cairo OOM'); },
+      });
+      const last = fallbackSent.at(-1);
+      assert.equal(payloadFiles(last).length, 0, 'Fallback sends text-only message without broken attachment');
+      assert.ok(payloadText(last).includes('<@tie_1>'), 'Fallback text still announces podium');
+      assert.deepEqual(awardedTo, [{ id: 'tie_1', roleId: 'role_winner' }], 'Winner role still awarded despite Canvas failure');
+    } finally {
+      config.guildId = prevGuild;
+      config.winnerRoleId = prevRole;
+    }
+  });
+
+  await t.test('SEC-01 & CANV-03: ile_defis endgame excludes ghosts, attaches podium.jpg and falls back gracefully on Canvas error', async () => {
+    await Joueur.destroy({ where: {} });
+    await Plateau.update({
       tour: 30,
       enigme_status: 'finished',
       game_mode: 'ile_defis',
       game_map: 'board_game_island',
-      mode_data: { portails_ouverts: [], cascade_desactivee: false, gagnants_dragon: [] },
-    });
+      mode_data: { portails_ouverts: [], cascade_desactivee: false, gagnants_dragon: ['active_runner'] },
+    }, { where: { id: 1 } });
     await Joueur.bulkCreate([
       { discord_id: 'ghost_front', est_fantome: true, position: 70 },
-      { discord_id: 'active_runner', est_fantome: false, position: 42 },
+      { discord_id: 'active_runner', est_fantome: false, position: 73 },
     ]);
 
     const sent = [];
     const mockClient = {
-      channels: { fetch: async () => ({ send: async msg => sent.push(String(msg)) }) },
+      channels: { fetch: async () => ({ send: async msg => sent.push(msg) }) },
     };
 
     await endSeason(mockClient);
     assert.equal(sent.length, 1);
-    assert.ok(sent[0].includes('<@active_runner>'));
-    assert.ok(!sent[0].includes('<@ghost_front>'), 'Ghost must be excluded from ile_defis race ranking');
+    assert.ok(payloadText(sent[0]).includes('<@active_runner>'));
+    assert.ok(!payloadText(sent[0]).includes('<@ghost_front>'), 'Ghost must be excluded from ile_defis race ranking');
+    const files = payloadFiles(sent[0]);
+    assert.equal(files.length, 1, 'ile_defis endgame with active leaders must attach podium.jpg');
+    assert.equal(files[0].name, 'podium.jpg');
+    assert.ok(isJpeg(files[0].attachment));
+    const img = await loadImage(files[0].attachment);
+    assert.deepEqual([img.width, img.height], [1200, 800]);
+
+    // Fallback on Canvas error
+    await Plateau.update({ enigme_status: 'finished' }, { where: { id: 1 } });
+    const fallbackSent = [];
+    await endSeason(
+      { channels: { fetch: async () => ({ send: async msg => fallbackSent.push(msg) }) } },
+      Math.random,
+      { renderPodium: async () => { throw new Error('Simulated ile canvas error'); } }
+    );
+    assert.equal(fallbackSent.length, 1);
+    assert.equal(payloadFiles(fallbackSent[0]).length, 0);
+    assert.ok(payloadText(fallbackSent[0]).includes('<@active_runner>'));
   });
 });
 

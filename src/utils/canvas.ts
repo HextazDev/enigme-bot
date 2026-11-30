@@ -7,6 +7,20 @@ import { BoardCase } from '../domain/types';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { getActiveBoardCases, getActiveMode } from '../gamemodes/registry';
 import { BoundedCache, loadRemoteImage } from './remote-image';
+import {
+  PODIUM_HEIGHT,
+  PODIUM_WIDTH,
+  PodiumBonusAward,
+  PodiumEntry,
+  PodiumMode,
+  PodiumRenderOptions,
+  RankedPodiumEntry,
+  computePodiumRanks,
+  renderPodiumCanvas,
+} from './podium-canvas';
+
+export { computePodiumRanks, PODIUM_WIDTH, PODIUM_HEIGHT };
+export type { PodiumEntry, PodiumBonusAward, PodiumMode, PodiumRenderOptions, RankedPodiumEntry };
 
 const BOARD_WIDTH = 1920;
 const BOARD_HEIGHT = 1080;
@@ -105,7 +119,7 @@ function outward(cases: BoardCase[], c: BoardCase): { x: number; y: number } {
 async function fetchUser(client: UserLookup, id: string): Promise<User | null> {
   const cached = userCache.get(id);
   if (cached === USER_MISSING) return null;
-  if (cached || !client) return cached ?? null;
+  if (cached || !client?.users || typeof client.users.fetch !== 'function') return cached ?? null;
   let timer: NodeJS.Timeout | undefined;
   try {
     const user = await Promise.race([
@@ -351,4 +365,26 @@ export async function generateZoomedBoardImage(joueur: BoardPlayer, players: Boa
     drawX += 86;
   }
   return encodeBoard(canvas);
+}
+
+/**
+ * Render the 1200x800 end-of-season podium infographic (avatars, crown/medals, ties and bonus stars).
+ * Reuses the bounded Discord user/avatar caches and SSRF-hardened loadRemoteImage pipeline.
+ */
+export async function generatePodiumImage(
+  entries: readonly PodiumEntry[],
+  bonusStars: readonly PodiumBonusAward[],
+  client: UserLookup,
+  options: PodiumRenderOptions = {},
+): Promise<Buffer> {
+  return renderPodiumCanvas(
+    entries,
+    bonusStars,
+    async id => {
+      const { user, avatar } = await avatarFor(client, id);
+      return { username: user?.displayName || user?.username || 'Joueur', avatar };
+    },
+    encodeBoard,
+    options,
+  );
 }

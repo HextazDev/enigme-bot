@@ -68,9 +68,12 @@ export async function endSeason(
     clearAllPendingTimers();
     invalidateBoardCache();
     const wait = options?.wait ?? managedWait;
+    const announceOptions: AnnounceOptions = options?.renderPodium
+      ? { wait, renderPodium: options.renderPodium }
+      : { wait };
     // Unordered: multi-message suspense reveals must never stall /admin stop or other commands on the global publications queue.
     await afterGameAction(
-      () => getActiveMode({ game_mode: closing.mode }).getEndgame().announce(client, closing.summary, closing.playerCount, { wait }),
+      () => getActiveMode({ game_mode: closing.mode }).getEndgame().announce(client, closing.summary, closing.playerCount, announceOptions),
       { ordered: false },
     );
   }
