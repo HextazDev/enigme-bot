@@ -20,7 +20,7 @@ export interface ModeInteractions {
 export type PodiumRenderer = (
   entries: readonly PodiumEntry[],
   bonusStars: readonly PodiumBonusAward[],
-  client: Pick<Client, 'users'> | null,
+  client: Pick<Client, 'users'> | null | undefined,
   options?: PodiumRenderOptions,
 ) => Promise<Buffer>;
 

@@ -1,6 +1,6 @@
-import { AttachmentBuilder, Client } from 'discord.js';
-import { announce } from '../../discord/channels';
-import { BOARD_IMAGE_EXTENSION, computePodiumRanks, generatePodiumImage } from '../../utils/canvas';
+import { Client } from 'discord.js';
+import { announce, buildPodiumAttachment } from '../../discord/channels';
+import { PODIUM_MEDALS, computePodiumRanks } from '../../utils/canvas';
 import { AnnounceOptions, SeasonEnd } from '../mode-interface';
 import { boardData } from './turn';
 import { record, strings, integer } from '../../domain/persisted';
@@ -30,25 +30,20 @@ export const endgame: SeasonEnd<Summary> = {
     if (summary.dragonWinners.length) message += `\n\n🐉👑 **Vainqueur(s) du Dragon :** ${summary.dragonWinners.map(id => `<@${id}>`).join(', ')} !`;
     if (playerCount === 0) message += "\nAucun joueur n'a participé à cette session.";
     else if (summary.leaders.length) {
-      const medals: Record<1 | 2 | 3, string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
       const ranked = computePodiumRanks(summary.leaders, 'ile_defis');
-      const lines = ranked.map(item => `${medals[item.rank]} <@${item.entry.discord_id}>${item.tied ? ' *(ex-æquo)*' : ''} — case ${item.entry.position ?? 1}`);
+      const lines = ranked.map(item => `${PODIUM_MEDALS[item.rank]} <@${item.entry.discord_id}>${item.tied ? ' *(ex-æquo)*' : ''} — case ${item.entry.position}`);
       message += `\n\n**Classement de la course :**\n${lines.join('\n')}`;
     }
 
-    let attachment: AttachmentBuilder | null = null;
-    if (playerCount > 0 && summary.leaders.length > 0) {
-      const renderPodium = options?.renderPodium ?? generatePodiumImage;
-      try {
-        const buffer = await renderPodium(summary.leaders, [], client?.users ? client : null, {
-          mode: 'ile_defis',
-          dragonWinners: summary.dragonWinners,
-        });
-        attachment = new AttachmentBuilder(buffer, { name: `podium.${BOARD_IMAGE_EXTENSION}` });
-      } catch (error) {
-        console.warn('[WARN] Génération de l\'infographie podium (Île aux Défis) impossible, repli texte seul :', error);
-      }
-    }
+    const attachment = playerCount > 0 && summary.leaders.length > 0
+      ? await buildPodiumAttachment(
+          summary.leaders,
+          [],
+          client,
+          { mode: 'ile_defis', dragonWinners: summary.dragonWinners },
+          options?.renderPodium,
+        )
+      : null;
     await announce(client, attachment ? { content: message, files: [attachment] } : message);
   },
 };

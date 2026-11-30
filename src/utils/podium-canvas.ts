@@ -1,9 +1,32 @@
-import { Canvas, CanvasRenderingContext2D, Image, createCanvas } from 'canvas';
+import { Canvas, CanvasRenderingContext2D, createCanvas } from 'canvas';
 import { BonusStarId } from '../domain/season-config';
 import { mapConcurrent } from './concurrency';
+import {
+  FONT_FAMILY,
+  ResolvedAvatar,
+  bonusAccent,
+  drawAvatarCircle,
+  drawBonusIcon,
+  drawCrown,
+  drawFirework,
+  drawVectorCoin,
+  drawVectorStar,
+  fitText,
+  formatWinnerNames,
+  roundRectPath,
+  stripEmojis,
+} from './podium-primitives';
+
+export type { ResolvedAvatar };
 
 export const PODIUM_WIDTH = 1200;
 export const PODIUM_HEIGHT = 800;
+export const DEFAULT_AVATAR_BUDGET_MS = 2500;
+export const MAX_BONUS_CARDS = 6;
+const MAX_BONUS_AVATARS = 3;
+const MAX_DRAGON_AVATARS = 4;
+
+export const PODIUM_MEDALS: Record<1 | 2 | 3, string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
 export type PodiumMode = 'mario_party' | 'ile_defis';
 
@@ -26,17 +49,14 @@ export interface PodiumRenderOptions {
   maxTours?: number;
   title?: string;
   dragonWinners?: string[];
+  /** Maximum time spent waiting for Discord user/avatar fetches before rendering with initials fallback. */
+  avatarTimeoutMs?: number;
 }
 
-export interface RankedPodiumEntry {
-  entry: PodiumEntry;
+export interface RankedPodiumEntry<T extends PodiumEntry = PodiumEntry> {
+  entry: T;
   rank: 1 | 2 | 3;
   tied: boolean;
-}
-
-export interface ResolvedAvatar {
-  username: string;
-  avatar: Image | null;
 }
 
 export type AvatarResolver = (discordId: string) => Promise<ResolvedAvatar>;
@@ -86,30 +106,30 @@ const RANK_PALETTES: Record<1 | 2 | 3, RankPalette> = {
   },
 };
 
-const BONUS_ACCENTS: Record<BonusStarId, string> = {
-  chance: '#2ECC71',
-  malchance: '#A855F7',
-  voyageur: '#38BDF8',
-  paresseux: '#FB923C',
-  genie: '#22D3EE',
-  acheteur: '#FACC15',
-};
+function entryPosition(entry: PodiumEntry): number {
+  return entry.position ?? 1;
+}
 
-const FONT_FAMILY = '"DejaVu Sans", Arial, sans-serif';
+function compareEntries(a: PodiumEntry, b: PodiumEntry, mode: PodiumMode): number {
+  if (mode === 'ile_defis') return entryPosition(b) - entryPosition(a);
+  return (b.etoiles ?? 0) - (a.etoiles ?? 0) || (b.pieces ?? 0) - (a.pieces ?? 0);
+}
 
 function sameScore(a: PodiumEntry, b: PodiumEntry, mode: PodiumMode): boolean {
-  if (mode === 'ile_defis') return (a.position ?? 0) === (b.position ?? 0);
-  return (a.etoiles ?? 0) === (b.etoiles ?? 0) && (a.pieces ?? 0) === (b.pieces ?? 0);
+  return compareEntries(a, b, mode) === 0;
 }
 
 /**
- * Competition ranking (1, 1, 3 or 1, 2, 2 or 1, 1, 1) for up to 3 podium entries.
- * Marks `tied = true` on every entry that shares its rank with another entry.
+ * Stable competition ranking (1, 1, 3 or 1, 2, 2 or 1, 1, 1) for up to 3 podium entries.
+ * Sorts defensively in descending score order while preserving relative order among ties.
  */
-export function computePodiumRanks(entries: readonly PodiumEntry[], mode: PodiumMode = 'mario_party'): RankedPodiumEntry[] {
-  const top = entries.slice(0, 3);
-  const items: { entry: PodiumEntry; rank: 1 | 2 | 3 }[] = [];
-  let prevEntry: PodiumEntry | undefined;
+export function computePodiumRanks<T extends PodiumEntry>(
+  entries: readonly T[],
+  mode: PodiumMode = 'mario_party',
+): RankedPodiumEntry<T>[] {
+  const top = [...entries].sort((a, b) => compareEntries(a, b, mode)).slice(0, 3);
+  const items: { entry: T; rank: 1 | 2 | 3 }[] = [];
+  let prevEntry: T | undefined;
   let prevRank: 1 | 2 | 3 = 1;
   for (const [i, entry] of top.entries()) {
     const rank: 1 | 2 | 3 = prevEntry && sameScore(prevEntry, entry, mode) ? prevRank : ((i + 1) as 1 | 2 | 3);
@@ -124,219 +144,50 @@ export function computePodiumRanks(entries: readonly PodiumEntry[], mode: Podium
   }));
 }
 
-/** Remove Unicode emoji / variation selectors so DejaVu Sans never draws missing-glyph boxes in Docker. */
-function stripEmojis(text: string): string {
-  return text
-    .replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
+async function resolveAvatarsWithBudget(
+  ids: readonly string[],
+  resolveAvatar: AvatarResolver,
+  budgetMs: number,
+): Promise<Map<string, ResolvedAvatar>> {
+  const assets = new Map<string, ResolvedAvatar>();
+  if (ids.length === 0) return assets;
+  let timedOut = false;
+  const loadAll = mapConcurrent(ids, 4, async id => {
+    if (timedOut) return;
+    try {
+      const resolved = await resolveAvatar(id);
+      assets.set(id, resolved);
+    } catch (error) {
+      console.warn(`[WARN] Résolution avatar podium ignorée pour ${id} :`, error);
+    }
+  });
+  // Suppress late rejection if the timeout wins the race.
+  loadAll.catch(() => {});
 
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  const ellipsis = '…';
-  let end = text.length;
-  while (end > 1 && ctx.measureText(text.slice(0, end) + ellipsis).width > maxWidth) end -= 1;
-  return `${text.slice(0, end).trimEnd()}${ellipsis}`;
-}
-
-function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
-function drawVectorStar(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  spikes: number,
-  outer: number,
-  inner: number,
-  fill: string,
-  stroke?: string,
-  lineWidth = 2,
-): void {
-  let rot = (Math.PI / 2) * 3;
-  const step = Math.PI / spikes;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - outer);
-  for (let i = 0; i < spikes; i++) {
-    ctx.lineTo(cx + Math.cos(rot) * outer, cy + Math.sin(rot) * outer);
-    rot += step;
-    ctx.lineTo(cx + Math.cos(rot) * inner, cy + Math.sin(rot) * inner);
-    rot += step;
+  if (budgetMs <= 0) {
+    await loadAll;
+    return assets;
   }
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.lineWidth = lineWidth;
-    ctx.strokeStyle = stroke;
-    ctx.stroke();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      loadAll,
+      new Promise<void>(resolve => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          console.warn(`[WARN] Budget avatars podium dépassé (${budgetMs}ms), rendu avec les avatars déjà chargés.`);
+          resolve();
+        }, budgetMs);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
-}
-
-function drawVectorCoin(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number): void {
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = '#FACC15';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#A16207';
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 0.65, 0, Math.PI * 2);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = '#FEF08A';
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawCrown(ctx: CanvasRenderingContext2D, cx: number, bottomY: number, width: number, height: number): void {
-  const half = width / 2;
-  const topY = bottomY - height;
-  ctx.save();
-  ctx.shadowColor = 'rgba(255, 215, 0, 0.55)';
-  ctx.shadowBlur = 12;
-  ctx.beginPath();
-  ctx.moveTo(cx - half * 0.82, bottomY);
-  ctx.lineTo(cx - half, topY + height * 0.28);
-  ctx.lineTo(cx - half * 0.42, topY + height * 0.62);
-  ctx.lineTo(cx, topY);
-  ctx.lineTo(cx + half * 0.42, topY + height * 0.62);
-  ctx.lineTo(cx + half, topY + height * 0.28);
-  ctx.lineTo(cx + half * 0.82, bottomY);
-  ctx.closePath();
-
-  const grad = ctx.createLinearGradient(cx, topY, cx, bottomY);
-  grad.addColorStop(0, '#FEF08A');
-  grad.addColorStop(0.55, '#FACC15');
-  grad.addColorStop(1, '#CA8A04');
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = '#78350F';
-  ctx.stroke();
-
-  // Base band + gems
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = '#B45309';
-  ctx.fillRect(cx - half * 0.78, bottomY - 7, width * 0.78, 5);
-  const jewels: [number, number, string][] = [
-    [cx - half * 0.48, bottomY - 12, '#38BDF8'],
-    [cx, bottomY - 14, '#EF4444'],
-    [cx + half * 0.48, bottomY - 12, '#22C55E'],
-  ];
-  for (const [jx, jy, color] of jewels) {
-    ctx.beginPath();
-    ctx.arc(jx, jy, 3.6, 0, Math.PI * 2);
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = '#FEF9C3';
-    ctx.stroke();
-  }
-  // Tip pearls
-  const tips: [number, number][] = [
-    [cx - half, topY + height * 0.28],
-    [cx, topY],
-    [cx + half, topY + height * 0.28],
-  ];
-  for (const [tx, ty] of tips) {
-    ctx.beginPath();
-    ctx.arc(tx, ty, 4, 0, Math.PI * 2);
-    ctx.fillStyle = '#FEF9C3';
-    ctx.fill();
-    ctx.strokeStyle = '#92400E';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawAvatarCircle(
-  ctx: CanvasRenderingContext2D,
-  asset: ResolvedAvatar,
-  cx: number,
-  cy: number,
-  radius: number,
-  ringColor: string,
-  ringWidth = 4,
-): void {
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 4;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = '#1E293B';
-  ctx.fill();
-  ctx.restore();
-
-  if (asset.avatar) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.drawImage(asset.avatar, cx - radius, cy - radius, radius * 2, radius * 2);
-    ctx.restore();
-  } else {
-    const initials = stripEmojis(asset.username).slice(0, 2).toUpperCase() || '?';
-    const bgGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
-    bgGrad.addColorStop(0, '#334155');
-    bgGrad.addColorStop(1, '#1E293B');
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = bgGrad;
-    ctx.fill();
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = `bold ${Math.max(12, Math.round(radius * 0.72))}px ${FONT_FAMILY}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(initials, cx, cy + 1);
-  }
-
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.lineWidth = ringWidth;
-  ctx.strokeStyle = ringColor;
-  ctx.stroke();
-}
-
-function drawFirework(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, color: string): void {
-  ctx.save();
-  const rays = 14;
-  for (let i = 0; i < rays; i++) {
-    const angle = (i / rays) * Math.PI * 2;
-    const inner = radius * 0.28;
-    const outer = i % 2 === 0 ? radius : radius * 0.68;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
-    ctx.lineTo(cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = i % 2 === 0 ? 0.55 : 0.35;
-    ctx.lineWidth = i % 2 === 0 ? 2.5 : 1.5;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(cx + Math.cos(angle) * (outer + 4), cy + Math.sin(angle) * (outer + 4), i % 2 === 0 ? 2.4 : 1.6, 0, Math.PI * 2);
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.75;
-    ctx.fill();
-  }
-  ctx.restore();
+  return assets;
 }
 
 function drawBackground(ctx: CanvasRenderingContext2D): void {
-  // Deep festive night sky
   const bg = ctx.createLinearGradient(0, 0, 0, PODIUM_HEIGHT);
   bg.addColorStop(0, '#090D24');
   bg.addColorStop(0.52, '#181E4B');
@@ -344,7 +195,6 @@ function drawBackground(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, PODIUM_WIDTH, PODIUM_HEIGHT);
 
-  // Golden radial stage glow behind the podium
   const glow = ctx.createRadialGradient(600, 340, 30, 600, 340, 480);
   glow.addColorStop(0, 'rgba(250, 204, 21, 0.22)');
   glow.addColorStop(0.5, 'rgba(99, 102, 241, 0.12)');
@@ -352,7 +202,6 @@ function drawBackground(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, PODIUM_WIDTH, PODIUM_HEIGHT);
 
-  // Deterministic starfield
   let seed = 4219;
   const nextRand = (): number => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -371,13 +220,11 @@ function drawBackground(ctx: CanvasRenderingContext2D): void {
     ctx.restore();
   }
 
-  // Celebratory fireworks in upper corners
   drawFirework(ctx, 125, 130, 58, '#FACC15');
   drawFirework(ctx, 185, 225, 32, '#38BDF8');
   drawFirework(ctx, 1075, 130, 58, '#F472B6');
   drawFirework(ctx, 1015, 225, 32, '#34D399');
 
-  // Subtle confetti flakes along side margins
   const confettiColors = ['#FACC15', '#38BDF8', '#F472B6', '#34D399', '#FB923C', '#C084FC'];
   for (let i = 0; i < 36; i++) {
     const side = i % 2 === 0 ? 0 : 1;
@@ -393,7 +240,6 @@ function drawBackground(ctx: CanvasRenderingContext2D): void {
     ctx.restore();
   }
 
-  // Outer gilded frame
   ctx.save();
   roundRectPath(ctx, 16, 16, PODIUM_WIDTH - 32, PODIUM_HEIGHT - 32, 18);
   ctx.lineWidth = 2;
@@ -413,8 +259,8 @@ function drawHeader(ctx: CanvasRenderingContext2D, title: string): void {
   ctx.fillText(fitText(ctx, stripEmojis(title), 1040), PODIUM_WIDTH / 2, 56);
   ctx.restore();
 
-  // Accent lines + center star
   const midY = 90;
+  ctx.save();
   const gradL = ctx.createLinearGradient(250, midY, 575, midY);
   gradL.addColorStop(0, 'rgba(250, 204, 21, 0)');
   gradL.addColorStop(1, 'rgba(250, 204, 21, 0.8)');
@@ -433,6 +279,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, title: string): void {
   ctx.moveTo(625, midY);
   ctx.lineTo(950, midY);
   ctx.stroke();
+  ctx.restore();
 
   drawVectorStar(ctx, 600, midY, 5, 11, 5, '#FACC15', '#92400E', 1.2);
 }
@@ -451,7 +298,6 @@ function drawPodiumStep(
   const stepTop = baseY - palette.stepHeight;
   const x = cx - stepWidth / 2;
 
-  // Pedestal shadow + metallic body
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
   ctx.shadowBlur = 20;
@@ -464,7 +310,6 @@ function drawPodiumStep(
   ctx.fill();
   ctx.restore();
 
-  // Top metallic rim highlight
   ctx.save();
   roundRectPath(ctx, x, stepTop, stepWidth, palette.stepHeight, 14);
   ctx.clip();
@@ -480,7 +325,6 @@ function drawPodiumStep(
   ctx.stroke();
   ctx.restore();
 
-  // Medal emblem / rank pill inside pedestal
   const badgeY = stepTop + (ranked.rank === 3 ? 32 : 42);
   if (ranked.tied) {
     const pillW = 148;
@@ -509,7 +353,6 @@ function drawPodiumStep(
     ctx.fillText(String(ranked.rank), cx, badgeY + 1);
   }
 
-  // Score pill inside pedestal
   const scoreY = baseY - (ranked.rank === 3 ? 28 : 42);
   const pillW = stepWidth - 36;
   const pillH = 38;
@@ -518,7 +361,8 @@ function drawPodiumStep(
   ctx.fill();
 
   if (mode === 'ile_defis') {
-    const label = isDragonWinner ? `Case ${ranked.entry.position ?? 1}  •  DRAGON` : `Case ${ranked.entry.position ?? 1}`;
+    const pos = entryPosition(ranked.entry);
+    const label = isDragonWinner ? `Case ${pos}  •  DRAGON` : `Case ${pos}`;
     ctx.fillStyle = isDragonWinner ? '#FDE047' : '#F8FAFC';
     ctx.font = `bold 17px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
@@ -548,7 +392,6 @@ function drawPodiumStep(
     ctx.fillText(coinsText, curX, scoreY + 1);
   }
 
-  // Player name right above pedestal
   const nameY = stepTop - 22;
   ctx.save();
   ctx.font = `bold ${ranked.rank === 1 ? 23 : 20}px ${FONT_FAMILY}`;
@@ -560,111 +403,12 @@ function drawPodiumStep(
   ctx.fillText(fitText(ctx, stripEmojis(asset.username) || 'Joueur', stepWidth + 24), cx, nameY);
   ctx.restore();
 
-  // Avatar above player name
   const avatarY = stepTop - 46 - palette.avatarRadius;
   drawAvatarCircle(ctx, asset, cx, avatarY, palette.avatarRadius, palette.ring, ranked.rank === 1 ? 5 : 4);
 
-  // Golden crown above every 1st-place player (including ex-æquo 1st!)
   if (ranked.rank === 1) {
     drawCrown(ctx, cx, avatarY - palette.avatarRadius - 6, 68, 38);
   }
-}
-
-function drawBonusIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, id?: BonusStarId): void {
-  const color = id ? BONUS_ACCENTS[id] : '#FACC15';
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = color;
-  ctx.stroke();
-
-  switch (id) {
-    case 'chance': {
-      // Four-leaf clover
-      const leafR = radius * 0.28;
-      const offset = radius * 0.24;
-      const leaves: readonly (readonly [number, number])[] = [
-        [-offset, -offset],
-        [offset, -offset],
-        [-offset, offset],
-        [offset, offset],
-      ];
-      ctx.fillStyle = color;
-      for (const [dx, dy] of leaves) {
-        ctx.beginPath();
-        ctx.arc(cx + dx, cy + dy, leafR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      break;
-    }
-    case 'malchance': {
-      // Lightning bolt
-      ctx.beginPath();
-      ctx.moveTo(cx + radius * 0.12, cy - radius * 0.56);
-      ctx.lineTo(cx - radius * 0.34, cy + radius * 0.04);
-      ctx.lineTo(cx + radius * 0.02, cy + radius * 0.04);
-      ctx.lineTo(cx - radius * 0.14, cy + radius * 0.58);
-      ctx.lineTo(cx + radius * 0.36, cy - radius * 0.06);
-      ctx.lineTo(cx, cy - radius * 0.06);
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      break;
-    }
-    case 'voyageur': {
-      // Double forward chevron
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3.2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (const shift of [-radius * 0.22, radius * 0.16]) {
-        ctx.beginPath();
-        ctx.moveTo(cx + shift - radius * 0.18, cy - radius * 0.34);
-        ctx.lineTo(cx + shift + radius * 0.18, cy);
-        ctx.lineTo(cx + shift - radius * 0.18, cy + radius * 0.34);
-        ctx.stroke();
-      }
-      break;
-    }
-    case 'paresseux': {
-      // Minimalist clock icon
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.5, 0, Math.PI * 2);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - radius * 0.3);
-      ctx.lineTo(cx, cy);
-      ctx.lineTo(cx + radius * 0.26, cy + radius * 0.14);
-      ctx.stroke();
-      break;
-    }
-    case 'genie': {
-      // 4-point spark
-      drawVectorStar(ctx, cx, cy, 4, radius * 0.58, radius * 0.22, color);
-      break;
-    }
-    case 'acheteur': {
-      // Diamond gem
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - radius * 0.52);
-      ctx.lineTo(cx + radius * 0.48, cy);
-      ctx.lineTo(cx, cy + radius * 0.52);
-      ctx.lineTo(cx - radius * 0.48, cy);
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      break;
-    }
-    default:
-      drawVectorStar(ctx, cx, cy, 5, radius * 0.56, radius * 0.26, color);
-      break;
-  }
-  ctx.restore();
 }
 
 function drawBonusSection(
@@ -672,20 +416,23 @@ function drawBonusSection(
   bonusStars: readonly PodiumBonusAward[],
   assets: ReadonlyMap<string, ResolvedAvatar>,
 ): void {
-  // Section divider & heading
+  const displayed = bonusStars.slice(0, MAX_BONUS_CARDS);
   ctx.save();
   ctx.fillStyle = '#CBD5E1';
   ctx.font = `bold 16px ${FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('ÉTOILES BONUS', PODIUM_WIDTH / 2, 578);
+  const heading = bonusStars.length > MAX_BONUS_CARDS
+    ? `ÉTOILES BONUS (+${bonusStars.length - MAX_BONUS_CARDS})`
+    : 'ÉTOILES BONUS';
+  ctx.fillText(heading, PODIUM_WIDTH / 2, 578);
   ctx.restore();
 
   const areaX = 44;
   const areaY = 598;
   const areaW = PODIUM_WIDTH - 88;
   const areaH = 166;
-  const count = bonusStars.length;
+  const count = displayed.length;
   const cols = count <= 3 ? count : Math.ceil(count / 2);
   const rows = count <= 3 ? 1 : 2;
   const gapX = count === 1 ? 0 : 20;
@@ -694,7 +441,7 @@ function drawBonusSection(
   const cardH = (areaH - gapY * (rows - 1)) / rows;
   const compact = rows > 1;
 
-  for (const [i, star] of bonusStars.entries()) {
+  for (const [i, star] of displayed.entries()) {
     const row = Math.floor(i / cols);
     const col = i % cols;
     const itemsInRow = row === rows - 1 ? count - row * cols : cols;
@@ -702,9 +449,8 @@ function drawBonusSection(
     const rowStartX = areaX + (areaW - rowWidth) / 2;
     const x = rowStartX + col * (cardW + gapX);
     const y = areaY + row * (cardH + gapY);
-    const accent = star.id ? BONUS_ACCENTS[star.id] : '#FACC15';
+    const accent = bonusAccent(star.id);
 
-    // Glass card
     ctx.save();
     roundRectPath(ctx, x, y, cardW, cardH, 14);
     ctx.fillStyle = 'rgba(15, 23, 52, 0.84)';
@@ -713,7 +459,6 @@ function drawBonusSection(
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
     ctx.stroke();
 
-    // Left colored accent bar
     roundRectPath(ctx, x, y, cardW, cardH, 14);
     ctx.clip();
     ctx.fillStyle = accent;
@@ -726,7 +471,7 @@ function drawBonusSection(
     drawBonusIcon(ctx, iconX, iconY, iconR, star.id);
 
     const textX = iconX + iconR + 14;
-    const textMaxW = x + cardW - textX - 16;
+    const textMaxW = Math.max(0, x + cardW - textX - 16);
     const cleanTitle = stripEmojis(star.name) || 'Étoile Bonus';
 
     ctx.fillStyle = '#F8FAFC';
@@ -741,7 +486,6 @@ function drawBonusSection(
       ctx.fillText(fitText(ctx, stripEmojis(star.desc), textMaxW), textX, y + 60);
     }
 
-    // Winners strip
     const winnersY = compact ? y + 54 : y + 114;
     const avatarR = compact ? 13 : 20;
     if (star.winners.length === 0) {
@@ -749,36 +493,25 @@ function drawBonusSection(
       ctx.font = `italic ${compact ? 13 : 16}px ${FONT_FAMILY}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Aucun lauréat', textX, winnersY);
+      ctx.fillText(fitText(ctx, 'Aucun lauréat', textMaxW), textX, winnersY);
     } else {
-      const shown = star.winners.slice(0, 3);
+      const shown = star.winners.slice(0, MAX_BONUS_AVATARS);
       let avX = textX + avatarR;
       for (const winnerId of shown) {
         const asset = assets.get(winnerId) ?? { username: 'Joueur', avatar: null };
         drawAvatarCircle(ctx, asset, avX, winnersY, avatarR, accent, 2.5);
         avX += avatarR * 1.45;
       }
-      const names = star.winners.map(id => stripEmojis(assets.get(id)?.username ?? 'Joueur') || 'Joueur');
+      const shownNames = shown.map(id => stripEmojis(assets.get(id)?.username ?? 'Joueur') || 'Joueur');
       const nameStartX = textX + avatarR + (shown.length - 1) * (avatarR * 1.45) + avatarR + 10;
-      const nameMaxW = Math.max(40, x + cardW - nameStartX - 14);
-      ctx.fillStyle = '#FEF08A';
-      ctx.font = `bold ${compact ? 14 : 17}px ${FONT_FAMILY}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      let label: string;
-      if (names.length <= 2) {
-        label = fitText(ctx, names.join(' & '), nameMaxW);
-      } else {
-        const twoPlus = `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
-        if (ctx.measureText(twoPlus).width <= nameMaxW) {
-          label = twoPlus;
-        } else {
-          const suffix = ` +${names.length - 1}`;
-          const firstFit = fitText(ctx, names[0] ?? 'Joueur', Math.max(24, nameMaxW - ctx.measureText(suffix).width));
-          label = `${firstFit}${suffix}`;
-        }
+      const nameMaxW = Math.max(0, x + cardW - nameStartX - 14);
+      if (nameMaxW >= 16) {
+        ctx.fillStyle = '#FEF08A';
+        ctx.font = `bold ${compact ? 14 : 17}px ${FONT_FAMILY}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(formatWinnerNames(ctx, shownNames, nameMaxW, star.winners.length), nameStartX, winnersY);
       }
-      ctx.fillText(label, nameStartX, winnersY);
     }
   }
 }
@@ -812,7 +545,7 @@ function drawDragonSection(
 
   drawCrown(ctx, x + 64, y + 86, 52, 32);
 
-  const shown = dragonWinners.slice(0, 4);
+  const shown = dragonWinners.slice(0, MAX_DRAGON_AVATARS);
   const avR = 26;
   let avX = x + 136;
   for (const id of shown) {
@@ -820,13 +553,16 @@ function drawDragonSection(
     drawAvatarCircle(ctx, asset, avX, y + cardH / 2, avR, '#FACC15', 3);
     avX += avR * 1.65;
   }
-  const names = dragonWinners.map(id => stripEmojis(assets.get(id)?.username ?? 'Joueur') || 'Joueur');
+  const shownNames = shown.map(id => stripEmojis(assets.get(id)?.username ?? 'Joueur') || 'Joueur');
   const textX = x + 136 + (shown.length - 1) * (avR * 1.65) + avR + 18;
-  ctx.fillStyle = '#FEF08A';
-  ctx.font = `bold 24px ${FONT_FAMILY}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(fitText(ctx, names.join(', '), x + cardW - textX - 24), textX, y + cardH / 2);
+  const textMaxW = Math.max(0, x + cardW - textX - 24);
+  if (textMaxW >= 16) {
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = `bold 24px ${FONT_FAMILY}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(formatWinnerNames(ctx, shownNames, textMaxW, dragonWinners.length), textX, y + cardH / 2);
+  }
 }
 
 /**
@@ -842,16 +578,20 @@ export async function renderPodiumCanvas(
 ): Promise<Buffer> {
   const mode: PodiumMode = options.mode ?? 'mario_party';
   const ranked = computePodiumRanks(entries, mode);
+  const displayedBonus = bonusStars.slice(0, MAX_BONUS_CARDS);
   const dragonWinners = options.dragonWinners ?? [];
   const dragonSet = new Set(dragonWinners);
 
+  // Only prefetch IDs whose avatar/name can actually appear on the infographic (AUD-PERF-01).
   const idsToLoad = [...new Set([
     ...ranked.map(r => r.entry.discord_id),
-    ...bonusStars.flatMap(b => b.winners),
-    ...dragonWinners,
+    ...displayedBonus.flatMap(b => b.winners.slice(0, MAX_BONUS_AVATARS)),
+    ...dragonWinners.slice(0, MAX_DRAGON_AVATARS),
   ])];
-  const assets = new Map<string, ResolvedAvatar>(
-    await mapConcurrent(idsToLoad, 4, async id => [id, await resolveAvatar(id)] as const),
+  const assets = await resolveAvatarsWithBudget(
+    idsToLoad,
+    resolveAvatar,
+    options.avatarTimeoutMs ?? DEFAULT_AVATAR_BUDGET_MS,
   );
 
   const canvas = createCanvas(PODIUM_WIDTH, PODIUM_HEIGHT);
@@ -865,7 +605,7 @@ export async function renderPodiumCanvas(
       : 'PODIUM FINAL';
   drawHeader(ctx, options.title ?? defaultTitle);
 
-  const hasBonus = bonusStars.length > 0;
+  const hasBonus = displayedBonus.length > 0;
   const hasDragonBanner = !hasBonus && mode === 'ile_defis' && dragonWinners.length > 0;
   const baseY = hasBonus || hasDragonBanner ? 546 : 675;
 
@@ -882,7 +622,6 @@ export async function renderPodiumCanvas(
     ctx.textBaseline = 'middle';
     ctx.fillText('Aucun joueur classé pour cette saison', PODIUM_WIDTH / 2, 380);
   } else {
-    // Visual slot ordering: 1 -> center; 2 -> balanced pair; 3 -> 2nd left, 1st center, 3rd right
     const [first, second, third] = ranked;
     const slots: { item: RankedPodiumEntry; cx: number; width: number }[] = [];
     if (first && second && third) {

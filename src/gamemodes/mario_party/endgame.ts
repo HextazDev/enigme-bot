@@ -1,9 +1,9 @@
-import { AttachmentBuilder, Client } from 'discord.js';
+import { Client } from 'discord.js';
 import { Joueur, Plateau } from '../../db/models';
 import { BONUS_STAR_IDS, BonusStarId, resolveSeasonConfig } from '../../domain/season-config';
 import { Random } from '../../domain/types';
-import { announce } from '../../discord/channels';
-import { BOARD_IMAGE_EXTENSION, computePodiumRanks, generatePodiumImage } from '../../utils/canvas';
+import { announce, buildPodiumAttachment } from '../../discord/channels';
+import { PODIUM_MEDALS, computePodiumRanks } from '../../utils/canvas';
 import { AnnounceOptions, SeasonEnd } from '../mode-interface';
 import config = require('../../config');
 import { record, strings, integer } from '../../domain/persisted';
@@ -134,26 +134,24 @@ export const endgame: SeasonEnd<Summary> = {
       }
       await wait(BONUS_REVEAL_DELAY_MS);
     }
-    const medals: Record<1 | 2 | 3, string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
     const ranked = computePodiumRanks(summary.podium, 'mario_party');
     let podium = `🏆 **FIN DU PLATEAU ${maxTours} TOURS ! Voici le podium :** 🏆\n\n`;
     for (const item of ranked) {
       const tieTag = item.tied ? ' *(ex-æquo)*' : '';
-      podium += `${medals[item.rank]} <@${item.entry.discord_id}>${tieTag} avec ${item.entry.etoiles ?? 0} ⭐ et ${item.entry.pieces ?? 0} 🪙\n`;
+      podium += `${PODIUM_MEDALS[item.rank]} <@${item.entry.discord_id}>${tieTag} avec ${item.entry.etoiles} ⭐ et ${item.entry.pieces} 🪙\n`;
     }
     const winner = summary.podium[0];
     if (winner && await giveWinnerRole(client, winner.discord_id)) {
       podium += `\n\n👑 Le titre exclusif de **Vainqueur d'une partie** a été attribué à <@${winner.discord_id}> !\nFélicitations pour cette victoire ! 🎉`;
     }
 
-    const renderPodium = options?.renderPodium ?? generatePodiumImage;
-    let attachment: AttachmentBuilder | null = null;
-    try {
-      const buffer = await renderPodium(summary.podium, summary.bonus, client?.users ? client : null, { mode: 'mario_party', maxTours });
-      attachment = new AttachmentBuilder(buffer, { name: `podium.${BOARD_IMAGE_EXTENSION}` });
-    } catch (error) {
-      console.warn('[WARN] Génération de l\'infographie podium impossible, repli texte seul :', error);
-    }
+    const attachment = await buildPodiumAttachment(
+      summary.podium,
+      summary.bonus,
+      client,
+      { mode: 'mario_party', maxTours },
+      options?.renderPodium,
+    );
     await announce(client, attachment ? { content: podium, files: [attachment] } : podium);
   },
 };

@@ -9,6 +9,7 @@ import { getActiveBoardCases, getActiveMode } from '../gamemodes/registry';
 import { BoundedCache, loadRemoteImage } from './remote-image';
 import {
   PODIUM_HEIGHT,
+  PODIUM_MEDALS,
   PODIUM_WIDTH,
   PodiumBonusAward,
   PodiumEntry,
@@ -18,8 +19,9 @@ import {
   computePodiumRanks,
   renderPodiumCanvas,
 } from './podium-canvas';
+import { drawVectorStar } from './podium-primitives';
 
-export { computePodiumRanks, PODIUM_WIDTH, PODIUM_HEIGHT };
+export { computePodiumRanks, renderPodiumCanvas, PODIUM_WIDTH, PODIUM_HEIGHT, PODIUM_MEDALS };
 export type { PodiumEntry, PodiumBonusAward, PodiumMode, PodiumRenderOptions, RankedPodiumEntry };
 
 const BOARD_WIDTH = 1920;
@@ -31,7 +33,7 @@ const USER_MISSING = Symbol('user_missing');
 
 export interface BoardPlayer { discord_id: string; position: number; etoiles: number; pieces: number; inventaire: string[] }
 export interface BoardState { game_mode: string; game_map: string; tour: number; position_etoile: number; pieges_actifs?: { position?: unknown }[]; season_config?: unknown }
-type UserLookup = Pick<Client, 'users'> | null;
+export type UserLookup = Pick<Client, 'users'> | null | undefined;
 
 const backgrounds = new Map<string, Image>();
 const backgroundLoads = new Map<string, Promise<Image>>();
@@ -83,26 +85,6 @@ function drawCircleImage(ctx: CanvasRenderingContext2D, img: Image, x: number, y
   ctx.arc(x, y, radius, 0, Math.PI * 2, true);
   ctx.lineWidth = 3;
   ctx.strokeStyle = borderColor;
-  ctx.stroke();
-}
-
-function drawStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, spikes: number, outer: number, inner: number, fill: string, stroke: string): void {
-  let rot = Math.PI / 2 * 3;
-  const step = Math.PI / spikes;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - outer);
-  for (let i = 0; i < spikes; i++) {
-    ctx.lineTo(cx + Math.cos(rot) * outer, cy + Math.sin(rot) * outer);
-    rot += step;
-    ctx.lineTo(cx + Math.cos(rot) * inner, cy + Math.sin(rot) * inner);
-    rot += step;
-  }
-  ctx.lineTo(cx, cy - outer);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = stroke;
   ctx.stroke();
 }
 
@@ -251,7 +233,7 @@ export async function generateBoardImage(players: BoardPlayer[], plateau: BoardS
   const starCase = isIle ? undefined : caseOf(plateau.position_etoile);
   if (starCase) {
     const dir = outward(cases, starCase);
-    drawStar(ctx, starCase.x + HALF_CASE + dir.x * 70, starCase.y + HALF_CASE + dir.y * 70, 5, 25, 12, '#FFD700', '#000000');
+    drawVectorStar(ctx, starCase.x + HALF_CASE + dir.x * 70, starCase.y + HALF_CASE + dir.y * 70, 5, 25, 12, '#FFD700', '#000000');
   }
 
   const leaders = [...players].sort((a, b) => isIle ? b.position - a.position : b.etoiles - a.etoiles || b.pieces - a.pieces).slice(0, 5);
@@ -351,7 +333,7 @@ export async function generateZoomedBoardImage(joueur: BoardPlayer, players: Boa
     ctx.fillText(String(c.id), drawX, 82);
     ctx.font = '10px Arial';
     ctx.fillText(c.type.substring(0, 6), drawX, 100);
-    if (plateau.game_mode !== 'ile_defis' && plateau.position_etoile === c.id) drawStar(ctx, drawX, 48, 5, 15, 7, '#FFD700', '#000000');
+    if (plateau.game_mode !== 'ile_defis' && plateau.position_etoile === c.id) drawVectorStar(ctx, drawX, 48, 5, 15, 7, '#FFD700', '#000000');
     if (traps.includes(c.id) && aheadIds.has(c.id)) {
       ctx.font = '24px Arial';
       ctx.fillText('⚠️', drawX, 132);

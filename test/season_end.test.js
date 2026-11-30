@@ -515,6 +515,58 @@ test('Season End & Empty Board Suite (TDD)', async (t) => {
     assert.equal(fallbackSent.length, 1);
     assert.equal(payloadFiles(fallbackSent[0]).length, 0);
     assert.ok(payloadText(fallbackSent[0]).includes('<@active_runner>'));
+
+    // ile_defis tie + multiple dragon winners
+    await Joueur.destroy({ where: {} });
+    await Plateau.update({
+      enigme_status: 'finished',
+      mode_data: { portails_ouverts: [], cascade_desactivee: false, gagnants_dragon: ['tie_a', 'tie_b'] },
+    }, { where: { id: 1 } });
+    await Joueur.bulkCreate([
+      { discord_id: 'tie_a', est_fantome: false, position: 73 },
+      { discord_id: 'tie_b', est_fantome: false, position: 73 },
+    ]);
+    const ileTieSent = [];
+    await endSeason({ channels: { fetch: async () => ({ send: async msg => ileTieSent.push(msg) }) } });
+    assert.equal(ileTieSent.length, 1);
+    assert.ok(payloadText(ileTieSent[0]).includes('ex-æquo'));
+    assert.equal(payloadFiles(ileTieSent[0]).length, 1);
+
+    // ile_defis all-ghost & 0-player seasons must not attach a podium image
+    await Joueur.destroy({ where: {} });
+    await Joueur.create({ discord_id: 'only_ghost', est_fantome: true, position: 50 });
+    await Plateau.update({ enigme_status: 'finished', mode_data: { portails_ouverts: [], cascade_desactivee: false, gagnants_dragon: [] } }, { where: { id: 1 } });
+    const ileGhostSent = [];
+    await endSeason({ channels: { fetch: async () => ({ send: async msg => ileGhostSent.push(msg) }) } });
+    assert.equal(ileGhostSent.length, 1);
+    assert.equal(payloadFiles(ileGhostSent[0]).length, 0, 'All-ghost ile_defis season must not attach podium.jpg');
+
+    await Joueur.destroy({ where: {} });
+    await Plateau.update({ enigme_status: 'finished' }, { where: { id: 1 } });
+    const ileEmptySent = [];
+    await endSeason({ channels: { fetch: async () => ({ send: async msg => ileEmptySent.push(msg) }) } });
+    assert.equal(ileEmptySent.length, 1);
+    assert.equal(payloadFiles(ileEmptySent[0]).length, 0, 'Empty ile_defis season must not attach podium.jpg');
+  });
+
+  await t.test('CANV-03: Mario Party 4+ tied bonus star winners render and attach podium.jpg cleanly', async () => {
+    await Joueur.destroy({ where: {} });
+    await Plateau.update({ tour: 30, enigme_status: 'finished', game_mode: 'mario_party', mode_data: {} }, { where: { id: 1 } });
+    await Joueur.bulkCreate([
+      { discord_id: 'w1', est_fantome: false, etoiles: 4, pieces: 20, stat_cases_chance: 5 },
+      { discord_id: 'w2', est_fantome: false, etoiles: 3, pieces: 15, stat_cases_chance: 5 },
+      { discord_id: 'w3', est_fantome: false, etoiles: 2, pieces: 10, stat_cases_chance: 5 },
+      { discord_id: 'w4', est_fantome: false, etoiles: 1, pieces: 5, stat_cases_chance: 5 },
+    ]);
+    const sent = [];
+    await endSeason(
+      { channels: { fetch: async () => ({ send: async msg => sent.push(msg) }) }, guilds: { fetch: async () => null } },
+      () => 0,
+      { wait: noDelay }
+    );
+    const last = sent.at(-1);
+    assert.equal(payloadFiles(last).length, 1);
+    assert.ok(isJpeg(payloadFiles(last)[0].attachment));
   });
 });
 
