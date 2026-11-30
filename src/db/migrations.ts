@@ -92,6 +92,13 @@ const migrations = [
     }
     await db.query('CREATE UNIQUE INDEX IF NOT EXISTS season_archives_season_number ON season_archives (season_number)', { transaction });
   } },
+  { name: '007-planning', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const plateauCols = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    if (!plateauCols.planning) {
+      await qi.addColumn('plateau', 'planning', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
+    }
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

@@ -71,7 +71,7 @@ async function judgeProposal(i: ButtonInteraction): Promise<void> {
   }
   if (action !== 'good') throw new GameRuleError('ACTION', 'Action inconnue.');
   const result = await validateAnswer(userId, toGameTime(i.message.createdAt), proposalId);
-  const reward = result.ileDice ? diceLabel(result.tranche) : `+${result.pieces} pièces`;
+  const reward = result.ileDice ? diceLabel(result.ileDice) : `+${result.pieces} pièces`;
   await afterGameAction(async () => {
     await i.message.edit({ embeds: [{ ...base, color: 0x2ecc71, title: `Proposition validée (${reward} — ${result.tranche})${result.late ? ' (Retardataire)' : ''}` }], components: [] });
   });

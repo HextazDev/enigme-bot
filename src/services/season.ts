@@ -1,12 +1,20 @@
 import { at } from '../domain/types';
 import { Op, Transaction } from 'sequelize';
 import { Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
+import {
+  DEFAULT_PLANNING,
+  GamePlanning,
+  isBeforeBetsEnd,
+  isBetBoardClosedAt,
+  isBetsWindow,
+  resolvePlanning,
+} from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { GameRuleError, Random, pick } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { getActiveMode } from '../gamemodes/registry';
 import { gameNow } from '../utils/clock';
-import { parisClock, parisDateKey, parisTodayAt } from '../utils/time';
+import { parisDateKey, parisTodayAt } from '../utils/time';
 
 export const MAX_TOURS = 30;
 export const BET_RUNNERS = ['Yoshi Vert', 'Yoshi Rouge', 'Yoshi Bleu', 'Yoshi Jaune', 'Yoshi Noir'];
@@ -18,22 +26,22 @@ export function isSeasonActive(plateau: (Pick<Plateau, 'tour' | 'enigme_status'>
   const maxTours = resolveSeasonConfig(plateau).season.maxTours;
   return plateau.tour > 0 && plateau.tour < maxTours;
 }
-/** Saturday board closes once bets open (10h Paris) or explicitly via mode_data.paris_ouverts; Friday's turn stays playable until 10h. */
-export function isSaturdayClosed(plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown }, now: Date = gameNow()): boolean {
+/** Bet day board closes once bets open (`planning.bets.openHour` Paris) or explicitly via mode_data.paris_ouverts. */
+export function isSaturdayClosed(
+  plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown; planning?: unknown },
+  now: Date = gameNow(),
+): boolean {
   if (plateau.mode_data.paris_ouverts === true) return true;
   if (!resolveSeasonConfig(plateau).events.saturdayBets) return false;
-  const { weekday, hour } = parisClock(now);
-  return weekday === 6 && hour >= 10;
+  return isBetBoardClosedAt(now, resolvePlanning(plateau));
 }
-/** Saturday 00:00..20:59 Paris: window during which the MJ may manually open bets. */
-export function isSaturdayBeforeBetsEnd(now: Date = gameNow()): boolean {
-  const { weekday, hour } = parisClock(now);
-  return weekday === 6 && hour < 21;
+/** Bet day `[0, closeHour)` Paris: window during which the MJ may manually open bets. */
+export function isSaturdayBeforeBetsEnd(now: Date = gameNow(), planning: GamePlanning = DEFAULT_PLANNING): boolean {
+  return isBeforeBetsEnd(now, planning);
 }
-/** Saturday 10:00..20:59 Paris: window during which missed bets should be opened automatically. */
-export function isSaturdayBetsWindow(now: Date = gameNow()): boolean {
-  const { weekday, hour } = parisClock(now);
-  return weekday === 6 && hour >= 10 && hour < 21;
+/** Bet day `[openHour, closeHour)` Paris: window during which missed bets should be opened automatically. */
+export function isSaturdayBetsWindow(now: Date = gameNow(), planning: GamePlanning = DEFAULT_PLANNING): boolean {
+  return isBetsWindow(now, planning);
 }
 function hasBets(plateau: Plateau): boolean {
   return getActiveMode(plateau).hasShop && plateau.game_mode !== 'ile_defis';
@@ -70,15 +78,16 @@ function resetDaily(j: Joueur): void {
 export type Transition =
   | { kind: 'skip' }
   | { kind: 'end_season' }
-  | { kind: 'enigma'; tour: number; text: string; forgotten: string[]; ghosts: string[]; seasonConfig: ReturnType<typeof resolveSeasonConfig> }
-  | { kind: 'no_enigma'; tour: number; ghosts: string[]; seasonOver: boolean; seasonConfig: ReturnType<typeof resolveSeasonConfig> };
+  | { kind: 'enigma'; tour: number; text: string; forgotten: string[]; ghosts: string[]; seasonConfig: ReturnType<typeof resolveSeasonConfig>; planning: GamePlanning }
+  | { kind: 'no_enigma'; tour: number; ghosts: string[]; seasonOver: boolean; seasonConfig: ReturnType<typeof resolveSeasonConfig>; planning: GamePlanning };
 
-/** 17h on weekdays: publish the programmed enigma and lock the board, or keep it open for another turn. */
+/** Enigma publication time: publish the programmed enigma and lock the board, or keep it open for another turn. */
 export async function dailyTransition(now: Date = gameNow()): Promise<Transition> {
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status === 'season_ended') return { kind: 'skip' };
     const cfg = resolveSeasonConfig(plateau);
+    const planning = resolvePlanning(plateau);
     const maxTours = cfg.season.maxTours;
     if (plateau.tour >= maxTours) return { kind: 'end_season' };
     if (plateau.game_mode === 'ile_defis' && Array.isArray(plateau.mode_data.gagnants_dragon) && plateau.mode_data.gagnants_dragon.length) return { kind: 'end_season' };
@@ -98,11 +107,11 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
       delete nextModeData.propositions_jugees;
       Object.assign(plateau, {
         enigme_status: 'active', enigme_publiee: true, enigme_resolue: false, enigme_gagnants: [],
-        fin_enigme_timestamp: parisTodayAt(21, now), mode_data: nextModeData,
+        fin_enigme_timestamp: parisTodayAt(planning.enigma.closeHour, now), mode_data: nextModeData,
       });
       plateau.tour += 1;
       await plateau.save({ transaction });
-      return { kind: 'enigma', tour: plateau.tour, text: plateau.enigme_text ?? '', forgotten, ghosts, seasonConfig: cfg };
+      return { kind: 'enigma', tour: plateau.tour, text: plateau.enigme_text ?? '', forgotten, ghosts, seasonConfig: cfg, planning };
     }
     if (!players.length) return { kind: 'skip' };
     const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
@@ -116,11 +125,11 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
     await plateau.save({ transaction });
-    return { kind: 'no_enigma', tour: plateau.tour, ghosts, seasonOver: plateau.tour >= maxTours, seasonConfig: cfg };
+    return { kind: 'no_enigma', tour: plateau.tour, ghosts, seasonOver: plateau.tour >= maxTours, seasonConfig: cfg, planning };
   });
 }
 
-/** Sunday 11h (or MJ): no enigma, the board opens with the black market. Idempotent per Paris calendar day. */
+/** Black market day (or MJ): no enigma, the board opens with the black market. Idempotent per Paris calendar day. */
 export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: boolean; tour: number; seasonOver: boolean }> {
   const today = parisDateKey(now);
   return run(async transaction => {
@@ -142,12 +151,13 @@ export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: 
   });
 }
 
-/** Saturday 10h: the board closes and the Yoshi race bets open. Persisted & idempotent so a re-run never wipes bets. */
-export async function openBets(): Promise<{ opened: boolean; ghosts: string[]; ghostAfterDays: number }> {
+/** Bet day opening: the board closes and the Yoshi race bets open. Persisted & idempotent so a re-run never wipes bets. */
+export async function openBets(): Promise<{ opened: boolean; ghosts: string[]; ghostAfterDays: number; planning: GamePlanning }> {
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
-    if (!canOpenBets(plateau)) return { opened: false, ghosts: [], ghostAfterDays: 3 };
-    if (plateau.mode_data.paris_ouverts === true) return { opened: false, ghosts: [], ghostAfterDays: 3 };
+    const planning = resolvePlanning(plateau);
+    if (!canOpenBets(plateau)) return { opened: false, ghosts: [], ghostAfterDays: 3, planning };
+    if (plateau.mode_data.paris_ouverts === true) return { opened: false, ghosts: [], ghostAfterDays: 3, planning };
     const cfg = resolveSeasonConfig(plateau);
     const players = await Joueur.findAll({ transaction });
     const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
@@ -159,7 +169,7 @@ export async function openBets(): Promise<{ opened: boolean; ghosts: string[]; g
     }
     plateau.mode_data = { ...plateau.mode_data, paris_ouverts: true };
     await plateau.save({ transaction });
-    return { opened: true, ghosts, ghostAfterDays: cfg.season.ghostAfterDays };
+    return { opened: true, ghosts, ghostAfterDays: cfg.season.ghostAfterDays, planning };
   });
 }
 
@@ -218,6 +228,11 @@ export async function settleBets(random: Random = Math.random): Promise<BetResul
 
 /** Atomically claim an unpublished hint before sending it outside the game lock. */
 export async function claimHint(index: 1 | 2 | 3): Promise<string | null> {
+  return (await claimHintDetails(index))?.text ?? null;
+}
+
+/** Claim an unpublished hint together with the active planning so the announcement uses the configured hint hour. */
+export async function claimHintDetails(index: 1 | 2 | 3): Promise<{ text: string; planning: GamePlanning } | null> {
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status !== 'active') return null;
@@ -225,7 +240,7 @@ export async function claimHint(index: 1 | 2 | 3): Promise<string | null> {
     if (!text || plateau[`indice${index}_publie`]) return null;
     plateau[`indice${index}_publie`] = true;
     await plateau.save({ transaction });
-    return text;
+    return { text, planning: resolvePlanning(plateau) };
   });
 }
 

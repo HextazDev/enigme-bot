@@ -6,13 +6,24 @@ import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, Client
 import { Joueur, Plateau } from '../db/models';
 import { ChannelHost, announce, boardChannel, enigmaChannel, getChannel } from '../discord/channels';
 import * as season from '../services/season';
+import {
+  DEFAULT_PLANNING,
+  GamePlanning,
+  cronExpressions,
+  formatHour,
+  formatHoursDelta,
+  formatWeekday,
+  hintHours,
+  resolvePlanning,
+  rewardBrackets,
+} from '../domain/schedule';
 import { GameRuleError } from '../domain/types';
 import { getActiveInteractions } from '../gamemodes/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
-import { afterGameAction, withScheduledLock } from './transaction';
+import { afterGameAction, withGameLock, withScheduledLock } from './transaction';
 import { gameNow } from '../utils/clock';
-import { DEFAULT_ENIGMA_SCHEDULE, parisClock, publicationCronExpression } from '../utils/time';
+import { parisClock } from '../utils/time';
 import config = require('../config');
 
 export { getChannel };
@@ -27,8 +38,14 @@ function schedule(expression: string, callback: () => Promise<unknown>): void {
   scheduledJobs.push(cron.schedule(expression, () => withScheduledLock(`cron:${expression}`, callback)
     .catch(error => console.error('[ERROR] Tâche planifiée :', error)), { timezone: 'Europe/Paris', noOverlap: true }));
 }
-export function stopCronJobs(): void {
+export function getScheduledJobCount(): number {
+  return scheduledJobs.length;
+}
+function destroyScheduledJobs(): void {
   for (const job of scheduledJobs.splice(0)) void job.destroy();
+}
+export function stopCronJobs(): void {
+  destroyScheduledJobs();
   for (const timer of activeCommentaryTimers) clearTimeout(timer);
   activeCommentaryTimers.clear();
 }
@@ -67,24 +84,29 @@ async function remindPlayers(client: ChannelHost, text: string): Promise<number>
   return players.length;
 }
 
-/** 15h (Mon-Fri): two hours before the end of the turn. */
+/** Enigma day reminder before the end of the turn. */
 export async function handle15hReminder(client: ChannelHost): Promise<void> {
-  if (!season.isSeasonActive(await Plateau.findByPk(1))) return;
-  await remindPlayers(client, "⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans 2 heures ! N'oublie pas de faire `/jouer` !");
+  const plateau = await Plateau.findByPk(1);
+  if (!season.isSeasonActive(plateau)) return;
+  const planning = resolvePlanning(plateau);
+  const delta = planning.enigma.publishHour - planning.enigma.reminderHour;
+  await remindPlayers(client, `⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans ${formatHoursDelta(delta)} ! N'oublie pas de faire \`/jouer\` !`);
 }
 
-/** Saturday 8h: two hours before the bets close the board. */
+/** Bet day reminder before the bets close the board. */
 export async function handleSaturday8hReminder(client: ChannelHost): Promise<void> {
   const plateau = await Plateau.findByPk(1);
   if (!season.canOpenBets(plateau) || plateau.mode_data.paris_ouverts === true) return;
-  await remindPlayers(client, "⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans 2 heures ! N'oublie pas de faire `/jouer` ! (Les paris commencent à 10h00)");
+  const planning = resolvePlanning(plateau);
+  const delta = planning.bets.openHour - planning.bets.reminderHour;
+  await remindPlayers(client, `⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans ${formatHoursDelta(delta)} ! N'oublie pas de faire \`/jouer\` ! (Les paris commencent à ${formatHour(planning.bets.openHour, true)})`);
 }
 
-/** 17h (Mon-Fri): publish the enigma and lock the board, or keep it open without enigma. */
+/** Enigma publication time: publish the enigma and lock the board, or keep it open without enigma. */
 export async function handle17hTransition(client: CronClient): Promise<void> {
   const result = await season.dailyTransition();
   if (result.kind === 'skip') {
-    console.log('[CRON] 17h : aucune transition (saison en attente, terminée ou sans joueur).');
+    console.log('[CRON] Transition quotidienne : aucune transition (saison en attente, terminée ou sans joueur).');
     return;
   }
   if (result.kind === 'end_season') {
@@ -92,27 +114,33 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
     return;
   }
   const cfg = result.seasonConfig;
+  const planning = result.planning;
   const maxTours = cfg.season.maxTours;
-  const [r1, r2, r3, r4] = cfg.economy.enigmaRewards;
+  const rewards = cfg.economy.enigmaRewards;
+  const [h1, h2, h3] = hintHours(planning);
+  const brackets = rewardBrackets(planning);
+  const rewardsLine = brackets.map(b => `${b.tranche} → ${rewards[b.index]} pièces`).join(' | ');
+  const closeLabel = formatHour(planning.enigma.closeHour);
+  const publishLabel = formatHour(planning.enigma.publishHour);
   await announceGhosts(client, result.ghosts, cfg.season.ghostAfterDays);
   if (result.kind === 'enigma') {
     await afterGameAction(async () => {
       const channel = await enigmaChannel(client);
       if (channel) {
         await channel.send(`${rolePing()}🧩 **ÉNIGME DU JOUR — Tour ${result.tour}/${maxTours}**\n\n${result.text}`
-          + '\n\n💡 *Des indices seront publiés à 18h, 19h et 20h.*'
+          + `\n\n💡 *Des indices seront publiés à ${formatHour(h1)}, ${formatHour(h2)} et ${formatHour(h3)}.*`
           + '\n🎲 Utilisez `/deviner [votre réponse]` pour proposer une réponse au Maître du Jeu.'
           + '\n🪙 Chaque proposition rapporte **1 pièce** de participation (max 3/jour).'
-          + `\n⏰ **Récompenses :** 17h-18h → ${r1} pièces | 18h-19h → ${r2} pièces | 19h-20h → ${r3} pièces | 20h-21h → ${r4} pièces`);
+          + `\n⏰ **Récompenses :** ${rewardsLine}`);
       } else console.warn('[WARN] Salon énigme indisponible : énigme publiée en base uniquement.');
-      let lock = "⏰ **Fin du tour de jeu !** Le plateau est maintenant verrouillé jusqu'à 21h (résolution de l'énigme).\n";
+      let lock = `⏰ **Fin du tour de jeu !** Le plateau est maintenant verrouillé jusqu'à ${closeLabel} (résolution de l'énigme).\n`;
       if (result.forgotten.length) {
         lock += "\n⚠️ **Ils ont oublié de jouer aujourd'hui :**\n";
         for (const id of result.forgotten) lock += `- **${await username(client, id)}**\n`;
         lock += "\n*Tant pis pour eux ! N'hésitez pas à activer un rappel avec la commande `/settings` pour ne plus oublier votre tour.*";
       }
       await announce(client, lock);
-      console.log(`[CRON] Énigme du Tour ${result.tour} publiée à 17h.`);
+      console.log(`[CRON] Énigme du Tour ${result.tour} publiée à ${publishLabel}.`);
     });
     return;
   }
@@ -124,23 +152,26 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
   await announce(client, `${rolePing()}⚠️ **Aucune énigme n'a été programmée aujourd'hui !** Le plateau reste ouvert. N'oubliez pas d'utiliser \`/admin programmer_enigme\` demain.`);
 }
 
-/** Saturday 10h (or MJ / catch-up): the board closes, bets on the Yoshi race open. */
+/** Bet day opening (or MJ / catch-up): the board closes, bets on the Yoshi race open. */
 export async function handleSaturday10hBets(client: ChannelHost, manual = false): Promise<boolean> {
-  const { opened, ghosts, ghostAfterDays } = await season.openBets();
+  const { opened, ghosts, ghostAfterDays, planning } = await season.openBets();
   if (!opened) return false;
   await announceGhosts(client, ghosts, ghostAfterDays);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(season.BET_RUNNERS.map((name, index) =>
     new ButtonBuilder().setCustomId(ids.bet.encode(index)).setLabel(`Parier sur ${name}`).setStyle(ButtonStyle.Primary)));
+  const dayUpper = formatWeekday(planning.bets.day).toUpperCase();
+  const closeLabel = formatHour(planning.bets.closeHour, true);
   await announce(client, {
-    content: `${rolePing()}🏇 **LES PARIS DU SAMEDI SONT OUVERTS !${manual ? ' (Action manuelle du MJ)' : ''}** 🏇\n\nMisez sur votre Yoshi favori ! Le système fonctionne comme les prédictions Twitch : le pot total sera partagé entre les gagnants proportionnellement à leur mise.\n\n*Vous avez jusqu'à 21h00 pour parier (Max 30 pièces). Un ticket gratuit de 3 pièces est offert à tous !*`,
+    content: `${rolePing()}🏇 **LES PARIS DU ${dayUpper} SONT OUVERTS !${manual ? ' (Action manuelle du MJ)' : ''}** 🏇\n\nMisez sur votre Yoshi favori ! Le système fonctionne comme les prédictions Twitch : le pot total sera partagé entre les gagnants proportionnellement à leur mise.\n\n*Vous avez jusqu'à ${closeLabel} pour parier (Max 30 pièces). Un ticket gratuit de 3 pièces est offert à tous !*`,
     components: [row],
   });
   return true;
 }
 
-/** Catch-up for missed Saturday 10h bets (restart or /admin start between 10h and 21h Paris). */
+/** Catch-up for missed bet opening (restart or /admin start during the configured bet window). */
 export async function catchUpSaturdayBets(client: ChannelHost, now?: Date): Promise<boolean> {
-  if (!season.isSaturdayBetsWindow(now)) return false;
+  const planning = resolvePlanning(await Plateau.findByPk(1));
+  if (!season.isSaturdayBetsWindow(now, planning)) return false;
   return handleSaturday10hBets(client);
 }
 
@@ -151,8 +182,8 @@ function pause(ms: number): Promise<void> {
     activeCommentaryTimers.add(timer);
   });
 }
-/** Saturday 21h: payouts are committed first; the race commentary only follows. */
-export async function handleSaturday21hBetsResult(client: ChannelHost): Promise<void> {
+/** Bet day closing: payouts are committed first; the race commentary only follows. */
+export async function handleSaturday21hBetsResult(client: ChannelHost, pauseMs = 3000): Promise<void> {
   const result = await season.settleBets();
   if (!result) return;
   await afterGameAction(async () => {
@@ -166,17 +197,17 @@ export async function handleSaturday21hBetsResult(client: ChannelHost): Promise<
     // Commentary runs outside the game lock: timers are tracked and cleared on shutdown.
     void (async () => {
       await channel.send('🏁 **LA COURSE DE YOSHIS COMMENCE !** 🏁');
-      await pause(3000);
+      await pause(pauseMs);
       await channel.send('Les Yoshis sont dans le dernier virage...');
-      await pause(3000);
+      await pause(pauseMs);
       await channel.send("C'est très serré !");
-      await pause(3000);
+      await pause(pauseMs);
       await channel.send(message);
     })().catch(error => console.error('[ERROR] Annonce de la course :', error));
   });
 }
 
-/** Sunday 11h (or MJ): no enigma, the board opens with the black market. */
+/** Black market day (or MJ): no enigma, the board opens with the black market. */
 export async function handleSunday11hBlackMarket(client: CronClient, manual = false): Promise<boolean> {
   const result = await season.openBlackMarket();
   if (!result.opened) return false;
@@ -190,13 +221,14 @@ export async function handleSunday11hBlackMarket(client: CronClient, manual = fa
 
 /** Publish a hint once: claimed atomically under lock, sent outside the lock, and unclaimed if Discord delivery fails. */
 export async function publishHint(client: ChannelHost, index: 1 | 2 | 3): Promise<void> {
-  const text = await season.claimHint(index);
-  if (!text) return;
+  const claimed = await season.claimHintDetails(index);
+  if (!claimed) return;
+  const hour = hintHours(claimed.planning)[index - 1]!;
   await afterGameAction(async () => {
     try {
       const channel = await enigmaChannel(client);
       if (!channel) throw new Error(`Salon énigme indisponible pour l'indice ${index}`);
-      await channel.send(`${rolePing()}💡 **Indice ${index} (${17 + index}h) :** ${text}`);
+      await channel.send(`${rolePing()}💡 **Indice ${index} (${formatHour(hour)}) :** ${claimed.text}`);
       console.log(`[CRON] Indice ${index} publié.`);
     } catch (error) {
       console.warn(`[WARN] Indice ${index} non publié, remise en attente :`, error);
@@ -223,25 +255,57 @@ export async function handleModalPari(interaction: ModalSubmitInteraction): Prom
   await editReply(interaction, { content: `Tu as parié **${amount} pièces** sur **${season.BET_RUNNERS[runner]}** ! *(Il te reste ${balance} 🪙)*` });
 }
 
-export function initCronJobs(client: CronClient): void {
-  stopCronJobs();
-  schedule('0 15 * * 1-5', () => handle15hReminder(client));
-  schedule('0 8 * * 6', () => handleSaturday8hReminder(client));
-  schedule(publicationCronExpression(DEFAULT_ENIGMA_SCHEDULE), () => handle17hTransition(client));
-  schedule('0 18 * * 1-5', () => publishHint(client, 1));
-  schedule('0 19 * * 1-5', () => publishHint(client, 2));
-  schedule('0 20 * * 1-5', () => publishHint(client, 3));
-  schedule('0 21 * * 1-5', () => triggerEnigmaEnd(client));
-  schedule('0 11 * * 0', () => handleSunday11hBlackMarket(client));
-  schedule('0 10 * * 6', () => handleSaturday10hBets(client));
-  schedule('0 21 * * 6', () => handleSaturday21hBetsResult(client));
-  schedule('0 0 * * *', async () => {
+export function initCronJobs(client: CronClient, planning: GamePlanning = DEFAULT_PLANNING): void {
+  destroyScheduledJobs();
+  const expr = cronExpressions(planning);
+  schedule(expr.enigmaReminder, () => handle15hReminder(client));
+  schedule(expr.betsReminder, () => handleSaturday8hReminder(client));
+  schedule(expr.enigmaPublish, () => handle17hTransition(client));
+  schedule(expr.hint1, () => publishHint(client, 1));
+  schedule(expr.hint2, () => publishHint(client, 2));
+  schedule(expr.hint3, () => publishHint(client, 3));
+  schedule(expr.enigmaClose, () => triggerEnigmaEnd(client));
+  schedule(expr.blackMarketOpen, () => handleSunday11hBlackMarket(client));
+  schedule(expr.betsOpen, () => handleSaturday10hBets(client));
+  schedule(expr.betsClose, () => handleSaturday21hBetsResult(client));
+  schedule(expr.snapshotPurge, async () => {
     const deleted = await season.purgeOldSnapshots();
     if (deleted) console.log(`[CRON] ${deleted} anciens snapshots de tours supprimés.`);
   });
 }
 
-/** After a restart: re-arm pending timers, close an overdue enigma or publish missed hints, then catch up missed Saturday bets. */
+/** Load persisted planning (falling back to DEFAULT_PLANNING on DB corruption) and arm all cron jobs under lock. */
+export async function initCronJobsFromBoard(client: CronClient): Promise<GamePlanning> {
+  return withScheduledLock('cron-init', async () => {
+    let planning: GamePlanning = DEFAULT_PLANNING;
+    try {
+      const plateau = await Plateau.findByPk(1, { attributes: ['id', 'planning'] });
+      planning = resolvePlanning(plateau);
+    } catch (error) {
+      console.error('[ERROR] Chargement du planning au démarrage impossible, repli sur le planning par défaut :', error);
+    }
+    initCronJobs(client, planning);
+    return planning;
+  });
+}
+
+/** Rebuild all cron jobs safely under the global lock (re-entrant inside interactions, queued outside). */
+export async function rearmCronJobs(client: CronClient, planning: GamePlanning): Promise<void> {
+  await withGameLock('cron-rearm', async () => {
+    initCronJobs(client, planning);
+  }, true);
+}
+
+/** Persist a new planning and immediately rearm cron jobs under a single global lock (prevents DB/cron ordering races). */
+export async function applyPlanningUpdate(client: CronClient, persist: () => Promise<GamePlanning>): Promise<GamePlanning> {
+  return withGameLock('cron-rearm', async () => {
+    const updated = await persist();
+    initCronJobs(client, updated);
+    return updated;
+  }, true);
+}
+
+/** After a restart: re-arm pending timers, close an overdue enigma or publish missed hints, then catch up missed bets. */
 export async function resumeAfterRestart(client: CronClient, now: Date = gameNow()): Promise<void> {
   const plateau = await withScheduledLock('restart', async () => {
     let board = await Plateau.findByPk(1);
@@ -249,6 +313,7 @@ export async function resumeAfterRestart(client: CronClient, now: Date = gameNow
     await getActiveInteractions(board).rearmTimers(client);
     return board;
   });
+  const planning = resolvePlanning(plateau);
   if (plateau.enigme_status === 'active' && plateau.fin_enigme_timestamp) {
     const remaining = Number(plateau.fin_enigme_timestamp) - now.getTime();
     if (remaining <= 0) {
@@ -267,8 +332,9 @@ export async function resumeAfterRestart(client: CronClient, now: Date = gameNow
       }, Math.min(remaining, MAX_TIMEOUT_MS));
       restartEnigmaTimer.unref();
       const { hour } = parisClock(now);
+      const hours = hintHours(planning);
       for (const index of [1, 2, 3] as const) {
-        if (hour >= 17 + index) {
+        if (hour >= hours[index - 1]!) {
           try {
             await withScheduledLock('restart', () => publishHint(client, index));
           } catch (error) {
@@ -278,12 +344,12 @@ export async function resumeAfterRestart(client: CronClient, now: Date = gameNow
       }
     }
   }
-  if (season.isSaturdayBetsWindow(now)) {
+  if (season.isSaturdayBetsWindow(now, planning)) {
     try {
       const opened = await withScheduledLock('restart', () => catchUpSaturdayBets(client, now));
-      if (opened) console.log('[CRON] Redémarrage : ouverture des paris du samedi rattrapée.');
+      if (opened) console.log('[CRON] Redémarrage : ouverture des paris rattrapée.');
     } catch (error) {
-      console.error('[ERROR] Redémarrage : rattrapage des paris du samedi :', error);
+      console.error('[ERROR] Redémarrage : rattrapage des paris :', error);
     }
   }
 }

@@ -1,6 +1,22 @@
 import { editReply } from '../discord/replies';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder, ModalBuilder, PermissionFlagsBits, SlashCommandBuilder, SlashCommandStringOption, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder, ModalBuilder, PermissionFlagsBits, SlashCommandBuilder, SlashCommandIntegerOption, SlashCommandStringOption, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
+import {
+  DEFAULT_PLANNING,
+  GamePlanning,
+  GamePlanningInput,
+  formatHour,
+  formatWeekday,
+  formatWeekdayCapitalized,
+  formatWeekdays,
+  hintHours,
+  isBlackMarketDay,
+  nextPublication,
+  parseHintOffsetsInput,
+  parseWeekdaysInput,
+  resolvePlanning,
+  rewardBrackets,
+} from '../domain/schedule';
 import {
   BONUS_STAR_LABELS,
   SEASON_PRESET_LIST,
@@ -11,13 +27,19 @@ import {
 } from '../domain/season-config';
 import { GameRuleError } from '../domain/types';
 import { endSeason } from '../game/endgame';
-import { handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
+import { applyPlanningUpdate, handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
 import { isSaturdayBeforeBetsEnd } from '../services/season';
 import { announce } from '../discord/channels';
 import { clearPendingTimer } from '../discord/pending-timers';
-import { parisClock } from '../utils/time';
+import { gameNow } from '../utils/clock';
+
+const WEEKDAY_CHOICES = [0, 1, 2, 3, 4, 5, 6].map(value => ({ name: formatWeekdayCapitalized(value), value }));
+const dayOption = (option: SlashCommandIntegerOption, name: string, description: string) =>
+  option.setName(name).setDescription(description).addChoices(...WEEKDAY_CHOICES);
+const hourOption = (option: SlashCommandIntegerOption, name: string, description: string) =>
+  option.setName(name).setDescription(description).setMinValue(0).setMaxValue(23);
 
 const resourceOption = (option: SlashCommandStringOption) => option.setName('ressource').setDescription('Type de ressource').setRequired(true)
   .addChoices({ name: 'Pièces', value: 'pieces' }, { name: 'Étoiles', value: 'etoiles' }, { name: 'Objet', value: 'objet' });
@@ -28,7 +50,7 @@ export const data = new SlashCommandBuilder()
   .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
   .addSubcommand(s => s.setName('start').setDescription('Reset total et lance la saison.'))
   .addSubcommand(s => s.setName('stop').setDescription('Bloque le jeu et annonce le podium final.'))
-  .addSubcommand(s => s.setName('programmer_enigme').setDescription("Programmer l'énigme du jour (publiée à 17h, indices à 18h/19h/20h, fin à 21h).")
+  .addSubcommand(s => s.setName('programmer_enigme').setDescription("Programmer la prochaine énigme selon le planning actif.")
     .addStringOption(o => o.setName('reponse').setDescription("La réponse attendue à l'énigme").setRequired(true)))
   .addSubcommand(s => s.setName('lancer_enigme').setDescription("Incrémente le tour sans programmer d'énigme (usage exceptionnel)."))
   .addSubcommand(s => s.setName('give').setDescription('Donner une ressource à un joueur.')
@@ -46,17 +68,32 @@ export const data = new SlashCommandBuilder()
     .addUserOption(o => o.setName('joueur').setDescription('Le joueur cible').setRequired(true)))
   .addSubcommand(s => s.setName('tour').setDescription('Définit le numéro du tour actuel.')
     .addIntegerOption(o => o.setName('numero').setDescription('Le numéro du tour (0 à maxTours)').setRequired(true).setMinValue(0).setMaxValue(365)))
-  .addSubcommand(s => s.setName('open_black_market').setDescription("Force l'ouverture du Marché Noir (utile si le cron a planté le dimanche)."))
-  .addSubcommand(s => s.setName('open_bets').setDescription("Force l'ouverture des paris du samedi (utile si le cron de 10h a été manqué)."))
+  .addSubcommand(s => s.setName('open_black_market').setDescription("Force l'ouverture du Marché Noir (utile si le cron a planté ce jour-là)."))
+  .addSubcommand(s => s.setName('open_bets').setDescription("Force l'ouverture des paris (utile si le cron d'ouverture a été manqué)."))
   .addSubcommand(s => s.setName('annuler_tour').setDescription("Annule le tour en cours d'un joueur et le remet à son état initial.")
     .addUserOption(o => o.setName('joueur').setDescription('Le joueur concerné').setRequired(true)))
   .addSubcommandGroup(g => g.setName('config').setDescription('Consulter ou modifier la configuration de la saison.')
     .addSubcommand(s => s.setName('voir').setDescription('Affiche la configuration active de la saison.'))
     .addSubcommand(s => s.setName('preset').setDescription('Applique un preset de règles sur la saison en cours.')
       .addStringOption(o => o.setName('nom').setDescription('Preset à appliquer').setRequired(true)
-        .addChoices(...SEASON_PRESET_LIST.map(p => ({ name: `${p.name} (${p.id})`, value: p.id }))))));
+        .addChoices(...SEASON_PRESET_LIST.map(p => ({ name: `${p.name} (${p.id})`, value: p.id }))))))
+  .addSubcommandGroup(g => g.setName('planning').setDescription('Consulter ou modifier le planning (heures et jours du jeu).')
+    .addSubcommand(s => s.setName('voir').setDescription('Affiche le planning actif du bot (heure de Paris).'))
+    .addSubcommand(s => s.setName('modifier').setDescription('Modifie le planning et réarme immédiatement les crons.')
+      .addStringOption(o => o.setName('jours_enigme').setDescription("Jours d'énigme (ex: lun-ven ou 1,2,3,4,5)"))
+      .addIntegerOption(o => hourOption(o, 'rappel_enigme', "Heure du rappel avant l'énigme (0-23)"))
+      .addIntegerOption(o => hourOption(o, 'publication', "Heure de publication de l'énigme (0-23)"))
+      .addStringOption(o => o.setName('indices').setDescription('Décalages des 3 indices en heures (ex: 1,2,3)'))
+      .addIntegerOption(o => hourOption(o, 'cloture', "Heure de clôture de l'énigme (0-23)"))
+      .addIntegerOption(o => dayOption(o, 'jour_paris', 'Jour des paris (course de Yoshis)'))
+      .addIntegerOption(o => hourOption(o, 'rappel_paris', 'Heure du rappel avant les paris (0-23)'))
+      .addIntegerOption(o => hourOption(o, 'debut_paris', "Heure d'ouverture des paris (0-23)"))
+      .addIntegerOption(o => hourOption(o, 'fin_paris', 'Heure de clôture des paris (0-23)'))
+      .addIntegerOption(o => dayOption(o, 'jour_marche_noir', 'Jour du Marché Noir'))
+      .addIntegerOption(o => hourOption(o, 'heure_marche_noir', "Heure d'ouverture du Marché Noir (0-23)")))
+    .addSubcommand(s => s.setName('reinitialiser').setDescription('Restaure le planning par défaut et réarme les crons.')));
 
-function enigmaModal(answer: string): ModalBuilder {
+function enigmaModal(answer: string, hours: [number, number, number]): ModalBuilder {
   const input = (id: string, label: string, style: TextInputStyle, required: boolean, value?: string) => {
     const field = new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required);
     if (value) field.setValue(value);
@@ -66,12 +103,56 @@ function enigmaModal(answer: string): ModalBuilder {
   return new ModalBuilder().setCustomId('modal_programmer_enigme').setTitle("Programmer l'énigme du jour").addComponents(
     input('reponse', 'Réponse attendue', TextInputStyle.Short, true, answer.slice(0, 4000)),
     input('enigme_text', 'Énigme du jour', TextInputStyle.Paragraph, true),
-    input('indice_1', 'Indice 18h (optionnel)', TextInputStyle.Paragraph, false),
-    input('indice_2', 'Indice 19h (optionnel)', TextInputStyle.Paragraph, false),
-    input('indice_3', 'Indice 20h (optionnel)', TextInputStyle.Paragraph, false));
+    input('indice_1', `Indice ${formatHour(hours[0])} (optionnel)`, TextInputStyle.Paragraph, false),
+    input('indice_2', `Indice ${formatHour(hours[1])} (optionnel)`, TextInputStyle.Paragraph, false),
+    input('indice_3', `Indice ${formatHour(hours[2])} (optionnel)`, TextInputStyle.Paragraph, false));
 }
 
-function seasonConfigEmbed(cfg: SeasonConfig, title = '⚙️ Configuration de la Saison', hasStars = true): EmbedBuilder {
+function planningSummaryLines(planning: GamePlanning): string {
+  const [h1, h2, h3] = hintHours(planning);
+  const brackets = rewardBrackets(planning).map(b => b.tranche).join(' · ');
+  return `• **Énigmes (${formatWeekdays(planning.enigma.days)}) :** rappel ${formatHour(planning.enigma.reminderHour)} · publication **${formatHour(planning.enigma.publishHour)}** · indices **${formatHour(h1)} / ${formatHour(h2)} / ${formatHour(h3)}** · clôture **${formatHour(planning.enigma.closeHour)}**\n`
+    + `  *Tranches :* ${brackets}\n`
+    + `• **Paris (${formatWeekdayCapitalized(planning.bets.day)}) :** rappel ${formatHour(planning.bets.reminderHour)} · **${formatHour(planning.bets.openHour)} – ${formatHour(planning.bets.closeHour)}**\n`
+    + `• **Marché Noir (${formatWeekdayCapitalized(planning.blackMarket.day)}) :** ouverture à **${formatHour(planning.blackMarket.openHour)}**`;
+}
+
+function planningEmbed(planning: GamePlanning, title = '🗓️ Planning du Jeu (heure de Paris)'): EmbedBuilder {
+  const [h1, h2, h3] = hintHours(planning);
+  const brackets = rewardBrackets(planning).map(b => b.tranche).join(' | ');
+  const { nextPublicationLabel } = nextPublication(gameNow(), planning);
+  return new EmbedBuilder()
+    .setTitle(title)
+    .setColor('#5865F2')
+    .setDescription(`Prochaine publication d'énigme : **${nextPublicationLabel}**`)
+    .addFields(
+      {
+        name: `🧩 Énigmes (${formatWeekdays(planning.enigma.days)})`,
+        value: `• **Rappel fin de tour :** ${formatHour(planning.enigma.reminderHour)}\n`
+          + `• **Publication :** ${formatHour(planning.enigma.publishHour)}\n`
+          + `• **Indices :** ${formatHour(h1)}, ${formatHour(h2)}, ${formatHour(h3)} *(décalages +${planning.enigma.hintOffsets.join('h, +')}h)*\n`
+          + `• **Clôture :** ${formatHour(planning.enigma.closeHour)}\n`
+          + `• **Tranches :** ${brackets}`,
+      },
+      {
+        name: `🏇 Paris (${formatWeekdayCapitalized(planning.bets.day)})`,
+        value: `• **Rappel :** ${formatHour(planning.bets.reminderHour)}\n`
+          + `• **Ouverture :** ${formatHour(planning.bets.openHour, true)}\n`
+          + `• **Clôture & course :** ${formatHour(planning.bets.closeHour, true)}`,
+      },
+      {
+        name: `🛍️ Marché Noir (${formatWeekdayCapitalized(planning.blackMarket.day)})`,
+        value: `• **Ouverture :** ${formatHour(planning.blackMarket.openHour, true)}`,
+      },
+    );
+}
+
+function seasonConfigEmbed(
+  cfg: SeasonConfig,
+  title = '⚙️ Configuration de la Saison',
+  hasStars = true,
+  planning: GamePlanning = DEFAULT_PLANNING,
+): EmbedBuilder {
   const embed = new EmbedBuilder()
     .setTitle(title)
     .setColor('#5865F2')
@@ -91,6 +172,7 @@ function seasonConfigEmbed(cfg: SeasonConfig, title = '⚙️ Configuration de l
   const sundayItems = allItems.filter(i => i.enabled && i.sundayOnly);
   const disabledItems = allItems.filter(i => !i.enabled);
   const flag = (v: boolean) => (v ? '✅' : '❌');
+  const bracketStarts = rewardBrackets(planning).map(b => formatHour(b.startHour)).join('/');
 
   return embed.addFields(
     {
@@ -104,7 +186,7 @@ function seasonConfigEmbed(cfg: SeasonConfig, title = '⚙️ Configuration de l
       value: `• **Étoile :** ${cfg.economy.starPrice}p | **Boo Étoile :** ${cfg.economy.booStarPrice}p\n`
         + `• **Cases Bleue / Rouge :** +${cfg.economy.blueCoins}p / -${cfg.economy.redCoins}p *(x2 fin de partie)*\n`
         + `• **Inventaire max :** ${cfg.economy.inventoryLimit} objets\n`
-        + `• **Énigme (17h/18h/19h/20h) :** ${cfg.economy.enigmaRewards.join(' / ')} pièces`,
+        + `• **Énigme (${bracketStarts}) :** ${cfg.economy.enigmaRewards.join(' / ')} pièces`,
     },
     {
       name: '🛒 Objets actifs',
@@ -114,7 +196,7 @@ function seasonConfigEmbed(cfg: SeasonConfig, title = '⚙️ Configuration de l
     },
     {
       name: '🎲 Événements',
-      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Paris du samedi · ${flag(cfg.events.sundayBlackMarket)} Marché Noir · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort`,
+      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Paris (${formatWeekday(planning.bets.day)}) · ${flag(cfg.events.sundayBlackMarket)} Marché Noir (${formatWeekday(planning.blackMarket.day)}) · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort`,
     },
   );
 }
@@ -155,27 +237,101 @@ async function resourceCommand(interaction: ChatInputCommandInteraction, give: b
   await editReply(interaction, { content: `Quel objet veux-tu ${give ? 'donner à' : 'retirer à'} <@${target.id}> ?`, components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] });
 }
 
+function buildPlanningPatch(interaction: ChatInputCommandInteraction): GamePlanningInput {
+  const joursEnigme = interaction.options.getString('jours_enigme');
+  const rappelEnigme = interaction.options.getInteger('rappel_enigme');
+  const publication = interaction.options.getInteger('publication');
+  const indices = interaction.options.getString('indices');
+  const cloture = interaction.options.getInteger('cloture');
+  const jourParis = interaction.options.getInteger('jour_paris');
+  const rappelParis = interaction.options.getInteger('rappel_paris');
+  const debutParis = interaction.options.getInteger('debut_paris');
+  const finParis = interaction.options.getInteger('fin_paris');
+  const jourMarcheNoir = interaction.options.getInteger('jour_marche_noir');
+  const heureMarcheNoir = interaction.options.getInteger('heure_marche_noir');
+
+  const patch: GamePlanningInput = {};
+  const enigmaPatch: NonNullable<GamePlanningInput['enigma']> = {};
+  if (joursEnigme !== null) enigmaPatch.days = parseWeekdaysInput(joursEnigme);
+  if (rappelEnigme !== null) enigmaPatch.reminderHour = rappelEnigme;
+  if (publication !== null) enigmaPatch.publishHour = publication;
+  if (indices !== null) enigmaPatch.hintOffsets = parseHintOffsetsInput(indices);
+  if (cloture !== null) enigmaPatch.closeHour = cloture;
+  if (Object.keys(enigmaPatch).length) patch.enigma = enigmaPatch;
+
+  const betsPatch: NonNullable<GamePlanningInput['bets']> = {};
+  if (jourParis !== null) betsPatch.day = jourParis;
+  if (rappelParis !== null) betsPatch.reminderHour = rappelParis;
+  if (debutParis !== null) betsPatch.openHour = debutParis;
+  if (finParis !== null) betsPatch.closeHour = finParis;
+  if (Object.keys(betsPatch).length) patch.bets = betsPatch;
+
+  const bmPatch: NonNullable<GamePlanningInput['blackMarket']> = {};
+  if (jourMarcheNoir !== null) bmPatch.day = jourMarcheNoir;
+  if (heureMarcheNoir !== null) bmPatch.openHour = heureMarcheNoir;
+  if (Object.keys(bmPatch).length) patch.blackMarket = bmPatch;
+
+  if (!patch.enigma && !patch.bets && !patch.blackMarket) {
+    throw new GameRuleError('PLANNING', 'Indique au moins un paramètre à modifier.');
+  }
+  return patch;
+}
+
+async function handlePlanningCommand(interaction: ChatInputCommandInteraction, subcommand: string): Promise<void> {
+  if (subcommand === 'voir') {
+    const plateau = await Plateau.findByPk(1);
+    const planning = resolvePlanning(plateau);
+    await editReply(interaction, { embeds: [planningEmbed(planning)] });
+    return;
+  }
+  if (subcommand === 'modifier') {
+    const patch = buildPlanningPatch(interaction);
+    const updated = await applyPlanningUpdate(interaction.client, () => adminService.updatePlanning(patch));
+    console.log(`[ADMIN] Planning mis à jour par ${interaction.user.id}.`);
+    await editReply(interaction, {
+      content: '✅ Planning mis à jour et crons réarmés sans redémarrage.',
+      embeds: [planningEmbed(updated, '🗓️ Nouveau Planning Actif (heure de Paris)')],
+    });
+    await announce(interaction.client, `🗓️ **MISE À JOUR DU PLANNING** *(heure de Paris)*\n\n${planningSummaryLines(updated)}`);
+    return;
+  }
+  if (subcommand === 'reinitialiser') {
+    const updated = await applyPlanningUpdate(interaction.client, () => adminService.resetPlanning());
+    console.log(`[ADMIN] Planning réinitialisé par défaut par ${interaction.user.id}.`);
+    await editReply(interaction, {
+      content: '✅ Planning réinitialisé aux valeurs par défaut et crons réarmés.',
+      embeds: [planningEmbed(updated, '🗓️ Planning par Défaut Restauré (heure de Paris)')],
+    });
+    await announce(interaction.client, `🗓️ **PLANNING RÉINITIALISÉ** *(heure de Paris)*\n\n${planningSummaryLines(updated)}`);
+    return;
+  }
+  throw new GameRuleError('UNKNOWN', `Sous-commande inconnue : planning ${subcommand}`);
+}
+
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const group = interaction.options.getSubcommandGroup(false);
   const subcommand = interaction.options.getSubcommand();
+  if (group === 'planning') return handlePlanningCommand(interaction, subcommand);
   if (group === 'config') {
     if (subcommand === 'voir') {
       const plateau = await Plateau.findByPk(1);
       const cfg = resolveSeasonConfig(plateau);
+      const planning = resolvePlanning(plateau);
       const hasStars = plateau ? getActiveMode(plateau).hasStars : true;
-      await editReply(interaction, { embeds: [seasonConfigEmbed(cfg, '⚙️ Configuration de la Saison', hasStars)] });
+      await editReply(interaction, { embeds: [seasonConfigEmbed(cfg, '⚙️ Configuration de la Saison', hasStars, planning)] });
       return;
     }
     if (subcommand === 'preset') {
       const name = interaction.options.getString('nom', true);
       if (!isBuiltinPreset(name)) throw new GameRuleError('CONFIG', `Preset inconnu : ${name}`);
       const updated = await adminService.updateSeasonConfig(name);
-      const plateau = await Plateau.findByPk(1, { attributes: ['game_mode'] });
+      const plateau = await Plateau.findByPk(1, { attributes: ['game_mode', 'planning'] });
       const hasStars = plateau ? getActiveMode(plateau).hasStars : true;
+      const planning = resolvePlanning(plateau);
       console.log(`[ADMIN] Preset de saison mis à jour (${updated.preset}) par ${interaction.user.id}.`);
       await editReply(interaction, {
         content: `✅ Preset **${updated.preset}** appliqué à la saison en cours.`,
-        embeds: [seasonConfigEmbed(updated, '⚙️ Nouvelle Configuration Active', hasStars)],
+        embeds: [seasonConfigEmbed(updated, '⚙️ Nouvelle Configuration Active', hasStars, planning)],
       });
       return;
     }
@@ -184,9 +340,11 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const target = () => interaction.options.getUser('joueur', true);
   switch (subcommand) {
     case 'start': return startMenu(interaction);
-    case 'programmer_enigme':
-      await interaction.showModal(enigmaModal(interaction.options.getString('reponse', true)));
+    case 'programmer_enigme': {
+      const planning = resolvePlanning(await Plateau.findByPk(1));
+      await interaction.showModal(enigmaModal(interaction.options.getString('reponse', true), hintHours(planning)));
       return;
+    }
     case 'lancer_enigme': {
       const { tour, maxTours } = await adminService.skipEnigma();
       console.log(`[ADMIN] Tour incrémenté sans énigme (${tour}/${maxTours}) par ${interaction.user.id}.`);
@@ -236,21 +394,28 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       await editReply(interaction, `Le tour a été défini sur **${numero}**.`);
       return;
     }
-    case 'open_black_market':
-      if (parisClock().weekday !== 0) throw new GameRuleError('NOT_SUNDAY', 'Cette commande ne peut être utilisée que le dimanche !');
+    case 'open_black_market': {
+      const planning = resolvePlanning(await Plateau.findByPk(1));
+      if (!isBlackMarketDay(gameNow(), planning)) {
+        throw new GameRuleError('NOT_SUNDAY', `Cette commande ne peut être utilisée que le ${formatWeekday(planning.blackMarket.day)} !`);
+      }
       if (!await handleSunday11hBlackMarket(interaction.client, true)) {
         throw new GameRuleError('CLOSED', "Le Marché Noir n'est pas disponible (déjà ouvert aujourd'hui, saison inactive, mode sans boutique ou désactivé par la configuration de saison).");
       }
       console.log(`[ADMIN] Marché Noir ouvert manuellement par ${interaction.user.id}.`);
       await editReply(interaction, '✅ Le Marché Noir a été ouvert manuellement avec succès et tous les joueurs ont été débloqués.');
       return;
+    }
     case 'open_bets': {
-      if (!isSaturdayBeforeBetsEnd()) throw new GameRuleError('NOT_SATURDAY', 'Cette commande ne peut être utilisée que le samedi avant 21h !');
+      const planning = resolvePlanning(await Plateau.findByPk(1));
+      if (!isSaturdayBeforeBetsEnd(gameNow(), planning)) {
+        throw new GameRuleError('NOT_SATURDAY', `Cette commande ne peut être utilisée que le ${formatWeekday(planning.bets.day)} avant ${formatHour(planning.bets.closeHour)} !`);
+      }
       if (!await handleSaturday10hBets(interaction.client, true)) {
         throw new GameRuleError('CLOSED', 'Les paris ne sont pas disponibles (déjà ouverts, énigme en cours, saison inactive, mode sans boutique ou désactivés par la configuration de saison).');
       }
-      console.log(`[ADMIN] Paris du samedi ouverts manuellement par ${interaction.user.id}.`);
-      await editReply(interaction, '✅ Les paris du samedi ont été ouverts manuellement avec succès.');
+      console.log(`[ADMIN] Paris ouverts manuellement par ${interaction.user.id}.`);
+      await editReply(interaction, `✅ Les paris du ${formatWeekday(planning.bets.day)} ont été ouverts manuellement avec succès.`);
       return;
     }
     case 'annuler_tour': {

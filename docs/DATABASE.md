@@ -26,6 +26,7 @@ erDiagram
     json mode_data
     json season_config
     date season_started_at
+    json planning
   }
   tour_snapshots {
     int id PK
@@ -126,6 +127,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 | `mode_data` | JSON | défaut `{}` |
 | `season_config` | JSON | nullable, défaut `null`, migration 005 |
 | `season_started_at` | DATE | nullable, défaut `null`, migration 006 |
+| `planning` | JSON | nullable, défaut `null`, migration 007 |
 
 ### `tour_snapshots`
 
@@ -184,6 +186,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 - `joueurs.mode_data` : Mario Party `{}` ; île `{ bonus_de: 'none' | 'gold' | 'silver' | 'bronze' | 'chocolat', double_lancer: boolean }` (`double_lancer` est recalculé à chaque lancer).
 - `plateau.mode_data` : Mario Party `{ paris_ouverts?: boolean }` (paris du samedi) ; île `{ portails_ouverts: number[], cascade_desactivee: boolean, gagnants_dragon: string[] }`. Remis à `{}` par `/admin start`. Lu via `boardData()` côté île, qui ignore les valeurs mal typées.
 - `plateau.season_config` : contrat `SeasonConfig` (`src/domain/season-config.ts`) validé au chargement (`afterFind`) et à l’écriture (`validateSeasonConfig`). Sections : `preset`, `season` (`maxTours`, `ghostAfterDays`, `bonusStarsCount`, `enabledBonusStars`), `economy` (`starPrice`, `booStarPrice`, `blueCoins`, `redCoins`, `inventoryLimit`, `enigmaRewards`), `items` (map `itemKey -> { enabled, price?, sundayOnly? }`), `events` (`hiddenBlocks`, `saturdayBets`, `sundayBlackMarket`, `bowser`, `coupDuSort`). `null` retombe sur `DEFAULT_SEASON_CONFIG` (`standard`).
+- `plateau.planning` : contrat `GamePlanning` (`src/domain/schedule.ts`) validé au chargement (`afterFind`, `TypeError` si corrompu) et à l’écriture (`validatePlanning`). Sections : `enigma` (`days`, `reminderHour`, `publishHour`, `hintOffsets`, `closeHour`), `bets` (`day`, `reminderHour`, `openHour`, `closeHour`), `blackMarket` (`day`, `openHour`). `null` retombe sur `DEFAULT_PLANNING` ; préservé entre les saisons lors de `/admin start`.
 - `autres_joueurs_snapshot` : copies partielles des autres joueurs (`discord_id`, pièces, étoiles, inventaire, position). Les statistiques et l’intégralité de `mode_data` ne sont pas restaurées par ce mécanisme historique.
 - `season_archives.podium` & `season_archives.rankings` : tableaux d’entrées `ArchivedPlayerEntry` (`discord_id`, `username`, `rank`, `tied`, `etoiles`, `pieces`, `position`, `est_fantome`, `dragon_winner?`, `stats?`) validés à l’écriture (`beforeCreate`) et au chargement (`afterFind`, `src/domain/history.ts`). Invariant strict : `est_fantome === true ⇔ rank === null`, fantômes exclus de `podium`. Toute mise à jour ultérieure (`beforeUpdate` / `beforeBulkUpdate`) est rejetée (immutabilité).
 - `season_archives.bonus_stars` : tableau `ArchivedBonusStar[]` (`id?`, `name`, `desc`, `winners`).
@@ -201,6 +204,7 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `004-complete-snapshots` : ajoute les colonnes de snapshot complètes (`mode_data`, `boutique_du_jour`, `stat_*`, `plateau_mode_data`).
 - `005-season-config` : ajoute `plateau.season_config` (configuration JSON de saison et catalogue d’objets).
 - `006-season-archives` : ajoute `plateau.season_started_at` et crée la table `season_archives` (historique immuable des saisons et Hall of Fame).
+- `007-planning` : ajoute `plateau.planning` (planning JSON configurable des énigmes, indices, paris, Marché Noir et rappels).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).

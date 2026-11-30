@@ -9,7 +9,7 @@ import { BoardCase, GameRuleError, Item, MarioPending, Random, isTrap, newToken,
 import { withGameLock } from '../../game/transaction';
 import { getActiveBoardCases } from '../registry';
 import { gameNow } from '../../utils/clock';
-import { parisClock } from '../../utils/time';
+import { formatWeekday, isBlackMarketDay, resolvePlanning } from '../../domain/schedule';
 import { isSaturdayClosed } from '../../services/season';
 import { applyLanding } from './landing';
 import { ITEMS } from './items';
@@ -37,7 +37,10 @@ function requireAwake(joueur: Joueur): void {
 }
 function requireBoardOpen(plateau: Plateau, now: Date): void {
   if (plateau.enigme_status === 'active') throw new GameRuleError('LOCKED', "Le plateau est verrouillé ! Il faut d'abord résoudre l'énigme du jour.");
-  if (isSaturdayClosed(plateau, now)) throw new GameRuleError('SATURDAY', "C'est samedi : pas de lancer de dé aujourd'hui.");
+  if (isSaturdayClosed(plateau, now)) {
+    const betDayName = formatWeekday(resolvePlanning(plateau).bets.day);
+    throw new GameRuleError('SATURDAY', `C'est ${betDayName} : pas de lancer de dé aujourd'hui.`);
+  }
 }
 function requirePending(joueur: Joueur, type: MarioStop): MarioPending {
   const pending = marioPending(joueur.action_en_attente);
@@ -66,7 +69,7 @@ async function move(state: State, actor: Actor, resume: MarioStop | null, transa
   if (result.stop) {
     const pending: MarioPending = { type: result.stop, case: result.position, token: newToken(options.random) };
     joueur.action_en_attente = pending;
-    const isSundayMarket = parisClock(options.now).weekday === 0 && seasonConfig.events.sundayBlackMarket;
+    const isSundayMarket = isBlackMarketDay(options.now, resolvePlanning(plateau)) && seasonConfig.events.sundayBlackMarket;
     const shop = result.stop === 'boutique' ? await prepareShop(joueur, transaction, options.random, isSundayMarket, seasonConfig) : [];
     await joueur.save({ transaction });
     return { kind: 'stopped', stop: result.stop, caseId: result.position, shop, pending, joueur, plateau, walked };
@@ -127,13 +130,14 @@ export async function recoverLegacyPending(options: Options = {}): Promise<strin
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status === 'season_ended') return [];
     const seasonConfig = resolveSeasonConfig(plateau);
+    const planning = resolvePlanning(plateau);
     const cases = getActiveBoardCases(plateau);
     const recovered: string[] = [];
     for (const joueur of await Joueur.findAll({ where: { action_en_attente: null, cases_restantes: { [Op.gt]: 0 } }, transaction })) {
       const stop = legacyStop({ joueur, plateau, cases });
       if (!stop) continue;
       joueur.action_en_attente = { type: stop, case: joueur.position, token: newToken(opts.random) };
-      const isSundayMarket = parisClock(opts.now).weekday === 0 && seasonConfig.events.sundayBlackMarket;
+      const isSundayMarket = isBlackMarketDay(opts.now, planning) && seasonConfig.events.sundayBlackMarket;
       if (stop === 'boutique') await prepareShop(joueur, transaction, opts.random, isSundayMarket, seasonConfig);
       await joueur.save({ transaction });
       recovered.push(joueur.discord_id);

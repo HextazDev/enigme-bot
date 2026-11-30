@@ -1,6 +1,7 @@
 import { afterGameAction } from '../game/transaction';
 import { editGameReply, GameView } from '../discord/game-view';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ButtonInteraction, ChatInputCommandInteraction, SlashCommandBuilder } from 'discord.js';
+import { formatWeekday, resolvePlanning } from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { PromptRow } from '../gamemodes/mode-interface';
 import { loadGameMenu } from '../services/player';
@@ -17,6 +18,7 @@ const button = (id: string, label: string, style: ButtonStyle, disabled = false)
 export async function execute(interaction: ChatInputCommandInteraction | ButtonInteraction): Promise<void> {
   const { plateau, mode, joueur, players } = await loadGameMenu(interaction.user.id);
   const seasonConfig = resolveSeasonConfig(plateau);
+  const planning = resolvePlanning(plateau);
   const maxTours = seasonConfig.season.maxTours;
   const viewRow = () => new ActionRowBuilder<ButtonBuilder>().addComponents(button('voir_plateau', '🗺️ Voir le plateau', ButtonStyle.Success));
   const header = `**Tour ${plateau.tour}/${maxTours}**`;
@@ -70,7 +72,7 @@ export async function execute(interaction: ChatInputCommandInteraction | ButtonI
   actions.addComponents(button('voir_plateau', '🗺️ Voir le plateau', ButtonStyle.Success));
   if (mode.hasShop && joueur.inventaire.length) actions.addComponents(button('utiliser_objet', '🪄 Utiliser un objet', ButtonStyle.Danger, !canPlay || !!pending));
   components.push(actions);
-  if (saturday) content += "\n\n🎰 *C'est samedi ! Il n'y a pas de lancer de dé aujourd'hui. Place aux paris sur la course de Yoshis !*";
+  if (saturday) content += `\n\n🎰 *C'est ${formatWeekday(planning.bets.day)} ! Il n'y a pas de lancer de dé aujourd'hui. Place aux paris sur la course de Yoshis !*`;
   else if (!joueur.a_le_droit_de_jouer && joueur.cases_restantes <= 0 && !pending) content += "\n\n⏳ *Tu as déjà joué aujourd'hui ! Reviens demain après la nouvelle énigme.*";
   await render({ content, components });
 }
