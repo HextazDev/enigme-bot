@@ -2,6 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, Client, StringSelec
 import { Transaction } from 'sequelize';
 import type { Joueur, Plateau } from '../db/models';
 import { BoardCase, ItemCatalog, JsonObject, Random } from '../domain/types';
+import type { PodiumBonusAward, PodiumEntry, PodiumRenderOptions } from '../utils/canvas';
 
 export type GameComponent = ButtonInteraction | StringSelectMenuInteraction;
 export type PromptRow = ActionRowBuilder<ButtonBuilder> | ActionRowBuilder<StringSelectMenuBuilder>;
@@ -16,9 +17,18 @@ export interface ModeInteractions {
   rearmTimers(client: Client): Promise<void>;
 }
 
+export type PodiumRenderer = (
+  entries: readonly PodiumEntry[],
+  bonusStars: readonly PodiumBonusAward[],
+  client: Pick<Client, 'users'> | null | undefined,
+  options?: PodiumRenderOptions,
+) => Promise<Buffer>;
+
 export interface AnnounceOptions {
   /** Pause between sequential reveal messages (injectable for tests and shutdown flushing). */
   wait?: (ms: number) => Promise<void>;
+  /** Override podium Canvas generation (tests covering Canvas error fallback). */
+  renderPodium?: PodiumRenderer;
 }
 
 export interface SeasonEnd<Summary extends object = object> {

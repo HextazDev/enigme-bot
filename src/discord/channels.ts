@@ -1,8 +1,19 @@
 import { AttachmentBuilder, MessageCreateOptions } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
-import { BOARD_IMAGE_EXTENSION, BoardPlayer, generateBoardImage } from '../utils/canvas';
+import {
+  BOARD_IMAGE_EXTENSION,
+  BoardPlayer,
+  PodiumBonusAward,
+  PodiumEntry,
+  PodiumRenderOptions,
+  UserLookup,
+  generateBoardImage,
+  generatePodiumImage,
+} from '../utils/canvas';
 import config = require('../config');
 import { afterGameAction } from '../game/transaction';
+
+const PODIUM_RENDER_TIMEOUT_MS = 5000;
 
 export interface Sendable { send(payload: string | MessageCreateOptions): Promise<unknown> }
 /** Structural view of the Discord client: enough for crons and tests to provide a minimal fake. */
@@ -51,4 +62,39 @@ export async function announceWithBoard(client: ChannelHost & { users: unknown }
     const buffer = await generateBoardImage(players, state, client as Parameters<typeof generateBoardImage>[2], zone);
     await channel.send({ content, files: [new AttachmentBuilder(buffer, { name: `board.${BOARD_IMAGE_EXTENSION}` })] });
   });
+}
+
+/**
+ * Render the end-of-season podium image with a bounded timeout and graceful text-only fallback
+ * so Canvas or CDN failures never block the final announcement or winner role.
+ */
+export async function buildPodiumAttachment(
+  entries: readonly PodiumEntry[],
+  bonusStars: readonly PodiumBonusAward[],
+  client: UserLookup,
+  options: PodiumRenderOptions,
+  renderPodium: typeof generatePodiumImage = generatePodiumImage,
+  timeoutMs = PODIUM_RENDER_TIMEOUT_MS,
+): Promise<AttachmentBuilder | null> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const renderPromise = renderPodium(entries, bonusStars, client, options);
+    renderPromise.catch(() => {});
+    const buffer = timeoutMs > 0
+      ? await Promise.race([
+          renderPromise,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`Timeout rendu podium (${timeoutMs}ms)`)), timeoutMs);
+            timer.unref();
+          }),
+        ])
+      : await renderPromise;
+    return new AttachmentBuilder(buffer, { name: `podium.${BOARD_IMAGE_EXTENSION}` });
+  } catch (error) {
+    const label = options.mode === 'ile_defis' ? ' (Île aux Défis)' : '';
+    console.warn(`[WARN] Génération de l'infographie podium${label} impossible, repli texte seul :`, error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -1,6 +1,7 @@
 import { Client } from 'discord.js';
-import { announce } from '../../discord/channels';
-import { SeasonEnd } from '../mode-interface';
+import { announce, buildPodiumAttachment } from '../../discord/channels';
+import { PODIUM_MEDALS, computePodiumRanks } from '../../utils/canvas';
+import { AnnounceOptions, SeasonEnd } from '../mode-interface';
 import { boardData } from './turn';
 import { record, strings, integer } from '../../domain/persisted';
 
@@ -23,15 +24,26 @@ export const endgame: SeasonEnd<Summary> = {
       leaders: [...activePlayers].sort((a, b) => b.position - a.position).slice(0, 3).map(p => ({ discord_id: p.discord_id, position: p.position })),
     };
   },
-  async announce(client: Client, raw: unknown, playerCount: number) {
+  async announce(client: Client, raw: unknown, playerCount: number, options?: AnnounceOptions) {
     const summary = endgame.parseSummary(raw);
     let message = "🏁 **FIN DE L'ÎLE AUX DÉFIS !** La saison est clôturée et le plateau est désormais verrouillé.";
     if (summary.dragonWinners.length) message += `\n\n🐉👑 **Vainqueur(s) du Dragon :** ${summary.dragonWinners.map(id => `<@${id}>`).join(', ')} !`;
     if (playerCount === 0) message += "\nAucun joueur n'a participé à cette session.";
     else if (summary.leaders.length) {
-      const medals = ['🥇', '🥈', '🥉'];
-      message += `\n\n**Classement de la course :**\n${summary.leaders.map((p, i) => `${medals[i]} <@${p.discord_id}> — case ${p.position}`).join('\n')}`;
+      const ranked = computePodiumRanks(summary.leaders, 'ile_defis');
+      const lines = ranked.map(item => `${PODIUM_MEDALS[item.rank]} <@${item.entry.discord_id}>${item.tied ? ' *(ex-æquo)*' : ''} — case ${item.entry.position}`);
+      message += `\n\n**Classement de la course :**\n${lines.join('\n')}`;
     }
-    await announce(client, message);
+
+    const attachment = playerCount > 0 && summary.leaders.length > 0
+      ? await buildPodiumAttachment(
+          summary.leaders,
+          [],
+          client,
+          { mode: 'ile_defis', dragonWinners: summary.dragonWinners },
+          options?.renderPodium,
+        )
+      : null;
+    await announce(client, attachment ? { content: message, files: [attachment] } : message);
   },
 };

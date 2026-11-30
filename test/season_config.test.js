@@ -232,7 +232,7 @@ test('SeasonConfig drives maxTours, ghostAfterDays, starPrice, booStarPrice, blu
 
   const client = makeClient();
   await endgame.announce(client, summary, players.length, { wait: async () => {} });
-  assert.ok(client.sent.some(msg => /FIN DU PLATEAU 12 TOURS/.test(String(msg))));
+  assert.ok(client.sent.some(msg => /FIN DU PLATEAU 12 TOURS/.test(typeof msg === 'string' ? msg : String(msg?.content ?? ''))));
 });
 
 test('CFG-01: disabled items vanish from shop & pending prompt, remain usable from inventory, and Chance never grants packs', async () => {

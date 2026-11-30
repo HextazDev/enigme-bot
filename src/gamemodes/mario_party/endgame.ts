@@ -1,11 +1,14 @@
 import { Client } from 'discord.js';
 import { Joueur, Plateau } from '../../db/models';
-import { BonusStarId, resolveSeasonConfig } from '../../domain/season-config';
+import { BONUS_STAR_IDS, BonusStarId, resolveSeasonConfig } from '../../domain/season-config';
 import { Random } from '../../domain/types';
-import { announce } from '../../discord/channels';
+import { announce, buildPodiumAttachment } from '../../discord/channels';
+import { PODIUM_MEDALS, computePodiumRanks } from '../../utils/canvas';
 import { AnnounceOptions, SeasonEnd } from '../mode-interface';
 import config = require('../../config');
 import { record, strings, integer } from '../../domain/persisted';
+
+const BONUS_STAR_ID_SET = new Set<string>(BONUS_STAR_IDS);
 
 export const BONUS_REVEAL_DELAY_MS = 2500;
 const defaultWait = (ms: number): Promise<void> => new Promise(resolve => {
@@ -52,7 +55,7 @@ function formatMentions(ids: string[]): string {
 }
 
 interface Summary {
-  bonus: { name: string; desc: string; winners: string[] }[];
+  bonus: { id?: BonusStarId; name: string; desc: string; winners: string[] }[];
   podium: { discord_id: string; etoiles: number; pieces: number }[];
   maxTours?: number;
 }
@@ -67,7 +70,8 @@ export const endgame: SeasonEnd<Summary> = {
       bonus: data.bonus.map(raw => {
         const star = record(raw, 'étoile bonus');
         if (typeof star.name !== 'string' || typeof star.desc !== 'string') throw new TypeError('Étoile bonus invalide');
-        return { name: star.name, desc: star.desc, winners: strings(star.winners, 'vainqueurs bonus') };
+        const id = typeof star.id === 'string' && BONUS_STAR_ID_SET.has(star.id) ? (star.id as BonusStarId) : undefined;
+        return { ...(id ? { id } : {}), name: star.name, desc: star.desc, winners: strings(star.winners, 'vainqueurs bonus') };
       }),
       podium: data.podium.map(raw => {
         const p = record(raw, 'podium');
@@ -93,7 +97,7 @@ export const endgame: SeasonEnd<Summary> = {
         w.etoiles += 1;
         updated.add(w);
       }
-      bonus.push({ name: star.name, desc: star.desc, winners: winners.map(w => w.discord_id) });
+      bonus.push({ id: star.id, name: star.name, desc: star.desc, winners: winners.map(w => w.discord_id) });
     }
     for (const p of updated) await p.save({ transaction });
     const podium = [...activePlayers].sort((a, b) => b.etoiles - a.etoiles || b.pieces - a.pieces).slice(0, 3)
@@ -130,14 +134,25 @@ export const endgame: SeasonEnd<Summary> = {
       }
       await wait(BONUS_REVEAL_DELAY_MS);
     }
-    const medals = ['🥇', '🥈', '🥉'];
+    const ranked = computePodiumRanks(summary.podium, 'mario_party');
     let podium = `🏆 **FIN DU PLATEAU ${maxTours} TOURS ! Voici le podium :** 🏆\n\n`;
-    summary.podium.forEach((p, index) => { podium += `${medals[index]} <@${p.discord_id}> avec ${p.etoiles} ⭐ et ${p.pieces} 🪙\n`; });
+    for (const item of ranked) {
+      const tieTag = item.tied ? ' *(ex-æquo)*' : '';
+      podium += `${PODIUM_MEDALS[item.rank]} <@${item.entry.discord_id}>${tieTag} avec ${item.entry.etoiles} ⭐ et ${item.entry.pieces} 🪙\n`;
+    }
     const winner = summary.podium[0];
     if (winner && await giveWinnerRole(client, winner.discord_id)) {
       podium += `\n\n👑 Le titre exclusif de **Vainqueur d'une partie** a été attribué à <@${winner.discord_id}> !\nFélicitations pour cette victoire ! 🎉`;
     }
-    await announce(client, podium);
+
+    const attachment = await buildPodiumAttachment(
+      summary.podium,
+      summary.bonus,
+      client,
+      { mode: 'mario_party', maxTours },
+      options?.renderPodium,
+    );
+    await announce(client, attachment ? { content: podium, files: [attachment] } : podium);
   },
 };
 
