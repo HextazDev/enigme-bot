@@ -115,8 +115,9 @@ export function createDispatcher(commands: CommandRegistry) {
     }
     if (interaction.isModalSubmit()) {
       if (interaction.customId.startsWith('modal_pari_')) await handleModalPari(interaction);
-      else if (interaction.customId === 'modal_programmer_enigme') await admin.handleProgrammerEnigmeModal(interaction);
-      else throw new GameRuleError('UNKNOWN', 'Action non disponible.');
+      else if (interaction.customId === 'modal_programmer_enigme' || interaction.customId === 'modal_programmer_enigme:auto') {
+        await admin.handleProgrammerEnigmeModal(interaction);
+      } else throw new GameRuleError('UNKNOWN', 'Action non disponible.');
       return;
     }
     if (!interaction.isButton() && !interaction.isStringSelectMenu()) return;

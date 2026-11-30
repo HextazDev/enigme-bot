@@ -1,10 +1,11 @@
 import { afterGameAction, withScheduledLock } from '../game/transaction';
+import { enigmaChannel } from '../discord/channels';
 import { editReply } from '../discord/replies';
 import { ids } from '../discord/custom-ids';
 import { scheduleGuessReminder } from '../discord/pending-timers';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder, SlashCommandBuilder } from 'discord.js';
 import { Plateau } from '../db/models';
-import { recordGuess, rollbackFailedGuess } from '../services/enigma';
+import { diceLabel, recordGuess, rollbackFailedGuess } from '../services/enigma';
 import { gameNow } from '../utils/clock';
 import config = require('../config');
 
@@ -20,7 +21,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   if (!mjId) throw new Error('MJ_USER_ID manquant');
   const mot = interaction.options.getString('mot', true);
   const userId = interaction.user.id;
-  const guess = await recordGuess(userId, gameNow());
+  const guess = await recordGuess(userId, gameNow(), mot);
   if (guess.remainingMinutes > 0) {
     if (guess.autoRemind) {
       await editReply(interaction, { content: `⏳ Vous devez attendre encore ${guess.remainingMinutes} minute(s). Vous avez le rappel automatique activé, je vous enverrai un MP quand ce sera bon !` });
@@ -29,6 +30,22 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     await editReply(interaction, {
       content: `⏳ Vous devez attendre encore ${guess.remainingMinutes} minute(s). Voulez-vous que je vous envoie un rappel en MP quand vous pourrez rejouer ?`,
       components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`rappel_deviner_${userId}`).setLabel('Oui, rappelle-moi').setStyle(ButtonStyle.Primary))],
+    });
+    return;
+  }
+  if (guess.autoValidated) {
+    const validated = guess.autoValidated;
+    const reward = validated.ileDice ? diceLabel(validated.ileDice) : `+${validated.pieces} pièces`;
+    await afterGameAction(async () => {
+      const channel = await enigmaChannel(interaction.client);
+      if (channel) {
+        await channel.send(`🎉 **<@${userId}> a trouvé l'énigme !** (${reward} — tranche ${validated.tranche})`);
+      } else {
+        console.warn('[WARN] Salon énigme indisponible pour annoncer une auto-validation.');
+      }
+      await interaction.editReply({
+        content: `🎉 **Bravo ! Ta réponse a été validée automatiquement !**\nRécompense : **${reward}** *(tranche ${validated.tranche})*${guess.coinGranted ? '\n🪙 *+1 pièce de participation !*' : ''}`,
+      });
     });
     return;
   }

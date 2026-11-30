@@ -1,6 +1,6 @@
-import { at } from '../domain/types';
+import { at, JsonObject } from '../domain/types';
 import { Op, Transaction } from 'sequelize';
-import { Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
+import { Enigme, Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
 import {
   DEFAULT_PLANNING,
   GamePlanning,
@@ -11,10 +11,14 @@ import {
 } from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { GameRuleError, Random, pick } from '../domain/types';
+import { EnigmaConfigOverride } from '../enigmas/format-interface';
+import { requireEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
 import { getActiveMode } from '../gamemodes/registry';
+import { countAvailableBankEnigmas, resolveEffectiveRewards } from './enigma';
 import { gameNow } from '../utils/clock';
 import { parisDateKey, parisTodayAt } from '../utils/time';
+import config = require('../config');
 
 export const MAX_TOURS = 30;
 export const BET_RUNNERS = ['Yoshi Vert', 'Yoshi Rouge', 'Yoshi Bleu', 'Yoshi Jaune', 'Yoshi Noir'];
@@ -75,14 +79,42 @@ function resetDaily(j: Joueur): void {
   j.last_deviner_time = null;
 }
 
+export interface LowStockAlert {
+  remaining: number;
+  threshold: number;
+}
+
 export type Transition =
   | { kind: 'skip' }
   | { kind: 'end_season' }
-  | { kind: 'enigma'; tour: number; text: string; forgotten: string[]; ghosts: string[]; seasonConfig: ReturnType<typeof resolveSeasonConfig>; planning: GamePlanning }
-  | { kind: 'no_enigma'; tour: number; ghosts: string[]; seasonOver: boolean; seasonConfig: ReturnType<typeof resolveSeasonConfig>; planning: GamePlanning };
+  | {
+      kind: 'enigma';
+      tour: number;
+      text: string;
+      enigmaId: number | null;
+      enigmaType: string;
+      enigmaTitre: string;
+      enigmaPayload: JsonObject;
+      enigmaConfigOverride: EnigmaConfigOverride | null;
+      rewards: readonly [number, number, number, number];
+      forgotten: string[];
+      ghosts: string[];
+      seasonConfig: ReturnType<typeof resolveSeasonConfig>;
+      planning: GamePlanning;
+      lowStock: LowStockAlert | null;
+    }
+  | {
+      kind: 'no_enigma';
+      tour: number;
+      ghosts: string[];
+      seasonOver: boolean;
+      seasonConfig: ReturnType<typeof resolveSeasonConfig>;
+      planning: GamePlanning;
+      lowStock: LowStockAlert | null;
+    };
 
-/** Enigma publication time: publish the programmed enigma and lock the board, or keep it open for another turn. */
-export async function dailyTransition(now: Date = gameNow()): Promise<Transition> {
+/** Enigma publication time: publish programmed/planned/stock enigma and lock the board, or keep it open for another turn. */
+export async function dailyTransition(now: Date = gameNow(), random: Random = Math.random): Promise<Transition> {
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status === 'season_ended') return { kind: 'skip' };
@@ -91,10 +123,88 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
     const maxTours = cfg.season.maxTours;
     if (plateau.tour >= maxTours) return { kind: 'end_season' };
     if (plateau.game_mode === 'ile_defis' && Array.isArray(plateau.mode_data.gagnants_dragon) && plateau.mode_data.gagnants_dragon.length) return { kind: 'end_season' };
-    const programmed = plateau.enigme_status === 'programmee' && !!plateau.enigme_text;
-    if (plateau.tour === 0 && !programmed) return { kind: 'skip' };
+
+    const todayKey = parisDateKey(now);
+    const legacyProgrammed = plateau.enigme_status === 'programmee' && !!plateau.enigme_text;
+    let selectedBank: Enigme | null = null;
+
+    if (legacyProgrammed && plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
+      const linked = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
+      if (linked && (linked.statut === 'planifiee' || linked.statut === 'en_stock')) {
+        selectedBank = linked;
+      }
+    }
+    if (!legacyProgrammed && !selectedBank) {
+      selectedBank = await Enigme.findOne({
+        where: { statut: 'planifiee', date_programmee: todayKey },
+        order: [['id', 'ASC']],
+        transaction,
+      });
+    }
+    if (!legacyProgrammed && !selectedBank && plateau.tour > 0) {
+      const stockPool = await Enigme.findAll({
+        where: { statut: 'en_stock' },
+        order: [['id', 'ASC']],
+        transaction,
+      });
+      if (stockPool.length) {
+        selectedBank = pick(random, stockPool);
+      }
+    }
+
+    const hasEnigma = legacyProgrammed || selectedBank !== null;
+    if (plateau.tour === 0 && !hasEnigma) return { kind: 'skip' };
+
     const players = await Joueur.findAll({ transaction });
-    if (programmed) {
+    const threshold = config.seuilStockAlerte;
+
+    if (hasEnigma) {
+      let enigmaId: number | null = null;
+      let enigmaType = 'texte';
+      let enigmaTitre = 'Énigme du jour';
+      let enigmaPayload: JsonObject;
+      let enigmaConfigOverride: EnigmaConfigOverride | null = null;
+      let mirroredText = plateau.enigme_text ?? '';
+      let mirroredAnswer = plateau.enigme_reponse ?? null;
+      let mirroredHints: [string | null, string | null, string | null] = [
+        plateau.enigme_indice1 ?? null,
+        plateau.enigme_indice2 ?? null,
+        plateau.enigme_indice3 ?? null,
+      ];
+
+      if (selectedBank) {
+        const format = requireEnigmaFormat(selectedBank.type);
+        enigmaPayload = format.validatePayload(selectedBank.payload);
+        enigmaId = selectedBank.id;
+        enigmaType = selectedBank.type;
+        enigmaTitre = selectedBank.titre;
+        enigmaConfigOverride = selectedBank.config_override ?? null;
+        selectedBank.statut = 'active';
+        await selectedBank.save({ transaction });
+
+        mirroredAnswer = selectedBank.reponse_principale;
+        if (enigmaType === 'texte') {
+          const enonce = typeof enigmaPayload.enonce === 'string' ? enigmaPayload.enonce : selectedBank.titre;
+          const indices = Array.isArray(enigmaPayload.indices) ? enigmaPayload.indices : [null, null, null];
+          mirroredText = enonce;
+          mirroredHints = [
+            typeof indices[0] === 'string' ? indices[0] : null,
+            typeof indices[1] === 'string' ? indices[1] : null,
+            typeof indices[2] === 'string' ? indices[2] : null,
+          ];
+        } else {
+          mirroredText = selectedBank.titre;
+          mirroredHints = [null, null, null];
+        }
+      } else {
+        enigmaTitre = mirroredText.split('\n').find(line => line.trim())?.trim().slice(0, 120) || 'Énigme du jour';
+        enigmaPayload = requireEnigmaFormat('texte').validatePayload({
+          enonce: mirroredText,
+          indices: mirroredHints,
+          autoValidate: false,
+        });
+      }
+
       const forgotten = players.filter(j => j.a_le_droit_de_jouer).map(j => j.discord_id);
       const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
       for (const j of players) {
@@ -106,13 +216,47 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
       const nextModeData = { ...plateau.mode_data };
       delete nextModeData.propositions_jugees;
       Object.assign(plateau, {
-        enigme_status: 'active', enigme_publiee: true, enigme_resolue: false, enigme_gagnants: [],
-        fin_enigme_timestamp: parisTodayAt(planning.enigma.closeHour, now), mode_data: nextModeData,
+        active_enigme_id: enigmaId,
+        enigme_text: mirroredText,
+        enigme_reponse: mirroredAnswer,
+        enigme_indice1: mirroredHints[0],
+        enigme_indice2: mirroredHints[1],
+        enigme_indice3: mirroredHints[2],
+        enigme_status: 'active',
+        enigme_publiee: true,
+        indice1_publie: false,
+        indice2_publie: false,
+        indice3_publie: false,
+        enigme_resolue: false,
+        enigme_gagnants: [],
+        fin_enigme_timestamp: parisTodayAt(planning.enigma.closeHour, now),
+        mode_data: nextModeData,
       });
       plateau.tour += 1;
       await plateau.save({ transaction });
-      return { kind: 'enigma', tour: plateau.tour, text: plateau.enigme_text ?? '', forgotten, ghosts, seasonConfig: cfg, planning };
+
+      const rewards = resolveEffectiveRewards(plateau, selectedBank);
+      const remaining = await countAvailableBankEnigmas(transaction);
+      const lowStock: LowStockAlert | null = remaining <= threshold ? { remaining, threshold } : null;
+
+      return {
+        kind: 'enigma',
+        tour: plateau.tour,
+        text: mirroredText,
+        enigmaId,
+        enigmaType,
+        enigmaTitre,
+        enigmaPayload,
+        enigmaConfigOverride,
+        rewards,
+        forgotten,
+        ghosts,
+        seasonConfig: cfg,
+        planning,
+        lowStock,
+      };
     }
+
     if (!players.length) return { kind: 'skip' };
     const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
     for (const j of players) {
@@ -124,8 +268,23 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
     plateau.tour += 1;
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
+    plateau.active_enigme_id = null;
     await plateau.save({ transaction });
-    return { kind: 'no_enigma', tour: plateau.tour, ghosts, seasonOver: plateau.tour >= maxTours, seasonConfig: cfg, planning };
+
+    const remaining = await countAvailableBankEnigmas(transaction);
+    const lowStock: LowStockAlert | null = remaining <= threshold
+      ? { remaining, threshold }
+      : { remaining: 0, threshold };
+
+    return {
+      kind: 'no_enigma',
+      tour: plateau.tour,
+      ghosts,
+      seasonOver: plateau.tour >= maxTours,
+      seasonConfig: cfg,
+      planning,
+      lowStock,
+    };
   });
 }
 

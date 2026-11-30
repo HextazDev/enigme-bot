@@ -4,7 +4,7 @@ import cron from 'node-cron';
 type ScheduledTask = ReturnType<typeof cron.schedule>;
 import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, Client, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
-import { ChannelHost, announce, boardChannel, enigmaChannel, getChannel } from '../discord/channels';
+import { ChannelHost, alertChannel, announce, boardChannel, enigmaChannel, getChannel } from '../discord/channels';
 import * as season from '../services/season';
 import {
   DEFAULT_PLANNING,
@@ -15,9 +15,9 @@ import {
   formatWeekday,
   hintHours,
   resolvePlanning,
-  rewardBrackets,
 } from '../domain/schedule';
 import { GameRuleError } from '../domain/types';
+import { requireEnigmaFormat } from '../enigmas/registry';
 import { getActiveInteractions } from '../gamemodes/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
@@ -102,6 +102,30 @@ export async function handleSaturday8hReminder(client: ChannelHost): Promise<voi
   await remindPlayers(client, `⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans ${formatHoursDelta(delta)} ! N'oublie pas de faire \`/jouer\` ! (Les paris commencent à ${formatHour(planning.bets.openHour, true)})`);
 }
 
+async function notifyLowStock(client: ChannelHost, lowStock: season.LowStockAlert | null): Promise<void> {
+  if (!lowStock) return;
+  await afterGameAction(async () => {
+    const channel = await alertChannel(client);
+    if (!channel) {
+      console.warn(`[WARN] Stock d'énigmes bas (${lowStock.remaining}/${lowStock.threshold}), salon d'alerte indisponible ou non configuré.`);
+      return;
+    }
+    const mention = config.roleConcepteurEnigmeId
+      ? `<@&${config.roleConcepteurEnigmeId}> `
+      : config.mjUserId
+        ? `<@${config.mjUserId}> `
+        : '';
+    const headline = lowStock.remaining === 0
+      ? "🚨 **STOCK D'ÉNIGMES VIDE !**"
+      : "⚠️ **Stock d'énigmes bas !**";
+    await channel.send(
+      `${mention}${headline}\nIl reste **${lowStock.remaining}** énigme(s) disponible(s) en banque (seuil d'alerte : **${lowStock.threshold}**).`
+      + '\nUtilisez `/admin banque ajouter` ou `/admin programmer_enigme` pour alimenter la réserve.',
+    );
+    console.log(`[CRON] Alerte stock bas envoyée (${lowStock.remaining}/${lowStock.threshold}).`);
+  });
+}
+
 /** Enigma publication time: publish the enigma and lock the board, or keep it open without enigma. */
 export async function handle17hTransition(client: CronClient): Promise<void> {
   const result = await season.dailyTransition();
@@ -116,22 +140,26 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
   const cfg = result.seasonConfig;
   const planning = result.planning;
   const maxTours = cfg.season.maxTours;
-  const rewards = cfg.economy.enigmaRewards;
-  const [h1, h2, h3] = hintHours(planning);
-  const brackets = rewardBrackets(planning);
-  const rewardsLine = brackets.map(b => `${b.tranche} → ${rewards[b.index]} pièces`).join(' | ');
   const closeLabel = formatHour(planning.enigma.closeHour);
   const publishLabel = formatHour(planning.enigma.publishHour);
   await announceGhosts(client, result.ghosts, cfg.season.ghostAfterDays);
   if (result.kind === 'enigma') {
+    const format = requireEnigmaFormat(result.enigmaType);
+    const publishPayload = format.publish({
+      enigmaId: result.enigmaId,
+      titre: result.enigmaTitre,
+      tour: result.tour,
+      maxTours,
+      payload: result.enigmaPayload,
+      planning,
+      rewards: result.rewards,
+      rolePing: rolePing(),
+      configOverride: result.enigmaConfigOverride,
+    });
     await afterGameAction(async () => {
       const channel = await enigmaChannel(client);
       if (channel) {
-        await channel.send(`${rolePing()}🧩 **ÉNIGME DU JOUR — Tour ${result.tour}/${maxTours}**\n\n${result.text}`
-          + `\n\n💡 *Des indices seront publiés à ${formatHour(h1)}, ${formatHour(h2)} et ${formatHour(h3)}.*`
-          + '\n🎲 Utilisez `/deviner [votre réponse]` pour proposer une réponse au Maître du Jeu.'
-          + '\n🪙 Chaque proposition rapporte **1 pièce** de participation (max 3/jour).'
-          + `\n⏰ **Récompenses :** ${rewardsLine}`);
+        await channel.send(publishPayload);
       } else console.warn('[WARN] Salon énigme indisponible : énigme publiée en base uniquement.');
       let lock = `⏰ **Fin du tour de jeu !** Le plateau est maintenant verrouillé jusqu'à ${closeLabel} (résolution de l'énigme).\n`;
       if (result.forgotten.length) {
@@ -140,8 +168,9 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
         lock += "\n*Tant pis pour eux ! N'hésitez pas à activer un rappel avec la commande `/settings` pour ne plus oublier votre tour.*";
       }
       await announce(client, lock);
-      console.log(`[CRON] Énigme du Tour ${result.tour} publiée à ${publishLabel}.`);
+      console.log(`[CRON] Énigme du Tour ${result.tour} publiée à ${publishLabel} (type=${result.enigmaType}).`);
     });
+    await notifyLowStock(client, result.lowStock);
     return;
   }
   if (result.seasonOver) {
@@ -150,6 +179,7 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
   }
   console.warn("[WARN] Aucune énigme programmée aujourd'hui : le plateau reste ouvert.");
   await announce(client, `${rolePing()}⚠️ **Aucune énigme n'a été programmée aujourd'hui !** Le plateau reste ouvert. N'oubliez pas d'utiliser \`/admin programmer_enigme\` demain.`);
+  await notifyLowStock(client, result.lowStock);
 }
 
 /** Bet day opening (or MJ / catch-up): the board closes, bets on the Yoshi race open. */

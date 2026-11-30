@@ -19,10 +19,12 @@ export async function handleProgrammerEnigmeModal(interaction: ModalSubmitIntera
   const text = field('enigme_text');
   const answer = field('reponse');
   const hints: [string | null, string | null, string | null] = [optional(field('indice_1')), optional(field('indice_2')), optional(field('indice_3'))];
-  const { nextPublicationLabel } = await programEnigma({ text, answer, hints });
-  console.log(`[ADMIN] Énigme programmée par ${interaction.user.id} (${hints.filter(Boolean).length} indice(s)).`);
+  const autoValidate = interaction.customId === 'modal_programmer_enigme:auto';
+  const { nextPublicationLabel } = await programEnigma({ text, answer, hints, autoValidate, authorId: interaction.user.id });
+  console.log(`[ADMIN] Énigme programmée par ${interaction.user.id} (${hints.filter(Boolean).length} indice(s), autoValidate=${autoValidate}).`);
   await editReply(interaction, { content: `✅ **Énigme programmée avec succès !**\n\n📝 **Titre :** ${text.split('\n')[0] || 'Énigme du jour'}\n🔑 **Réponse :** ${answer.trim()}\n`
-    + `💡 **Indices :** ${hints.filter(Boolean).length} indice(s) programmé(s)\n\n📣 L'énigme sera publiée automatiquement **${nextPublicationLabel}** dans le salon énigme.` });
+    + `💡 **Indices :** ${hints.filter(Boolean).length} indice(s) programmé(s)\n`
+    + `🤖 **Auto-validation :** ${autoValidate ? 'activée' : 'manuelle (MJ)'}\n\n📣 L'énigme sera publiée automatiquement **${nextPublicationLabel}** dans le salon énigme.` });
 }
 
 async function startWizard(i: StringSelectMenuInteraction | ButtonInteraction): Promise<void> {

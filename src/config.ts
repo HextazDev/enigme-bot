@@ -20,6 +20,11 @@ const config = {
     boardChannelId: process.env.BOARD_CHANNEL_ID,
     mjUserId: process.env.MJ_USER_ID,
     roleEnigmeId: process.env.ROLE_ENIGME_ID,
+    roleConcepteurEnigmeId: process.env.ROLE_CONCEPTEUR_ENIGME_ID || '',
+    alertChannelId: process.env.ALERT_CHANNEL_ID || '',
+    seuilStockAlerte: process.env.SEUIL_STOCK_ALERTE !== undefined && process.env.SEUIL_STOCK_ALERTE !== ''
+      ? Number(process.env.SEUIL_STOCK_ALERTE)
+      : 3,
     // Optional Discord role given to the season winner (configured per instance).
     winnerRoleId: process.env.WINNER_ROLE_ID || '',
     kumaPushUrl: process.env.KUMA_PUSH_URL || null,
@@ -32,6 +37,9 @@ const config = {
 function validateConfig(): void {
   for (const key of ['token', 'clientId', 'guildId', 'enigmaChannelId', 'boardChannelId', 'mjUserId'] as const) {
     if (!config[key]) throw new Error(`Configuration manquante : ${key}`);
+  }
+  if (!Number.isInteger(config.seuilStockAlerte) || config.seuilStockAlerte < 0) {
+    throw new Error('Configuration invalide : SEUIL_STOCK_ALERTE doit être un entier >= 0');
   }
   if (!Number.isInteger(config.kumaPushIntervalSec) || config.kumaPushIntervalSec <= 0 || !Number.isInteger(config.kumaMaxFailures) || config.kumaMaxFailures <= 0) throw new Error('Configuration de surveillance invalide');
   if (config.kumaPushUrl) {

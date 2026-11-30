@@ -67,6 +67,7 @@ export async function startSeason(
     await TourSnapshot.destroy({ where: {}, transaction });
     const values = {
       position_etoile: star, pieges_actifs: [], tour: 0, enigme_resolue: true, enigme_status: 'finished',
+      active_enigme_id: null,
       enigme_reponse: null, enigme_text: null, enigme_indice1: null, enigme_indice2: null, enigme_indice3: null,
       enigme_publiee: false, indice1_publie: false, indice2_publie: false, indice3_publie: false,
       enigme_gagnants: [], fin_enigme_timestamp: null, blocs_caches: hiddenBlocks,

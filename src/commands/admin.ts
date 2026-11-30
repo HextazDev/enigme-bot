@@ -30,6 +30,7 @@ import { endSeason } from '../game/endgame';
 import { applyPlanningUpdate, handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
+import * as enigmaService from '../services/enigma';
 import { isSaturdayBeforeBetsEnd } from '../services/season';
 import { announce } from '../discord/channels';
 import { clearPendingTimer } from '../discord/pending-timers';
@@ -51,7 +52,8 @@ export const data = new SlashCommandBuilder()
   .addSubcommand(s => s.setName('start').setDescription('Reset total et lance la saison.'))
   .addSubcommand(s => s.setName('stop').setDescription('Bloque le jeu et annonce le podium final.'))
   .addSubcommand(s => s.setName('programmer_enigme').setDescription("Programmer la prochaine énigme selon le planning actif.")
-    .addStringOption(o => o.setName('reponse').setDescription("La réponse attendue à l'énigme").setRequired(true)))
+    .addStringOption(o => o.setName('reponse').setDescription("La réponse attendue à l'énigme").setRequired(true))
+    .addBooleanOption(o => o.setName('auto_valider').setDescription('Activer la validation automatique par réponse normalisée')))
   .addSubcommand(s => s.setName('lancer_enigme').setDescription("Incrémente le tour sans programmer d'énigme (usage exceptionnel)."))
   .addSubcommand(s => s.setName('give').setDescription('Donner une ressource à un joueur.')
     .addUserOption(o => o.setName('joueur').setDescription('Le joueur cible').setRequired(true)).addStringOption(resourceOption)
@@ -77,6 +79,21 @@ export const data = new SlashCommandBuilder()
     .addSubcommand(s => s.setName('preset').setDescription('Applique un preset de règles sur la saison en cours.')
       .addStringOption(o => o.setName('nom').setDescription('Preset à appliquer').setRequired(true)
         .addChoices(...SEASON_PRESET_LIST.map(p => ({ name: `${p.name} (${p.id})`, value: p.id }))))))
+  .addSubcommandGroup(g => g.setName('banque').setDescription("Gérer la banque d'énigmes (stock, planification, suppression).")
+    .addSubcommand(s => s.setName('voir').setDescription("Affiche l'état du stock et les prochaines énigmes de la banque."))
+    .addSubcommand(s => s.setName('ajouter').setDescription("Ajoute une énigme texte en stock ou planifiée dans la banque.")
+      .addStringOption(o => o.setName('titre').setDescription("Titre court de l'énigme").setRequired(true))
+      .addStringOption(o => o.setName('enonce').setDescription("Énoncé complet de l'énigme").setRequired(true))
+      .addStringOption(o => o.setName('reponse').setDescription('Réponse principale attendue').setRequired(true))
+      .addStringOption(o => o.setName('indice_1').setDescription('Indice 1 (optionnel)'))
+      .addStringOption(o => o.setName('indice_2').setDescription('Indice 2 (optionnel)'))
+      .addStringOption(o => o.setName('indice_3').setDescription('Indice 3 (optionnel)'))
+      .addStringOption(o => o.setName('synonymes').setDescription('Synonymes acceptés séparés par ; ou ,'))
+      .addBooleanOption(o => o.setName('auto_valider').setDescription('Activer la validation automatique (défaut : non)'))
+      .addStringOption(o => o.setName('date').setDescription('Date planifiée YYYY-MM-DD (vide = en_stock)'))
+      .addBooleanOption(o => o.setName('brouillon').setDescription('Enregistrer en brouillon (non piochée automatiquement)')))
+    .addSubcommand(s => s.setName('supprimer').setDescription("Supprime une énigme inactive de la banque par son identifiant.")
+      .addIntegerOption(o => o.setName('id').setDescription("Identifiant de l'énigme").setRequired(true).setMinValue(1))))
   .addSubcommandGroup(g => g.setName('planning').setDescription('Consulter ou modifier le planning (heures et jours du jeu).')
     .addSubcommand(s => s.setName('voir').setDescription('Affiche le planning actif du bot (heure de Paris).'))
     .addSubcommand(s => s.setName('modifier').setDescription('Modifie le planning et réarme immédiatement les crons.')
@@ -93,14 +110,14 @@ export const data = new SlashCommandBuilder()
       .addIntegerOption(o => hourOption(o, 'heure_marche_noir', "Heure d'ouverture du Marché Noir (0-23)")))
     .addSubcommand(s => s.setName('reinitialiser').setDescription('Restaure le planning par défaut et réarme les crons.')));
 
-function enigmaModal(answer: string, hours: [number, number, number]): ModalBuilder {
+function enigmaModal(answer: string, hours: [number, number, number], autoValidate = false): ModalBuilder {
   const input = (id: string, label: string, style: TextInputStyle, required: boolean, value?: string) => {
     const field = new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required);
     if (value) field.setValue(value);
     return new ActionRowBuilder<TextInputBuilder>().addComponents(field);
   };
   // The answer travels in a field, not in the customId (limited to 100 characters).
-  return new ModalBuilder().setCustomId('modal_programmer_enigme').setTitle("Programmer l'énigme du jour").addComponents(
+  return new ModalBuilder().setCustomId(autoValidate ? 'modal_programmer_enigme:auto' : 'modal_programmer_enigme').setTitle("Programmer l'énigme du jour").addComponents(
     input('reponse', 'Réponse attendue', TextInputStyle.Short, true, answer.slice(0, 4000)),
     input('enigme_text', 'Énigme du jour', TextInputStyle.Paragraph, true),
     input('indice_1', `Indice ${formatHour(hours[0])} (optionnel)`, TextInputStyle.Paragraph, false),
@@ -308,10 +325,80 @@ async function handlePlanningCommand(interaction: ChatInputCommandInteraction, s
   throw new GameRuleError('UNKNOWN', `Sous-commande inconnue : planning ${subcommand}`);
 }
 
+async function handleBankCommand(interaction: ChatInputCommandInteraction, subcommand: string): Promise<void> {
+  if (subcommand === 'voir') {
+    const summary = await enigmaService.getEnigmaBankSummary();
+    const lines = summary.upcoming.length
+      ? summary.upcoming.map(item => {
+          const badge = item.statut === 'planifiee' ? `📅 ${item.date_programmee ?? '?'}` : '📦 en_stock';
+          return `• **#${item.id}** [${item.type}] ${item.titre} — *${badge}*`;
+        }).join('\n').slice(0, 1024)
+      : '*Aucune énigme disponible en stock ou planifiée.*';
+    const embed = new EmbedBuilder()
+      .setTitle("🧩 Banque d'Énigmes")
+      .setColor(summary.isLow ? '#e74c3c' : '#2ecc71')
+      .setDescription(summary.isLow
+        ? `⚠️ **Stock bas :** ${summary.available} disponible(s) (seuil d'alerte : ${summary.threshold}).`
+        : `✅ **Stock sain :** ${summary.available} disponible(s) (seuil d'alerte : ${summary.threshold}).`)
+      .addFields(
+        {
+          name: '📊 Compteurs',
+          value: `• **Planifiées :** ${summary.planifiees}\n• **En stock :** ${summary.enStock}\n• **Brouillons :** ${summary.brouillons}\n• **Active :** ${summary.actives} | **Terminées :** ${summary.terminees}`,
+        },
+        { name: '📋 Prochaines énigmes disponibles', value: lines },
+      );
+    await editReply(interaction, { embeds: [embed] });
+    return;
+  }
+  if (subcommand === 'ajouter') {
+    const titre = interaction.options.getString('titre', true);
+    const enonce = interaction.options.getString('enonce', true);
+    const reponse = interaction.options.getString('reponse', true);
+    const hint = (name: string) => {
+      const value = interaction.options.getString(name);
+      return value && value.trim() ? value.trim() : null;
+    };
+    const rawSynonyms = interaction.options.getString('synonymes') ?? '';
+    const synonyms = rawSynonyms.split(/[;,]/).map(s => s.trim()).filter(Boolean);
+    const autoValidate = interaction.options.getBoolean('auto_valider') ?? false;
+    const dateProgrammee = interaction.options.getString('date');
+    const isDraft = interaction.options.getBoolean('brouillon') ?? false;
+    const statut = isDraft ? 'brouillon' : (dateProgrammee ? 'planifiee' : 'en_stock');
+
+    const created = await enigmaService.addEnigmaToBank({
+      titre,
+      type: 'texte',
+      payload: {
+        enonce,
+        indices: [hint('indice_1'), hint('indice_2'), hint('indice_3')],
+        autoValidate,
+      },
+      reponse_principale: reponse,
+      synonymes_acceptes: synonyms,
+      date_programmee: dateProgrammee,
+      statut,
+      auteur_id: interaction.user.id,
+    });
+    console.log(`[ADMIN] Énigme #${created.id} ajoutée à la banque par ${interaction.user.id} (statut=${created.statut}, type=${created.type}, autoValidate=${autoValidate}).`);
+    const scheduleInfo = created.date_programmee ? ` pour le **${created.date_programmee}**` : '';
+    await editReply(interaction, `✅ Énigme **#${created.id}** (**${created.titre}**) enregistrée en statut **${created.statut}**${scheduleInfo} *(auto-validation : ${autoValidate ? 'oui' : 'non'})*.`);
+    return;
+  }
+  if (subcommand === 'supprimer') {
+    const id = interaction.options.getInteger('id', true);
+    await enigmaService.deleteEnigmaFromBank(id);
+    console.log(`[ADMIN] Énigme #${id} supprimée de la banque par ${interaction.user.id}.`);
+    await editReply(interaction, `🗑️ Énigme **#${id}** supprimée de la banque.`);
+    return;
+  }
+  throw new GameRuleError('UNKNOWN', `Sous-commande inconnue : banque ${subcommand}`);
+}
+
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const group = interaction.options.getSubcommandGroup(false);
   const subcommand = interaction.options.getSubcommand();
   if (group === 'planning') return handlePlanningCommand(interaction, subcommand);
+  if (group === 'banque') return handleBankCommand(interaction, subcommand);
   if (group === 'config') {
     if (subcommand === 'voir') {
       const plateau = await Plateau.findByPk(1);
@@ -342,7 +429,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     case 'start': return startMenu(interaction);
     case 'programmer_enigme': {
       const planning = resolvePlanning(await Plateau.findByPk(1));
-      await interaction.showModal(enigmaModal(interaction.options.getString('reponse', true), hintHours(planning)));
+      const autoValidate = interaction.options.getBoolean('auto_valider') ?? false;
+      await interaction.showModal(enigmaModal(interaction.options.getString('reponse', true), hintHours(planning), autoValidate));
       return;
     }
     case 'lancer_enigme': {

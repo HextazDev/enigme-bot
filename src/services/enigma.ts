@@ -1,4 +1,5 @@
-import { Joueur, Plateau, sequelize } from '../db/models';
+import { Op, Transaction } from 'sequelize';
+import { Enigme, Joueur, Plateau, sequelize } from '../db/models';
 import {
   BonusDieTier,
   DEFAULT_PLANNING,
@@ -11,8 +12,19 @@ import {
 } from '../domain/schedule';
 import { DEFAULT_SEASON_CONFIG, resolveSeasonConfig } from '../domain/season-config';
 import { GameRuleError, JsonObject } from '../domain/types';
+import {
+  EnigmaConfigOverride,
+  EnigmaStatus,
+  validateConfigOverride,
+  validateDateProgrammee,
+  validateEnigmaStatus,
+  validateSynonyms,
+} from '../enigmas/format-interface';
+import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
 import { gameNow } from '../utils/clock';
+import { parisDateKey } from '../utils/time';
+import config = require('../config');
 
 const diceLabels: Record<BonusDieTier, string> = {
   gold: "Dé d'Or 🎲✨",
@@ -38,6 +50,21 @@ export function rewardBracket(
   return { tranche, pieces };
 }
 
+/** Resolve the effective 4-bracket reward tuple: per-enigma config_override > format default > season config. */
+export function resolveEffectiveRewards(
+  plateau: Plateau,
+  enigme: Pick<Enigme, 'type' | 'config_override'> | null,
+): readonly [number, number, number, number] {
+  if (enigme?.config_override?.enigmaRewards) {
+    return enigme.config_override.enigmaRewards;
+  }
+  const format = enigme ? getEnigmaFormat(enigme.type) : null;
+  if (format?.defaultConfig.enigmaRewards) {
+    return format.defaultConfig.enigmaRewards;
+  }
+  return resolveSeasonConfig(plateau).economy.enigmaRewards;
+}
+
 export async function finishEnigma() {
   return withGameLock('enigma', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
@@ -54,6 +81,13 @@ export async function finishEnigma() {
         }
       }
     }
+    if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
+      const activeEnigme = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
+      if (activeEnigme && activeEnigme.statut === 'active') {
+        activeEnigme.statut = 'terminee';
+        await activeEnigme.save({ transaction });
+      }
+    }
     plateau.enigme_status = 'finished';
     plateau.fin_enigme_timestamp = null;
     await plateau.save({ transaction });
@@ -63,12 +97,34 @@ export async function finishEnigma() {
   }), true);
 }
 
-export interface EnigmaInput { text: string; answer: string; hints: [string | null, string | null, string | null] }
-export interface ProgrammedEnigma { nextPublication: Date; nextPublicationLabel: string }
+export interface EnigmaInput {
+  text: string;
+  answer: string;
+  hints: [string | null, string | null, string | null];
+  synonyms?: string[];
+  autoValidate?: boolean;
+  authorId?: string | null;
+  title?: string;
+}
+export interface ProgrammedEnigma { nextPublication: Date; nextPublicationLabel: string; enigmaId: number }
 
-/** Program the next enigma according to the active planning. A running enigma or an ended season cannot be overwritten. */
+function deriveTitle(text: string, explicit?: string): string {
+  const candidate = (explicit?.trim() || text.split('\n').find(line => line.trim())?.trim() || 'Énigme du jour');
+  return candidate.slice(0, 120);
+}
+
+/** Program the next enigma according to the active planning. Persists a planifiee texte entry in the bank and mirrors on Plateau. */
 export async function programEnigma(input: EnigmaInput, now: Date = gameNow()): Promise<ProgrammedEnigma> {
   if (!input.text.trim() || !input.answer.trim()) throw new GameRuleError('EMPTY', "L'énigme et sa réponse sont obligatoires.");
+  const synonyms = validateSynonyms(input.synonyms ?? [], false);
+  const autoValidate = input.autoValidate ?? false;
+  const texteFormat = requireEnigmaFormat('texte');
+  const payload = texteFormat.validatePayload({
+    enonce: input.text,
+    indices: input.hints,
+    autoValidate,
+  });
+
   return withGameLock('mj', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status === 'season_ended') throw new GameRuleError('CLOSED', 'Aucune saison en cours : lance-la avec `/admin start` avant de programmer une énigme.');
@@ -76,17 +132,64 @@ export async function programEnigma(input: EnigmaInput, now: Date = gameNow()): 
     if (plateau.enigme_status === 'active') {
       throw new GameRuleError('ACTIVE', `Une énigme est en cours : attends sa clôture à ${formatHour(planning.enigma.closeHour)} avant d'en programmer une nouvelle.`);
     }
+    const pub = nextPublication(now, planning);
+    const targetDate = parisDateKey(pub.nextPublication);
+    const title = deriveTitle(input.text, input.title);
+    const trimmedAnswer = input.answer.trim();
+
+    let linked: Enigme | null = null;
+    if (plateau.enigme_status === 'programmee' && plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
+      const existing = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
+      if (existing && existing.statut === 'planifiee') {
+        Object.assign(existing, {
+          titre: title,
+          type: 'texte',
+          payload,
+          reponse_principale: trimmedAnswer,
+          synonymes_acceptes: synonyms,
+          date_programmee: targetDate,
+          auteur_id: input.authorId ?? existing.auteur_id,
+        });
+        await existing.save({ transaction });
+        linked = existing;
+      }
+    }
+    if (!linked) {
+      linked = await Enigme.create({
+        titre: title,
+        type: 'texte',
+        payload,
+        reponse_principale: trimmedAnswer,
+        synonymes_acceptes: synonyms,
+        config_override: null,
+        date_programmee: targetDate,
+        statut: 'planifiee',
+        auteur_id: input.authorId ?? null,
+      }, { transaction });
+    }
+
     const nextModeData = { ...plateau.mode_data };
     delete nextModeData.propositions_jugees;
     Object.assign(plateau, {
-      enigme_text: input.text, enigme_reponse: input.answer.trim(),
-      enigme_indice1: input.hints[0], enigme_indice2: input.hints[1], enigme_indice3: input.hints[2],
-      enigme_status: 'programmee', enigme_publiee: false, indice1_publie: false, indice2_publie: false, indice3_publie: false,
-      enigme_gagnants: [], enigme_resolue: false, fin_enigme_timestamp: null, mode_data: nextModeData,
+      active_enigme_id: linked.id,
+      enigme_text: input.text,
+      enigme_reponse: trimmedAnswer,
+      enigme_indice1: input.hints[0],
+      enigme_indice2: input.hints[1],
+      enigme_indice3: input.hints[2],
+      enigme_status: 'programmee',
+      enigme_publiee: false,
+      indice1_publie: false,
+      indice2_publie: false,
+      indice3_publie: false,
+      enigme_gagnants: [],
+      enigme_resolue: false,
+      fin_enigme_timestamp: null,
+      mode_data: nextModeData,
     });
     await plateau.save({ transaction });
     await Joueur.update({ a_trouve_enigme: false }, { where: {}, transaction });
-    return nextPublication(now, planning);
+    return { ...pub, enigmaId: linked.id };
   }));
 }
 
@@ -97,33 +200,49 @@ function judgedProposals(plateau: Plateau): string[] {
   return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [];
 }
 
+async function applyWinnerCredit(params: {
+  plateau: Plateau;
+  joueur: Joueur | null;
+  userId: string;
+  submittedAt: Date;
+  activeEnigme: Enigme | null;
+  proposalId?: string;
+  transaction: Transaction;
+}): Promise<Validation> {
+  const { plateau, joueur, userId, submittedAt, activeEnigme, proposalId, transaction } = params;
+  const judged = judgedProposals(plateau);
+  if (proposalId && judged.includes(proposalId)) throw new GameRuleError('ALREADY', 'Cette proposition a déjà été traitée.');
+  if (plateau.enigme_gagnants.some(g => g.discord_id === userId)) throw new GameRuleError('ALREADY', 'Cette réponse a déjà été validée.');
+  const planning = resolvePlanning(plateau);
+  const rewards = resolveEffectiveRewards(plateau, activeEnigme);
+  const { tranche, pieces, bonusDie } = scheduleRewardBracket(submittedAt, planning, rewards);
+  const ile = plateau.game_mode === 'ile_defis';
+  const winner: JsonObject = ile
+    ? { discord_id: userId, pieces: 0, tranche, bonus_de: bonusDie }
+    : { discord_id: userId, pieces, tranche };
+  plateau.enigme_gagnants = [...plateau.enigme_gagnants, winner];
+  if (proposalId) plateau.mode_data = { ...plateau.mode_data, propositions_jugees: [...judged, proposalId] };
+  await plateau.save({ transaction });
+  if (joueur) {
+    if (ile) joueur.mode_data = { ...joueur.mode_data, bonus_de: bonusDie };
+    else joueur.pieces += pieces;
+    joueur.a_trouve_enigme = true;
+    joueur.stat_enigmes_trouvees += 1;
+    await joueur.save({ transaction });
+  }
+  return { tranche, pieces, ileDice: ile ? bonusDie : null, late: plateau.enigme_status === 'finished' };
+}
+
 /** MJ accepts an answer. A second validation of the same player or DM message is refused, so a double click never pays twice. */
 export async function validateAnswer(userId: string, submittedAt: Date, proposalId?: string): Promise<Validation> {
   return withGameLock('mj', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || (plateau.enigme_status !== 'active' && plateau.enigme_status !== 'finished')) throw new GameRuleError('INACTIVE', "L'énigme n'est pas active.");
-    const judged = judgedProposals(plateau);
-    if (proposalId && judged.includes(proposalId)) throw new GameRuleError('ALREADY', 'Cette proposition a déjà été traitée.');
-    if (plateau.enigme_gagnants.some(g => g.discord_id === userId)) throw new GameRuleError('ALREADY', 'Cette réponse a déjà été validée.');
-    const cfg = resolveSeasonConfig(plateau);
-    const planning = resolvePlanning(plateau);
-    const { tranche, pieces, bonusDie } = scheduleRewardBracket(submittedAt, planning, cfg.economy.enigmaRewards);
-    const ile = plateau.game_mode === 'ile_defis';
-    const winner: JsonObject = ile
-      ? { discord_id: userId, pieces: 0, tranche, bonus_de: bonusDie }
-      : { discord_id: userId, pieces, tranche };
-    plateau.enigme_gagnants = [...plateau.enigme_gagnants, winner];
-    if (proposalId) plateau.mode_data = { ...plateau.mode_data, propositions_jugees: [...judged, proposalId] };
-    await plateau.save({ transaction });
+    const activeEnigme = plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined
+      ? await Enigme.findByPk(plateau.active_enigme_id, { transaction })
+      : null;
     const joueur = await Joueur.findByPk(userId, { transaction });
-    if (joueur) {
-      if (ile) joueur.mode_data = { ...joueur.mode_data, bonus_de: bonusDie };
-      else joueur.pieces += pieces;
-      joueur.a_trouve_enigme = true;
-      joueur.stat_enigmes_trouvees += 1;
-      await joueur.save({ transaction });
-    }
-    return { tranche, pieces, ileDice: ile ? bonusDie : null, late: plateau.enigme_status === 'finished' };
+    return applyWinnerCredit({ plateau, joueur, userId, submittedAt, activeEnigme, proposalId, transaction });
   }));
 }
 
@@ -151,15 +270,24 @@ export async function penalizeProposal(userId: string, proposalId?: string): Pro
   return rejectProposal(userId, true, proposalId);
 }
 
-export interface Guess { coinGranted: boolean; autoRemind: boolean; previousLastGuess: Date | null }
+export interface Guess {
+  coinGranted: boolean;
+  autoRemind: boolean;
+  previousLastGuess: Date | null;
+  autoValidated: Validation | null;
+}
 const COOLDOWN_MS = 30 * 60_000;
 export function guessCooldownRemaining(lastGuess: Date | null, now: Date): number {
   if (!lastGuess) return 0;
   return Math.max(0, Math.ceil((COOLDOWN_MS - (now.getTime() - new Date(lastGuess).getTime())) / 60_000));
 }
 
-/** Record a /deviner attempt: cooldown, max 3 participation coins per day. */
-export async function recordGuess(userId: string, now: Date): Promise<Guess & { remainingMinutes: number }> {
+/** Record a /deviner attempt: cooldown, max 3 participation coins per day, and optional atomic auto-validation. */
+export async function recordGuess(
+  userId: string,
+  now: Date,
+  guessText?: string,
+): Promise<Guess & { remainingMinutes: number }> {
   return withGameLock(userId, () => sequelize.transaction(async transaction => {
     const [joueur] = await Joueur.findOrCreate({ where: { discord_id: userId }, transaction });
     if (joueur.est_fantome) throw new GameRuleError('GHOST', '👻 Tu es en mode fantôme ! Utilise la commande `/jouer` pour te débloquer avant de pouvoir deviner.');
@@ -170,15 +298,62 @@ export async function recordGuess(userId: string, now: Date): Promise<Guess & { 
       throw new GameRuleError('NOT_YET', `⏳ L'énigme n'est pas encore publiée ! Reviens **${nextPublicationLabel}** pour tenter ta chance.`);
     }
     if (plateau.enigme_status !== 'active') throw new GameRuleError('FINISHED', "L'énigme du jour est déjà terminée !");
+    const activeEnigme = plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined
+      ? await Enigme.findByPk(plateau.active_enigme_id, { transaction })
+      : null;
+    const format = activeEnigme ? getEnigmaFormat(activeEnigme.type) : null;
+    if (format?.uiMode === 'web') {
+      throw new GameRuleError('WEB_ENIGMA', "🌐 L'énigme du jour se joue sur la WebApp ! Utilise le lien publié dans le salon énigme.");
+    }
     if (joueur.a_trouve_enigme) throw new GameRuleError('FOUND', "🎉 Tu as déjà trouvé la bonne réponse aujourd'hui ! Tu ne peux plus deviner.");
     const remainingMinutes = guessCooldownRemaining(joueur.last_deviner_time, now);
-    if (remainingMinutes > 0) return { coinGranted: false, remainingMinutes, autoRemind: joueur.auto_remind_guess, previousLastGuess: joueur.last_deviner_time };
+    if (remainingMinutes > 0) {
+      return {
+        coinGranted: false,
+        remainingMinutes,
+        autoRemind: joueur.auto_remind_guess,
+        previousLastGuess: joueur.last_deviner_time,
+        autoValidated: null,
+      };
+    }
     const previousLastGuess = joueur.last_deviner_time;
     const coinGranted = joueur.guess_du_jour < 3;
     if (coinGranted) { joueur.pieces += 1; joueur.guess_du_jour += 1; }
     joueur.last_deviner_time = now;
+
+    if (guessText !== undefined && activeEnigme && format?.evaluateGuess) {
+      const evaluation = format.evaluateGuess(guessText, {
+        payload: activeEnigme.payload,
+        reponse_principale: activeEnigme.reponse_principale,
+        synonymes_acceptes: activeEnigme.synonymes_acceptes,
+      });
+      if (evaluation.autoValidated) {
+        const autoValidated = await applyWinnerCredit({
+          plateau,
+          joueur,
+          userId,
+          submittedAt: now,
+          activeEnigme,
+          transaction,
+        });
+        return {
+          coinGranted,
+          remainingMinutes: 0,
+          autoRemind: joueur.auto_remind_guess,
+          previousLastGuess,
+          autoValidated,
+        };
+      }
+    }
+
     await joueur.save({ transaction });
-    return { coinGranted, remainingMinutes: 0, autoRemind: joueur.auto_remind_guess, previousLastGuess };
+    return {
+      coinGranted,
+      remainingMinutes: 0,
+      autoRemind: joueur.auto_remind_guess,
+      previousLastGuess,
+      autoValidated: null,
+    };
   }));
 }
 
@@ -194,4 +369,150 @@ export async function rollbackFailedGuess(userId: string, coinGranted: boolean, 
     }
     await joueur.save({ transaction });
   }), true);
+}
+
+export interface BankEnigmaInput {
+  titre: string;
+  type?: string;
+  payload: JsonObject;
+  reponse_principale: string;
+  synonymes_acceptes?: string[];
+  config_override?: EnigmaConfigOverride | null;
+  date_programmee?: string | null;
+  statut?: EnigmaStatus;
+  auteur_id?: string | null;
+}
+
+/** Add a new enigma into the polymorphic bank under the MJ lock. */
+export async function addEnigmaToBank(input: BankEnigmaInput): Promise<Enigme> {
+  const type = input.type ?? 'texte';
+  const format = requireEnigmaFormat(type);
+  const payload = format.validatePayload(input.payload);
+  const titre = input.titre.trim();
+  const reponsePrincipale = input.reponse_principale.trim();
+  if (!titre || !reponsePrincipale) {
+    throw new GameRuleError('EMPTY', "Le titre et la réponse principale de l'énigme sont obligatoires.");
+  }
+  const statut = validateEnigmaStatus(input.statut ?? (input.date_programmee ? 'planifiee' : 'en_stock'), false);
+  if (statut === 'active' || statut === 'terminee') {
+    throw new GameRuleError('ENIGMA_STATUS', 'Une nouvelle énigme ne peut être créée qu’en statut brouillon, en_stock ou planifiee.');
+  }
+  const dateProgrammee = validateDateProgrammee(input.date_programmee ?? null, false);
+  if (statut === 'planifiee' && !dateProgrammee) {
+    throw new GameRuleError('ENIGMA_DATE', 'Une énigme planifiée doit avoir une date_programmee (YYYY-MM-DD).');
+  }
+  const synonyms = validateSynonyms(input.synonymes_acceptes ?? [], false);
+  const configOverride = validateConfigOverride(input.config_override ?? null, false);
+
+  return withGameLock('mj', () => sequelize.transaction(async transaction => Enigme.create({
+    titre: titre.slice(0, 120),
+    type,
+    payload,
+    reponse_principale: reponsePrincipale,
+    synonymes_acceptes: synonyms,
+    config_override: configOverride,
+    date_programmee: dateProgrammee,
+    statut,
+    auteur_id: input.auteur_id ?? null,
+  }, { transaction })));
+}
+
+/** Delete an enigma from the bank (refuses deleting the currently active enigma). */
+export async function deleteEnigmaFromBank(id: number): Promise<void> {
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new GameRuleError('ENIGMA_ID', "Identifiant d'énigme invalide.");
+  }
+  return withGameLock('mj', () => sequelize.transaction(async transaction => {
+    const enigme = await Enigme.findByPk(id, { transaction });
+    if (!enigme) throw new GameRuleError('NOT_FOUND', `Énigme #${id} introuvable dans la banque.`);
+    if (enigme.statut === 'active') {
+      throw new GameRuleError('ACTIVE', "Impossible de supprimer l'énigme actuellement active.");
+    }
+    const plateau = await Plateau.findByPk(1, { transaction });
+    if (plateau && plateau.active_enigme_id === id) {
+      plateau.active_enigme_id = null;
+      if (plateau.enigme_status === 'programmee') {
+        Object.assign(plateau, {
+          enigme_status: 'finished',
+          enigme_text: null,
+          enigme_reponse: null,
+          enigme_indice1: null,
+          enigme_indice2: null,
+          enigme_indice3: null,
+        });
+      }
+      await plateau.save({ transaction });
+    }
+    await enigme.destroy({ transaction });
+  }));
+}
+
+export interface EnigmaBankItemSummary {
+  id: number;
+  titre: string;
+  type: string;
+  statut: EnigmaStatus;
+  date_programmee: string | null;
+}
+
+export interface EnigmaBankSummary {
+  enStock: number;
+  planifiees: number;
+  brouillons: number;
+  actives: number;
+  terminees: number;
+  available: number;
+  threshold: number;
+  isLow: boolean;
+  upcoming: EnigmaBankItemSummary[];
+}
+
+/** Read-only summary of the enigma bank (never exposes secret answers or synonyms). */
+export async function getEnigmaBankSummary(threshold: number = config.seuilStockAlerte): Promise<EnigmaBankSummary> {
+  const rows = await Enigme.findAll({
+    attributes: ['id', 'titre', 'type', 'statut', 'date_programmee'],
+    order: [['date_programmee', 'ASC'], ['id', 'ASC']],
+  });
+  let enStock = 0;
+  let planifiees = 0;
+  let brouillons = 0;
+  let actives = 0;
+  let terminees = 0;
+  const upcoming: EnigmaBankItemSummary[] = [];
+  for (const row of rows) {
+    if (row.statut === 'en_stock') enStock += 1;
+    else if (row.statut === 'planifiee') planifiees += 1;
+    else if (row.statut === 'brouillon') brouillons += 1;
+    else if (row.statut === 'active') actives += 1;
+    else if (row.statut === 'terminee') terminees += 1;
+    if (row.statut === 'planifiee' || row.statut === 'en_stock') {
+      upcoming.push({
+        id: row.id,
+        titre: row.titre,
+        type: row.type,
+        statut: row.statut,
+        date_programmee: row.date_programmee,
+      });
+    }
+  }
+  const available = enStock + planifiees;
+  return {
+    enStock,
+    planifiees,
+    brouillons,
+    actives,
+    terminees,
+    available,
+    threshold,
+    isLow: available <= threshold,
+    upcoming: upcoming.slice(0, 15),
+  };
+}
+
+/** Count remaining available enigmas (en_stock + planifiee) inside an existing SQL transaction. */
+export async function countAvailableBankEnigmas(transaction: Transaction): Promise<number> {
+  return Enigme.count({
+    where: { statut: { [Op.in]: ['en_stock', 'planifiee'] } },
+    transaction,
+  });
 }

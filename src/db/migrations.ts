@@ -99,6 +99,29 @@ const migrations = [
       await qi.addColumn('plateau', 'planning', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
     }
   } },
+  { name: '008-enigma-bank', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const plateauCols = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    if (!plateauCols.active_enigme_id) {
+      await qi.addColumn('plateau', 'active_enigme_id', { type: DataTypes.INTEGER, allowNull: true, defaultValue: null }, { transaction });
+    }
+    const existing = await qi.showAllTables({ transaction });
+    if (!existing.includes('enigmes')) {
+      await qi.createTable('enigmes', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        titre: { type: DataTypes.STRING, allowNull: false },
+        type: { type: DataTypes.STRING, allowNull: false, defaultValue: 'texte' },
+        payload: { type: DataTypes.JSON, allowNull: false },
+        reponse_principale: { type: DataTypes.STRING, allowNull: false },
+        synonymes_acceptes: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
+        config_override: { type: DataTypes.JSON, allowNull: true, defaultValue: null },
+        date_programmee: { type: DataTypes.DATEONLY, allowNull: true, defaultValue: null },
+        statut: { type: DataTypes.STRING, allowNull: false, defaultValue: 'en_stock' },
+        auteur_id: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+      }, { transaction });
+    }
+    await db.query('CREATE INDEX IF NOT EXISTS enigmes_statut_date ON enigmes (statut, date_programmee)', { transaction });
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

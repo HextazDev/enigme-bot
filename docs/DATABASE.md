@@ -27,6 +27,19 @@ erDiagram
     json season_config
     date season_started_at
     json planning
+    int active_enigme_id
+  }
+  enigmes {
+    int id PK
+    string titre
+    string type
+    json payload
+    string reponse_principale
+    json synonymes_acceptes
+    json config_override
+    dateonly date_programmee
+    string statut
+    string auteur_id
   }
   tour_snapshots {
     int id PK
@@ -54,9 +67,10 @@ erDiagram
     string name PK
   }
   joueurs ||..o{ tour_snapshots : "référence logique sans FK"
+  plateau ||..o| enigmes : "active_enigme_id (sans FK)"
 ```
 
-Le plateau `id = 1` est une convention applicative, pas une contrainte SQL empêchant un second plateau. Une seule partie active est gérée par cette installation ; à sa clôture (`endSeason`), un instantané immuable est conservé dans `season_archives` (préservé lors des `/admin start` suivants). Les snapshots ne sont pas reliés par une clé étrangère et ne forment pas un journal complet de transactions. L’index `snapshot_player_time` couvre `discord_id, timestamp` ; l’index unique `season_archives_season_number` couvre `season_number`.
+Le plateau `id = 1` est une convention applicative, pas une contrainte SQL empêchant un second plateau. Une seule partie active est gérée par cette installation ; à sa clôture (`endSeason`), un instantané immuable est conservé dans `season_archives` (préservé lors des `/admin start` suivants, tout comme la banque `enigmes`). Les snapshots ne sont pas reliés par une clé étrangère et ne forment pas un journal complet de transactions. L’index `snapshot_player_time` couvre `discord_id, timestamp` ; l’index unique `season_archives_season_number` couvre `season_number` ; l’index `enigmes_statut_date` couvre `statut, date_programmee`.
 
 ## Dictionnaire des colonnes
 
@@ -128,6 +142,22 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 | `season_config` | JSON | nullable, défaut `null`, migration 005 |
 | `season_started_at` | DATE | nullable, défaut `null`, migration 006 |
 | `planning` | JSON | nullable, défaut `null`, migration 007 |
+| `active_enigme_id` | INTEGER | nullable, défaut `null`, migration 008 |
+
+### `enigmes` (migration 008)
+
+| Colonne | Type | Défaut / contrainte |
+|---|---|---|
+| `id` | INTEGER | PK, auto-incrément |
+| `titre` | STRING | NOT NULL |
+| `type` | STRING | NOT NULL, défaut `"texte"` (enregistré dans `EnigmaFormatRegistry`) |
+| `payload` | JSON | NOT NULL (validé par le format correspondant) |
+| `reponse_principale` | STRING | NOT NULL |
+| `synonymes_acceptes` | JSON | NOT NULL, défaut `[]` (`string[]`) |
+| `config_override` | JSON | nullable, défaut `null` (`{ enigmaRewards?: [number, number, number, number] }`) |
+| `date_programmee` | DATEONLY | nullable, défaut `null` (`YYYY-MM-DD`, index `enigmes_statut_date`) |
+| `statut` | STRING | NOT NULL, défaut `"en_stock"` (`brouillon`, `en_stock`, `planifiee`, `active`, `terminee`) |
+| `auteur_id` | STRING | nullable, défaut `null` |
 
 ### `tour_snapshots`
 
@@ -187,6 +217,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 - `plateau.mode_data` : Mario Party `{ paris_ouverts?: boolean }` (paris du samedi) ; île `{ portails_ouverts: number[], cascade_desactivee: boolean, gagnants_dragon: string[] }`. Remis à `{}` par `/admin start`. Lu via `boardData()` côté île, qui ignore les valeurs mal typées.
 - `plateau.season_config` : contrat `SeasonConfig` (`src/domain/season-config.ts`) validé au chargement (`afterFind`) et à l’écriture (`validateSeasonConfig`). Sections : `preset`, `season` (`maxTours`, `ghostAfterDays`, `bonusStarsCount`, `enabledBonusStars`), `economy` (`starPrice`, `booStarPrice`, `blueCoins`, `redCoins`, `inventoryLimit`, `enigmaRewards`), `items` (map `itemKey -> { enabled, price?, sundayOnly? }`), `events` (`hiddenBlocks`, `saturdayBets`, `sundayBlackMarket`, `bowser`, `coupDuSort`). `null` retombe sur `DEFAULT_SEASON_CONFIG` (`standard`).
 - `plateau.planning` : contrat `GamePlanning` (`src/domain/schedule.ts`) validé au chargement (`afterFind`, `TypeError` si corrompu) et à l’écriture (`validatePlanning`). Sections : `enigma` (`days`, `reminderHour`, `publishHour`, `hintOffsets`, `closeHour`), `bets` (`day`, `reminderHour`, `openHour`, `closeHour`), `blackMarket` (`day`, `openHour`). `null` retombe sur `DEFAULT_PLANNING` ; préservé entre les saisons lors de `/admin start`.
+- `enigmes.payload`, `synonymes_acceptes`, `config_override`, `date_programmee`, `statut` : validés par les hooks `beforeCreate` / `beforeUpdate` / `afterFind` et le setter de `date_programmee` (`YYYY-MM-DD` calendaire strict). Pour `type = 'texte'`, `payload` suit `{ enonce: string, indices: [string | null, string | null, string | null], autoValidate: boolean }`. `config_override` n’accepte que les clés connues (`enigmaRewards` : 4 entiers `0..1000`). Préservée entre les saisons lors de `/admin start`.
 - `autres_joueurs_snapshot` : copies partielles des autres joueurs (`discord_id`, pièces, étoiles, inventaire, position). Les statistiques et l’intégralité de `mode_data` ne sont pas restaurées par ce mécanisme historique.
 - `season_archives.podium` & `season_archives.rankings` : tableaux d’entrées `ArchivedPlayerEntry` (`discord_id`, `username`, `rank`, `tied`, `etoiles`, `pieces`, `position`, `est_fantome`, `dragon_winner?`, `stats?`) validés à l’écriture (`beforeCreate`) et au chargement (`afterFind`, `src/domain/history.ts`). Invariant strict : `est_fantome === true ⇔ rank === null`, fantômes exclus de `podium`. Toute mise à jour ultérieure (`beforeUpdate` / `beforeBulkUpdate`) est rejetée (immutabilité).
 - `season_archives.bonus_stars` : tableau `ArchivedBonusStar[]` (`id?`, `name`, `desc`, `winners`).
@@ -205,6 +236,7 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `005-season-config` : ajoute `plateau.season_config` (configuration JSON de saison et catalogue d’objets).
 - `006-season-archives` : ajoute `plateau.season_started_at` et crée la table `season_archives` (historique immuable des saisons et Hall of Fame).
 - `007-planning` : ajoute `plateau.planning` (planning JSON configurable des énigmes, indices, paris, Marché Noir et rappels).
+- `008-enigma-bank` : ajoute `plateau.active_enigme_id` et crée la table `enigmes` (banque polymorphique d’énigmes + index `enigmes_statut_date`).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).

@@ -1,5 +1,5 @@
 import { Client } from 'discord.js';
-import { Joueur, Plateau, sequelize } from '../db/models';
+import { Enigme, Joueur, Plateau, sequelize } from '../db/models';
 import { Random } from '../domain/types';
 import { AnnounceOptions } from '../gamemodes/mode-interface';
 import { getActiveMode } from '../gamemodes/registry';
@@ -72,6 +72,14 @@ export async function endSeason(
     const players = await Joueur.findAll({ transaction });
     const summary = await getActiveMode(plateau).getEndgame().close(players, plateau, transaction, random);
     const archive = await archiveSeasonInTransaction({ plateau, players, summary, endedAt, client, transaction });
+    if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
+      const activeEnigme = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
+      if (activeEnigme && activeEnigme.statut === 'active') {
+        activeEnigme.statut = 'terminee';
+        await activeEnigme.save({ transaction });
+      }
+    }
+    plateau.active_enigme_id = null;
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'season_ended';
     await plateau.save({ transaction });
