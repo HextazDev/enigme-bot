@@ -83,14 +83,25 @@ test('the black market opens once per Paris day for non-ghost players only (idem
   assert.deepEqual([second.opened, second.tour], [false, 6]);
 });
 
-test('BET-01: re-running openBets while already open never wipes existing bets', async () => {
-  await setup();
-  await Joueur.create({ discord_id: 'a', pieces: 20 });
+test('BET-01: re-running openBets never wipes bets or re-applies ghost rules, and tour 0 after /admin start is eligible', async () => {
+  await setup({ tour: 0, enigme_status: 'finished' });
+  await Joueur.create({ discord_id: 'a', pieces: 20, jours_inactifs: 1, a_joue_ce_tour: false });
   assert.equal((await season.openBets()).opened, true);
+  assert.equal((await Joueur.findByPk('a')).jours_inactifs, 2, 'ghost rules applied once');
+  assert.equal((await Joueur.findByPk('a')).est_fantome, false);
   await season.placeBet('a', 1, 10);
   assert.equal((await season.openBets()).opened, false);
   const a = await Joueur.findByPk('a');
-  assert.deepEqual([a.pari_coureurId, a.pari_montant], [1, 10]);
+  assert.deepEqual([a.pari_coureurId, a.pari_montant, a.jours_inactifs, a.est_fantome], [1, 10, 2, false]);
+});
+
+test('BET-01: isSaturdayBetsWindow matches Saturday 10:00..20:59 Paris only', () => {
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-10T07:59:00Z')), false); // Sat 09:59 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-10T08:00:00Z')), true);  // Sat 10:00 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-10T18:59:00Z')), true);  // Sat 20:59 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-10T19:00:00Z')), false); // Sat 21:00 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-09T12:00:00Z')), false); // Fri 14:00 CEST
+  assert.equal(season.isSaturdayBetsWindow(new Date('2026-10-11T10:00:00Z')), false); // Sun 12:00 CEST
 });
 
 test('GAME-01: isSaturdayClosed allows Saturday before 10h Paris and closes at 10h or when paris_ouverts is true', () => {

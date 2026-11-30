@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isSeasonActive, handle17hTransition, handle15hReminder, handleSaturday8hReminder, handleSaturday10hBets, handleSunday11hBlackMarket, publishHint, getChannel } = require('../src/game/cron');
+const { isSeasonActive, handle17hTransition, handle15hReminder, handleSaturday8hReminder, handleSaturday10hBets, catchUpSaturdayBets, handleSunday11hBlackMarket, publishHint, getChannel } = require('../src/game/cron');
 const { setEndgameWait } = require('../src/game/endgame');
 const { withGameLock, getLockedUser } = require('../src/game/transaction');
 const { Plateau, Joueur, sequelize } = require('../src/db/models');
@@ -176,6 +176,51 @@ test('Lifecycle & Crons Suite', async (t) => {
     await plateau.update({ tour: 5, enigme_status: 'finished', game_mode: 'ile_defis' });
     await handleSaturday10hBets(mockClient);
     assert.equal(betsOpened, false, 'Should not open bets in ile_defis');
+  });
+
+  await t.test('BET-01: catchUpSaturdayBets opens missed bets on Saturday 10h-21h once without re-running ghost rules', async () => {
+    const messages = [];
+    const mockClient = {
+      channels: {
+        fetch: async () => ({ send: async msg => { messages.push(msg); } })
+      }
+    };
+    const sat0959 = new Date('2026-10-10T07:59:00Z');
+    const sat1225 = new Date('2026-10-10T10:25:00Z');
+    const sat2100 = new Date('2026-10-10T19:00:00Z');
+    const wedNoon = new Date('2026-10-07T10:00:00Z');
+
+    const plateau = await Plateau.findByPk(1);
+    await Joueur.destroy({ where: {} });
+    await Joueur.create({ discord_id: 'lazy_sat', jours_inactifs: 1, a_joue_ce_tour: false, a_le_droit_de_jouer: true });
+
+    // Outside window: before 10h, at 21h, or weekday
+    await plateau.update({ tour: 0, enigme_status: 'finished', game_mode: 'mario_party', mode_data: {} });
+    assert.equal(await catchUpSaturdayBets(mockClient, sat0959), false);
+    assert.equal(await catchUpSaturdayBets(mockClient, sat2100), false);
+    assert.equal(await catchUpSaturdayBets(mockClient, wedNoon), false);
+    assert.equal(messages.length, 0);
+
+    // season_ended or ile_defis -> skipped
+    await plateau.update({ tour: 5, enigme_status: 'season_ended', game_mode: 'mario_party', mode_data: {} });
+    assert.equal(await catchUpSaturdayBets(mockClient, sat1225), false);
+    await plateau.update({ tour: 5, enigme_status: 'finished', game_mode: 'ile_defis', mode_data: {} });
+    assert.equal(await catchUpSaturdayBets(mockClient, sat1225), false);
+    assert.equal(messages.length, 0);
+
+    // Saturday 12:25, tour 0 after /admin start -> opens bets and applies ghost rules once
+    await plateau.update({ tour: 0, enigme_status: 'finished', game_mode: 'mario_party', mode_data: {} });
+    assert.equal(await catchUpSaturdayBets(mockClient, sat1225), true);
+    assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, true);
+    assert.equal(messages.length, 1);
+    assert.equal((await Joueur.findByPk('lazy_sat')).jours_inactifs, 2);
+
+    // Re-running catch-up or manual openBets is a no-op (no duplicate message, no second ghost increment)
+    assert.equal(await catchUpSaturdayBets(mockClient, sat1225), false);
+    assert.equal(await handleSaturday10hBets(mockClient, true), false);
+    assert.equal(messages.length, 1);
+    assert.equal((await Joueur.findByPk('lazy_sat')).jours_inactifs, 2);
+    await Joueur.destroy({ where: {} });
   });
 
   await t.test('handleSunday11hBlackMarket: does not open black market if season is ended or mode is ile_defis', async () => {

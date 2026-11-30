@@ -6,11 +6,12 @@ import { migrate } from './db/migrations';
 import { handleInteraction } from './discord/interaction';
 import { Command, CommandRegistry, commandEnabled, createDispatcher } from './discord/router';
 import { clearAllPendingTimers } from './discord/pending-timers';
-import { initCronJobs, publishHint, stopCronJobs } from './game/cron';
+import { catchUpSaturdayBets, initCronJobs, publishHint, stopCronJobs } from './game/cron';
 import { flushEndgameDelays } from './game/endgame';
 import { triggerEnigmaEnd } from './game/enigma';
 import { drainGameQueue, withScheduledLock } from './game/transaction';
 import { getActiveInteractions } from './gamemodes/registry';
+import * as season from './services/season';
 import { gameNow } from './utils/clock';
 import { startKumaHeartbeat, stopKumaHeartbeat } from './utils/health';
 import { parisClock } from './utils/time';
@@ -54,7 +55,7 @@ client.on(Events.ShardDisconnect, () => console.warn('[WARN] Déconnecté de Dis
 client.on(Events.ShardReconnecting, () => console.warn('[WARN] Reconnexion à Discord...'));
 client.on(Events.ShardResume, () => console.log('[HEALTH] Connexion Discord reprise.'));
 
-/** After a restart: close an overdue enigma, publish missed hints and re-arm the timers of pending choices. */
+/** After a restart: catch up missed Saturday bets, close an overdue enigma, publish missed hints and re-arm pending timers. */
 async function resumeAfterRestart(): Promise<void> {
   const plateau = await withScheduledLock('restart', async () => {
     let board = await Plateau.findByPk(1);
@@ -62,6 +63,10 @@ async function resumeAfterRestart(): Promise<void> {
     await getActiveInteractions(board).rearmTimers(client);
     return board;
   });
+  if (season.isSaturdayBetsWindow() && season.canOpenBets(plateau) && plateau.mode_data.paris_ouverts !== true) {
+    console.log('[CRON] Redémarrage : ouverture des paris du samedi manquée, rattrapage.');
+    await withScheduledLock('restart', () => catchUpSaturdayBets(client));
+  }
   if (plateau.enigme_status !== 'active' || !plateau.fin_enigme_timestamp) return;
   const remaining = Number(plateau.fin_enigme_timestamp) - gameNow().getTime();
   if (remaining <= 0) {

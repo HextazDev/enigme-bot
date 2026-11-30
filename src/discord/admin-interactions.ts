@@ -2,6 +2,7 @@ import { editReply } from './replies';
 import { ids, selectedValue } from './custom-ids';
 import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, StringSelectMenuBuilder, StringSelectMenuInteraction } from 'discord.js';
 import { GameRuleError } from '../domain/types';
+import { catchUpSaturdayBets } from '../game/cron';
 import { getMapsForMode, getMode, getVariantsForMode } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
 import { programEnigma } from '../services/enigma';
@@ -70,6 +71,7 @@ async function startWizard(i: StringSelectMenuInteraction | ButtonInteraction): 
     const ping = config.roleEnigmeId ? `<@&${config.roleEnigmeId}> ` : '';
     const starLine = mode.hasStars ? `\n🌟 L'étoile a atterri sur la case **${star}** !\n` : '';
     await announce(i.client, `🏁 ${ping}**UNE NOUVELLE SAISON COMMENCE !** 🏁\n\nLe plateau a été réinitialisé par un administrateur avec les configurations suivantes :\n• **Mode de jeu :** ${mode.emoji} **${mode.name}**\n• **Variante :** 📜 **${variantId}**\n• **Map / Plateau :** 🗺️ **${mapId}**\n${starLine}\nTous les scores sont remis à zéro. Utilisez la commande \`/jouer\` pour lancer votre dé et faire partie de l'aventure ! Bonne chance à tous ! 🎲✨`);
+    await catchUpSaturdayBets(i.client);
   } else if (id === 'admin_start_cancel') {
     await editReply(i, { content: "❌ **Initialisation annulée.** Le plateau actuel n'a pas été modifié.", embeds: [], components: [] });
   } else throw new GameRuleError('UNKNOWN', 'Action non disponible.');

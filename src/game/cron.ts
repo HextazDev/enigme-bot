@@ -117,17 +117,26 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
   await announce(client, `${rolePing()}⚠️ **Aucune énigme n'a été programmée aujourd'hui !** Le plateau reste ouvert. N'oubliez pas d'utiliser \`/admin programmer_enigme\` demain.`);
 }
 
-/** Saturday 10h: the board closes, bets on the Yoshi race open. */
-export async function handleSaturday10hBets(client: ChannelHost): Promise<void> {
+/** Saturday 10h (or MJ / catch-up): the board closes, bets on the Yoshi race open. */
+export async function handleSaturday10hBets(client: ChannelHost, manual = false): Promise<boolean> {
   const { opened, ghosts } = await season.openBets();
-  if (!opened) return;
+  if (!opened) return false;
   await announceGhosts(client, ghosts);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(season.BET_RUNNERS.map((name, index) =>
     new ButtonBuilder().setCustomId(ids.bet.encode(index)).setLabel(`Parier sur ${name}`).setStyle(ButtonStyle.Primary)));
   await announce(client, {
-    content: `${rolePing()}🏇 **LES PARIS DU SAMEDI SONT OUVERTS !** 🏇\n\nMisez sur votre Yoshi favori ! Le système fonctionne comme les prédictions Twitch : le pot total sera partagé entre les gagnants proportionnellement à leur mise.\n\n*Vous avez jusqu'à 21h00 pour parier (Max 30 pièces). Un ticket gratuit de 3 pièces est offert à tous !*`,
+    content: `${rolePing()}🏇 **LES PARIS DU SAMEDI SONT OUVERTS !${manual ? ' (Action manuelle du MJ)' : ''}** 🏇\n\nMisez sur votre Yoshi favori ! Le système fonctionne comme les prédictions Twitch : le pot total sera partagé entre les gagnants proportionnellement à leur mise.\n\n*Vous avez jusqu'à 21h00 pour parier (Max 30 pièces). Un ticket gratuit de 3 pièces est offert à tous !*`,
     components: [row],
   });
+  return true;
+}
+
+/** Catch-up for missed Saturday 10h bets (restart or /admin start between 10h and 21h Paris). */
+export async function catchUpSaturdayBets(client: ChannelHost, now?: Date): Promise<boolean> {
+  if (!season.isSaturdayBetsWindow(now)) return false;
+  const plateau = await Plateau.findByPk(1);
+  if (!season.canOpenBets(plateau) || plateau?.mode_data.paris_ouverts === true) return false;
+  return handleSaturday10hBets(client);
 }
 
 function pause(ms: number): Promise<void> {
