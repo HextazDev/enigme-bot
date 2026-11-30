@@ -66,6 +66,32 @@ const migrations = [
       await qi.addColumn('plateau', 'season_config', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
     }
   } },
+  { name: '006-season-archives', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const plateauCols = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    if (!plateauCols.season_started_at) {
+      await qi.addColumn('plateau', 'season_started_at', { type: DataTypes.DATE, allowNull: true, defaultValue: null }, { transaction });
+    }
+    const existing = await qi.showAllTables({ transaction });
+    if (!existing.includes('season_archives')) {
+      await qi.createTable('season_archives', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        season_number: { type: DataTypes.INTEGER, allowNull: false },
+        started_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        ended_at: { type: DataTypes.DATE, allowNull: false },
+        game_mode: { type: DataTypes.STRING, allowNull: false },
+        game_variant: { type: DataTypes.STRING, allowNull: false },
+        game_map: { type: DataTypes.STRING, allowNull: false },
+        tours_played: { type: DataTypes.INTEGER, allowNull: false },
+        winner_discord_id: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+        podium: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
+        rankings: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
+        bonus_stars: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
+        config_summary: { type: DataTypes.JSON, allowNull: false },
+      }, { transaction });
+    }
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS season_archives_season_number ON season_archives (season_number)', { transaction });
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

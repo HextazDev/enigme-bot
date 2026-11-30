@@ -9,7 +9,7 @@ test('all registered modes have complete contracts and valid board graphs', () =
     for (const map of Object.values(mode.maps)) validateBoard(mode.getBoardCases(map.id));
     const interactions = mode.getInteractions();
     for (const method of ['handle', 'renderPending', 'rearmTimers']) assert.equal(typeof interactions[method], 'function');
-    for (const method of ['close', 'announce']) assert.equal(typeof mode.getEndgame()[method], 'function');
+    for (const method of ['close', 'parseSummary', 'buildArchiveData', 'announce']) assert.equal(typeof mode.getEndgame()[method], 'function');
   }
 });
 test('incomplete modes and dangling edges fail at startup', () => {

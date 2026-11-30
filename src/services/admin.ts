@@ -13,6 +13,7 @@ import { Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
 import { GameRuleError, Random, isTrap } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { getActiveBoardCases, getActiveMode, getMode } from '../gamemodes/registry';
+import { gameNow } from '../utils/clock';
 
 function run<T>(action: (transaction: Transaction) => Promise<T>): Promise<T> {
   return withGameLock('mj', () => sequelize.transaction(action));
@@ -28,13 +29,14 @@ async function requireBoard(transaction: Transaction): Promise<Plateau> {
   return plateau;
 }
 
-/** Full reset: players, snapshots and every per-season board field, in one transaction. */
+/** Full reset: players, snapshots and every per-season board field, in one transaction. Preserves SeasonArchive. */
 export async function startSeason(
   modeId: string,
   variantId: string,
   mapId: string,
   random: Random = Math.random,
   seasonConfigInput?: SeasonConfigInput | BuiltinSeasonPresetId,
+  now: Date = gameNow(),
 ): Promise<{ star: number; seasonConfig: SeasonConfig }> {
   const mode = getMode(modeId);
   if (!mode || !mode.variants[variantId] || !mode.maps[mapId]) throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
@@ -61,6 +63,7 @@ export async function startSeason(
       enigme_gagnants: [], fin_enigme_timestamp: null, blocs_caches: hiddenBlocks,
       game_mode: modeId, game_variant: variantId, game_map: mapId, mode_data: {},
       season_config: toPersistedSeasonConfig(seasonConfig),
+      season_started_at: now,
     };
     const plateau = await Plateau.findByPk(1, { attributes: ['id'], transaction });
     if (plateau) await plateau.update(values, { transaction });

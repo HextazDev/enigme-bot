@@ -103,6 +103,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       + `Affiche le classement de la saison : pièces, étoiles, position sur le plateau et inventaire de chaque joueur.\n\n`
       + `**\`/plateau\`**\n`
       + `Affiche la carte complète du plateau (navigation par zone sur l'Île aux défis).\n\n`
+      + `**\`/hall_of_fame [saison]\`**\n`
+      + `Affiche le palmarès cumulé des saisons passées ou le classement détaillé d'une saison archivée.\n\n`
       + `**\`/settings\`**\n`
       + `Active ou désactive tes rappels automatiques en MP.\n\n`
       + `**\`/documentation\`**\n`

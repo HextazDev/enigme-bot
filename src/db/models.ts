@@ -1,4 +1,12 @@
-import { record, strings, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
+import { integer, record, strings, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
+import {
+  ArchivedBonusStar,
+  ArchivedConfigSummary,
+  ArchivedPlayerEntry,
+  assertArchivedBonusStars,
+  assertArchivedConfigSummary,
+  assertArchivedPlayers,
+} from '../domain/history';
 import { assertPersistedSeasonConfig } from '../domain/season-config';
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
 import sequelize = require('./database');
@@ -63,6 +71,23 @@ export class Plateau extends Model<InferAttributes<Plateau>, InferCreationAttrib
   declare game_map: CreationOptional<string>;
   declare mode_data: CreationOptional<JsonObject>;
   declare season_config: CreationOptional<JsonObject | null>;
+  declare season_started_at: CreationOptional<Date | null>;
+}
+
+export class SeasonArchive extends Model<InferAttributes<SeasonArchive>, InferCreationAttributes<SeasonArchive>> {
+  declare id: CreationOptional<number>;
+  declare season_number: number;
+  declare started_at: CreationOptional<Date | null>;
+  declare ended_at: Date;
+  declare game_mode: string;
+  declare game_variant: string;
+  declare game_map: string;
+  declare tours_played: number;
+  declare winner_discord_id: CreationOptional<string | null>;
+  declare podium: CreationOptional<ArchivedPlayerEntry[]>;
+  declare rankings: CreationOptional<ArchivedPlayerEntry[]>;
+  declare bonus_stars: CreationOptional<ArchivedBonusStar[]>;
+  declare config_summary: ArchivedConfigSummary;
 }
 
 export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCreationAttributes<TourSnapshot>> {
@@ -323,12 +348,86 @@ Plateau.init({
     type: DataTypes.JSON,
     allowNull: true,
     defaultValue: null,
-  }
+  },
+  season_started_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    defaultValue: null,
+  },
 }, {
   sequelize,
   modelName: 'Plateau',
   tableName: 'plateau',
   timestamps: false
+});
+
+SeasonArchive.init({
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
+  },
+  season_number: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+  },
+  started_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    defaultValue: null,
+  },
+  ended_at: {
+    type: DataTypes.DATE,
+    allowNull: false,
+  },
+  game_mode: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  game_variant: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  game_map: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  tours_played: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+  },
+  winner_discord_id: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    defaultValue: null,
+  },
+  podium: {
+    type: DataTypes.JSON,
+    allowNull: false,
+    defaultValue: [],
+  },
+  rankings: {
+    type: DataTypes.JSON,
+    allowNull: false,
+    defaultValue: [],
+  },
+  bonus_stars: {
+    type: DataTypes.JSON,
+    allowNull: false,
+    defaultValue: [],
+  },
+  config_summary: {
+    type: DataTypes.JSON,
+    allowNull: false,
+  },
+}, {
+  sequelize,
+  modelName: 'SeasonArchive',
+  tableName: 'season_archives',
+  timestamps: false,
+  indexes: [
+    { unique: true, name: 'season_archives_season_number', fields: ['season_number'] },
+  ],
 });
 
 TourSnapshot.init({
@@ -409,5 +508,29 @@ Plateau.addHook('afterFind', result => {
     if (data.marche_noir_date !== undefined && typeof data.marche_noir_date !== 'string') throw new TypeError('Date Marché Noir invalide');
     if (data.propositions_jugees !== undefined) strings(data.propositions_jugees, 'propositions jugées');
     if (data.last_winner_id !== undefined && data.last_winner_id !== null && typeof data.last_winner_id !== 'string') throw new TypeError('Vainqueur précédent invalide');
+  }
+});
+SeasonArchive.addHook('beforeCreate', archive => {
+  if (!(archive instanceof SeasonArchive)) return;
+  integer(archive.season_number, 'season_number', 1);
+  integer(archive.tours_played, 'tours_played', 0);
+  assertArchivedPlayers(archive.podium, 'podium');
+  assertArchivedPlayers(archive.rankings, 'rankings');
+  assertArchivedBonusStars(archive.bonus_stars, 'bonus_stars');
+  assertArchivedConfigSummary(archive.config_summary, 'config_summary');
+});
+SeasonArchive.addHook('beforeUpdate', () => {
+  throw new Error('SeasonArchive est immuable et ne peut pas être modifié.');
+});
+SeasonArchive.addHook('beforeBulkUpdate', () => {
+  throw new Error('SeasonArchive est immuable et ne peut pas être modifié.');
+});
+SeasonArchive.addHook('afterFind', result => {
+  for (const archive of Array.isArray(result) ? result : [result]) {
+    if (!(archive instanceof SeasonArchive)) continue;
+    if (Object.hasOwn(archive.dataValues, 'podium')) assertArchivedPlayers(archive.podium, 'podium');
+    if (Object.hasOwn(archive.dataValues, 'rankings')) assertArchivedPlayers(archive.rankings, 'rankings');
+    if (Object.hasOwn(archive.dataValues, 'bonus_stars')) assertArchivedBonusStars(archive.bonus_stars, 'bonus_stars');
+    if (Object.hasOwn(archive.dataValues, 'config_summary')) assertArchivedConfigSummary(archive.config_summary, 'config_summary');
   }
 });

@@ -1,4 +1,5 @@
 import { Client } from 'discord.js';
+import { assignCompetitionRanks } from '../../domain/history';
 import { announce, buildPodiumAttachment } from '../../discord/channels';
 import { PODIUM_MEDALS, computePodiumRanks } from '../../utils/canvas';
 import { AnnounceOptions, SeasonEnd } from '../mode-interface';
@@ -21,7 +22,38 @@ export const endgame: SeasonEnd<Summary> = {
     const activePlayers = players.filter(p => !p.est_fantome);
     return {
       dragonWinners: boardData(plateau).gagnants_dragon,
-      leaders: [...activePlayers].sort((a, b) => b.position - a.position).slice(0, 3).map(p => ({ discord_id: p.discord_id, position: p.position })),
+      leaders: [...activePlayers].sort((a, b) => b.position - a.position || a.discord_id.localeCompare(b.discord_id)).slice(0, 3).map(p => ({ discord_id: p.discord_id, position: p.position })),
+    };
+  },
+  buildArchiveData(players, _plateau, summary) {
+    const parsed = endgame.parseSummary(summary);
+    const activePlayers = players.filter(p => !p.est_fantome);
+    const dragonOrder = new Map(parsed.dragonWinners.map((id, idx) => [id, idx]));
+    const sorted = [...activePlayers].sort((a, b) => {
+      const aDragon = dragonOrder.get(a.discord_id);
+      const bDragon = dragonOrder.get(b.discord_id);
+      if (aDragon !== undefined || bDragon !== undefined) {
+        if (aDragon === undefined) return 1;
+        if (bDragon === undefined) return -1;
+        return aDragon - bDragon;
+      }
+      return b.position - a.position || a.discord_id.localeCompare(b.discord_id);
+    });
+    const rankedActive = assignCompetitionRanks(sorted, (a, b) => {
+      const aDragon = dragonOrder.has(a.discord_id);
+      const bDragon = dragonOrder.has(b.discord_id);
+      if (aDragon || bDragon) return aDragon === bDragon;
+      return a.position === b.position;
+    }).map(({ item, rank, tied }) => ({
+      player: item,
+      rank,
+      tied,
+      dragonWinner: dragonOrder.has(item.discord_id),
+    }));
+    return {
+      rankedActive,
+      winnerDiscordId: rankedActive[0]?.player.discord_id ?? null,
+      bonusStars: [],
     };
   },
   async announce(client: Client, raw: unknown, playerCount: number, options?: AnnounceOptions) {
