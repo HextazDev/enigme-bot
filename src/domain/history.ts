@@ -68,6 +68,11 @@ export interface HallOfFameChampion {
   lastWinSeason: number | null;
 }
 
+export interface HallOfFameWinner {
+  discord_id: string;
+  username: string | null;
+}
+
 export interface HallOfFameSeasonSummary {
   season_number: number;
   started_at: string | null;
@@ -78,6 +83,7 @@ export interface HallOfFameSeasonSummary {
   tours_played: number;
   winner_discord_id: string | null;
   winner_username: string | null;
+  winners: HallOfFameWinner[];
   player_count: number;
   active_player_count: number;
   preset: SeasonPresetId;
@@ -87,6 +93,29 @@ export interface HallOfFameSummary {
   totalSeasons: number;
   champions: HallOfFameChampion[];
   recentSeasons: HallOfFameSeasonSummary[];
+}
+
+/** Standard competition ranking (1, 1, 3 or 1, 2, 2) over a pre-sorted sequence. */
+export function assignCompetitionRanks<T>(
+  sorted: readonly T[],
+  isTiedWith: (a: T, b: T) => boolean,
+): Array<{ item: T; rank: number; tied: boolean }> {
+  const ranks: number[] = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (i === 0) {
+      ranks.push(1);
+    } else {
+      const prev = sorted[i - 1];
+      const curr = sorted[i];
+      ranks.push(prev !== undefined && curr !== undefined && isTiedWith(prev, curr) ? (ranks[i - 1] ?? 1) : i + 1);
+    }
+  }
+  const counts = new Map<number, number>();
+  for (const r of ranks) counts.set(r, (counts.get(r) ?? 0) + 1);
+  return sorted.map((item, i) => {
+    const rank = ranks[i] ?? i + 1;
+    return { item, rank, tied: (counts.get(rank) ?? 0) > 1 };
+  });
 }
 
 export function assertArchivedPlayers(value: unknown, label: string): ArchivedPlayerEntry[] {
@@ -100,6 +129,12 @@ export function assertArchivedPlayers(value: unknown, label: string): ArchivedPl
     const rank = data.rank === null ? null : integer(data.rank, `${label}.rank`, 1);
     if (typeof data.tied !== 'boolean') throw new TypeError(`Indicateur ex-æquo invalide dans ${label}`);
     if (typeof data.est_fantome !== 'boolean') throw new TypeError(`Indicateur fantôme invalide dans ${label}`);
+    if (data.est_fantome && rank !== null) {
+      throw new TypeError(`Un fantôme ne peut pas être classé dans ${label}`);
+    }
+    if (!data.est_fantome && rank === null) {
+      throw new TypeError(`Un joueur actif doit avoir un rang dans ${label}`);
+    }
     if (data.dragon_winner !== undefined && typeof data.dragon_winner !== 'boolean') {
       throw new TypeError(`Indicateur dragon invalide dans ${label}`);
     }

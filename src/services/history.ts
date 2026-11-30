@@ -2,17 +2,16 @@ import { Client } from 'discord.js';
 import { Transaction } from 'sequelize';
 import { Joueur, Plateau, SeasonArchive } from '../db/models';
 import {
-  ArchivedBonusStar,
   ArchivedConfigSummary,
   ArchivedPlayerEntry,
   HallOfFameChampion,
   HallOfFameSeasonSummary,
   HallOfFameSummary,
+  HallOfFameWinner,
   SeasonArchiveDTO,
 } from '../domain/history';
 import { resolveSeasonConfig } from '../domain/season-config';
-import { endgame as ileEndgame } from '../gamemodes/ile_defis/endgame';
-import { endgame as marioEndgame } from '../gamemodes/mario_party/endgame';
+import { getActiveMode } from '../gamemodes/registry';
 import { gameNow } from '../utils/clock';
 
 export interface ArchiveSeasonParams {
@@ -33,28 +32,6 @@ function toIsoDate(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) throw new TypeError('Date archivée invalide');
   return date.toISOString();
-}
-
-function assignCompetitionRanks<T>(
-  sorted: readonly T[],
-  isTiedWith: (a: T, b: T) => boolean,
-): Array<{ item: T; rank: number; tied: boolean }> {
-  const ranks: number[] = [];
-  for (let i = 0; i < sorted.length; i += 1) {
-    if (i === 0) {
-      ranks.push(1);
-    } else {
-      const prev = sorted[i - 1];
-      const curr = sorted[i];
-      ranks.push(prev !== undefined && curr !== undefined && isTiedWith(prev, curr) ? (ranks[i - 1] ?? 1) : i + 1);
-    }
-  }
-  const counts = new Map<number, number>();
-  for (const r of ranks) counts.set(r, (counts.get(r) ?? 0) + 1);
-  return sorted.map((item, i) => {
-    const rank = ranks[i] ?? i + 1;
-    return { item, rank, tied: (counts.get(rank) ?? 0) > 1 };
-  });
 }
 
 function toPlayerEntry(
@@ -129,52 +106,13 @@ export async function archiveSeasonInTransaction({
 }: ArchiveSeasonParams): Promise<SeasonArchive | null> {
   if (!players.length) return null;
 
-  const activePlayers = players.filter(p => !p.est_fantome);
   const ghostPlayers = [...players.filter(p => p.est_fantome)]
     .sort((a, b) => a.discord_id.localeCompare(b.discord_id));
 
-  let rankedActive: ArchivedPlayerEntry[] = [];
-  let bonusStars: ArchivedBonusStar[] = [];
-  let winnerDiscordId: string | null = null;
-
-  if (plateau.game_mode === 'ile_defis') {
-    const parsed = ileEndgame.parseSummary(summary);
-    const dragonSet = new Set(parsed.dragonWinners);
-    const sorted = [...activePlayers].sort((a, b) =>
-      Number(dragonSet.has(b.discord_id)) - Number(dragonSet.has(a.discord_id))
-      || b.position - a.position
-      || a.discord_id.localeCompare(b.discord_id),
-    );
-    const ranked = assignCompetitionRanks(sorted, (a, b) => {
-      const aDragon = dragonSet.has(a.discord_id);
-      const bDragon = dragonSet.has(b.discord_id);
-      if (aDragon || bDragon) return aDragon === bDragon;
-      return a.position === b.position;
-    });
-    rankedActive = ranked.map(({ item, rank, tied }) =>
-      toPlayerEntry(item, rank, tied, client, dragonSet.has(item.discord_id)),
-    );
-    const activeDragonWinner = parsed.dragonWinners.find(id => activePlayers.some(p => p.discord_id === id));
-    winnerDiscordId = activeDragonWinner ?? rankedActive[0]?.discord_id ?? null;
-  } else {
-    const parsed = plateau.game_mode === 'mario_party' ? marioEndgame.parseSummary(summary) : null;
-    if (parsed) {
-      bonusStars = parsed.bonus.map(b => ({
-        ...(b.id ? { id: b.id } : {}),
-        name: b.name,
-        desc: b.desc,
-        winners: [...b.winners],
-      }));
-    }
-    const sorted = [...activePlayers].sort((a, b) =>
-      b.etoiles - a.etoiles
-      || b.pieces - a.pieces
-      || a.discord_id.localeCompare(b.discord_id),
-    );
-    const ranked = assignCompetitionRanks(sorted, (a, b) => a.etoiles === b.etoiles && a.pieces === b.pieces);
-    rankedActive = ranked.map(({ item, rank, tied }) => toPlayerEntry(item, rank, tied, client));
-    winnerDiscordId = rankedActive[0]?.discord_id ?? null;
-  }
+  const modeData = getActiveMode(plateau).getEndgame().buildArchiveData(players, plateau, summary);
+  const rankedActive: ArchivedPlayerEntry[] = modeData.rankedActive.map(({ player, rank, tied, dragonWinner }) =>
+    toPlayerEntry(player, rank, tied, client, dragonWinner),
+  );
 
   const podium = rankedActive.slice(0, 3);
   const rankings: ArchivedPlayerEntry[] = [
@@ -193,10 +131,10 @@ export async function archiveSeasonInTransaction({
     game_variant: plateau.game_variant,
     game_map: plateau.game_map,
     tours_played: plateau.tour,
-    winner_discord_id: winnerDiscordId,
+    winner_discord_id: modeData.winnerDiscordId,
     podium,
     rankings,
-    bonus_stars: bonusStars,
+    bonus_stars: modeData.bonusStars,
     config_summary: buildConfigSummary(plateau),
   }, { transaction });
 }
@@ -233,12 +171,26 @@ export async function getHallOfFame(options?: { recentLimit?: number }): Promise
     throw new RangeError('recentLimit doit être un entier strictement positif.');
   }
 
-  const rows = await SeasonArchive.findAll({ order: [['season_number', 'ASC']] });
-  const archives = rows.map(toArchiveDTO);
+  // Project only columns needed for aggregation to avoid loading/cloning podium & bonus_stars under lock.
+  const rows = await SeasonArchive.findAll({
+    attributes: [
+      'season_number',
+      'started_at',
+      'ended_at',
+      'game_mode',
+      'game_variant',
+      'game_map',
+      'tours_played',
+      'winner_discord_id',
+      'rankings',
+      'config_summary',
+    ],
+    order: [['season_number', 'ASC']],
+  });
   const byPlayer = new Map<string, HallOfFameChampion>();
 
-  for (const archive of archives) {
-    for (const entry of archive.rankings) {
+  for (const row of rows) {
+    for (const entry of row.rankings) {
       if (entry.est_fantome) continue;
       let stats = byPlayer.get(entry.discord_id);
       if (!stats) {
@@ -261,7 +213,7 @@ export async function getHallOfFame(options?: { recentLimit?: number }): Promise
       stats.totalCoins += entry.pieces;
       if (entry.rank === 1) {
         stats.wins += 1;
-        stats.lastWinSeason = archive.season_number;
+        stats.lastWinSeason = row.season_number;
       }
       if (entry.rank !== null && entry.rank <= 3) {
         stats.podiums += 1;
@@ -277,31 +229,39 @@ export async function getHallOfFame(options?: { recentLimit?: number }): Promise
     || a.discord_id.localeCompare(b.discord_id),
   );
 
-  const recentSeasons: HallOfFameSeasonSummary[] = [...archives]
+  const recentSeasons: HallOfFameSeasonSummary[] = [...rows]
     .reverse()
     .slice(0, recentLimit)
-    .map(archive => {
-      const winnerEntry = archive.winner_discord_id
-        ? archive.rankings.find(r => r.discord_id === archive.winner_discord_id) ?? null
+    .map(row => {
+      const winners: HallOfFameWinner[] = row.rankings
+        .filter(r => !r.est_fantome && r.rank === 1)
+        .map(r => ({ discord_id: r.discord_id, username: r.username }));
+      if (!winners.length && row.winner_discord_id) {
+        const fallback = row.rankings.find(r => r.discord_id === row.winner_discord_id) ?? null;
+        winners.push({ discord_id: row.winner_discord_id, username: fallback?.username ?? null });
+      }
+      const primaryWinner = row.winner_discord_id
+        ? row.rankings.find(r => r.discord_id === row.winner_discord_id) ?? null
         : null;
       return {
-        season_number: archive.season_number,
-        started_at: archive.started_at,
-        ended_at: archive.ended_at,
-        game_mode: archive.game_mode,
-        game_variant: archive.game_variant,
-        game_map: archive.game_map,
-        tours_played: archive.tours_played,
-        winner_discord_id: archive.winner_discord_id,
-        winner_username: winnerEntry?.username ?? null,
-        player_count: archive.rankings.length,
-        active_player_count: archive.rankings.filter(r => !r.est_fantome).length,
-        preset: archive.config_summary.preset,
+        season_number: row.season_number,
+        started_at: row.started_at ? toIsoDate(row.started_at) : null,
+        ended_at: toIsoDate(row.ended_at),
+        game_mode: row.game_mode,
+        game_variant: row.game_variant,
+        game_map: row.game_map,
+        tours_played: row.tours_played,
+        winner_discord_id: row.winner_discord_id ?? null,
+        winner_username: primaryWinner?.username ?? winners[0]?.username ?? null,
+        winners,
+        player_count: row.rankings.length,
+        active_player_count: row.rankings.filter(r => !r.est_fantome).length,
+        preset: row.config_summary.preset,
       };
     });
 
   return {
-    totalSeasons: archives.length,
+    totalSeasons: rows.length,
     champions,
     recentSeasons,
   };

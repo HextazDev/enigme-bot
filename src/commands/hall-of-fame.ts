@@ -1,5 +1,10 @@
-import { ChatInputCommandInteraction, EmbedBuilder, SlashCommandBuilder } from 'discord.js';
-import { ArchivedPlayerEntry, HallOfFameSummary, SeasonArchiveDTO } from '../domain/history';
+import { ChatInputCommandInteraction, EmbedBuilder, SlashCommandBuilder, escapeMarkdown } from 'discord.js';
+import {
+  ArchivedPlayerEntry,
+  HallOfFameSummary,
+  SeasonArchiveDTO,
+  assignCompetitionRanks,
+} from '../domain/history';
 import { GameRuleError } from '../domain/types';
 import { afterGameAction } from '../game/transaction';
 import { getMode } from '../gamemodes/registry';
@@ -8,6 +13,7 @@ import { PODIUM_MEDALS } from '../utils/canvas';
 import { mapConcurrent } from '../utils/concurrency';
 
 const MAX_FIELD_CHARS = 1024;
+const USER_FETCH_BUDGET_MS = 2500;
 const parisDateFormatter = new Intl.DateTimeFormat('fr-FR', {
   timeZone: 'Europe/Paris',
   day: '2-digit',
@@ -62,9 +68,21 @@ function joinLinesBounded(lines: string[], emptyFallback: string): string {
   return kept.join('\n');
 }
 
+function isUnknownUserError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 10013);
+}
+
+/**
+ * Resolve player labels with zero unnecessary REST calls:
+ * 1. Fresh Discord cache (`client.users.cache`)
+ * 2. Archived username persisted in `season_archives`
+ * 3. Bounded `client.users.fetch` (concurrency 4, time budget) only when neither is available
+ * 4. Raw `<@id>` mention fallback
+ */
 async function resolvePlayerLabels(
   client: ChatInputCommandInteraction['client'],
   entries: ReadonlyArray<{ discord_id: string; username?: string | null }>,
+  budgetMs = USER_FETCH_BUDGET_MS,
 ): Promise<Map<string, string>> {
   const archivedById = new Map<string, string | null>();
   for (const entry of entries) {
@@ -72,24 +90,85 @@ async function resolvePlayerLabels(
       archivedById.set(entry.discord_id, entry.username ?? null);
     }
   }
-  const ids = [...archivedById.keys()];
-  const pairs = await mapConcurrent(ids, 4, async id => {
+
+  const resolved = new Map<string, string>();
+  const toFetch: string[] = [];
+
+  for (const [id, archived] of archivedById) {
     const cached = client.users?.cache?.get(id);
-    if (cached?.username) return [id, cached.username] as const;
-    try {
-      const fetched = await client.users.fetch(id);
-      if (fetched?.username) return [id, fetched.username] as const;
-    } catch {
-      // Former member or unreachable user: fall back cleanly to archived username or mention.
+    if (cached?.username) {
+      resolved.set(id, escapeMarkdown(cached.username));
+    } else if (archived) {
+      resolved.set(id, escapeMarkdown(archived));
+    } else {
+      toFetch.push(id);
     }
-    const archived = archivedById.get(id);
-    return [id, archived || `<@${id}>`] as const;
-  });
-  return new Map(pairs);
+  }
+
+  if (toFetch.length > 0) {
+    let timedOut = false;
+    let unexpectedFailures = 0;
+    let lastError: unknown = null;
+
+    const loadAll = mapConcurrent(toFetch, 4, async id => {
+      if (timedOut) return;
+      try {
+        const fetched = await client.users.fetch(id);
+        if (!timedOut && fetched?.username) {
+          resolved.set(id, escapeMarkdown(fetched.username));
+        }
+      } catch (error) {
+        if (!isUnknownUserError(error)) {
+          unexpectedFailures += 1;
+          lastError = error;
+        }
+      }
+    });
+    // Suppress late rejection if the timeout wins the race.
+    loadAll.catch(() => {});
+
+    if (budgetMs <= 0) {
+      await loadAll;
+    } else {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          loadAll,
+          new Promise<void>(resolve => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, budgetMs);
+            timer.unref();
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (timedOut || unexpectedFailures > 0) {
+      if (lastError) {
+        console.warn(
+          `[WARN] Résolution de pseudos Hall of Fame partielle (échecs=${unexpectedFailures}, timeout=${timedOut}) :`,
+          lastError,
+        );
+      } else {
+        console.warn(`[WARN] Résolution de pseudos Hall of Fame interrompue par budget temps (${budgetMs}ms).`);
+      }
+    }
+
+    for (const id of toFetch) {
+      if (!resolved.has(id)) resolved.set(id, `<@${id}>`);
+    }
+  }
+
+  return resolved;
 }
 
 function formatScore(entry: ArchivedPlayerEntry, gameMode: string): string {
-  if (gameMode === 'ile_defis') {
+  const mode = getMode(gameMode);
+  if (mode ? !mode.hasStars : gameMode === 'ile_defis') {
     const dragon = entry.dragon_winner ? ' 🐉' : '';
     return `case ${entry.position}${dragon}`;
   }
@@ -102,7 +181,13 @@ function medalForRank(rank: number | null): string {
 }
 
 function buildSeasonDetailEmbed(archive: SeasonArchiveDTO, labels: Map<string, string>): EmbedBuilder {
-  const label = (id: string) => labels.get(id) ?? `<@${id}>`;
+  const archivedById = new Map(archive.rankings.map(r => [r.discord_id, r.username]));
+  const label = (id: string) => {
+    const resolved = labels.get(id);
+    if (resolved) return resolved;
+    const archived = archivedById.get(id);
+    return archived ? escapeMarkdown(archived) : `<@${id}>`;
+  };
   const dates = archive.started_at
     ? `${formatParisDate(archive.started_at)} → ${formatParisDate(archive.ended_at)}`
     : `Clôturée le ${formatParisDate(archive.ended_at)}`;
@@ -160,9 +245,13 @@ function buildGlobalHallOfFameEmbed(hof: HallOfFameSummary, labels: Map<string, 
     .setDescription('Palmarès cumulé des saisons archivées.');
 
   const topChampions = hof.champions.slice(0, 10);
-  const championLines = topChampions.map((champ, idx) => {
-    const prefix = idx < 3 ? PODIUM_MEDALS[(idx + 1) as 1 | 2 | 3] : `#${idx + 1}`;
-    return `${prefix} **${label(champ.discord_id)}** — **${champ.wins}** victoire${champ.wins > 1 ? 's' : ''} · ${champ.podiums} podium${champ.podiums > 1 ? 's' : ''} · ${champ.totalStars} ⭐`;
+  const rankedChampions = assignCompetitionRanks(
+    topChampions,
+    (a, b) => a.wins === b.wins && a.podiums === b.podiums && a.totalStars === b.totalStars && a.totalCoins === b.totalCoins,
+  );
+  const championLines = rankedChampions.map(({ item: champ, rank, tied }) => {
+    const tie = tied ? ' *(ex-æquo)*' : '';
+    return `${medalForRank(rank)} **${label(champ.discord_id)}**${tie} — **${champ.wins}** victoire${champ.wins > 1 ? 's' : ''} · ${champ.podiums} podium${champ.podiums > 1 ? 's' : ''} · ${champ.totalStars} ⭐`;
   });
   embed.addFields({
     name: '👑 Champions cumulés',
@@ -170,8 +259,12 @@ function buildGlobalHallOfFameEmbed(hof: HallOfFameSummary, labels: Map<string, 
   });
 
   const seasonLines = hof.recentSeasons.map(season => {
-    const winner = season.winner_discord_id ? label(season.winner_discord_id) : '*Aucun vainqueur*';
-    return `• **Saison #${season.season_number}** (${formatParisDate(season.ended_at)}) — ${formatModeLabel(season.game_mode)} (${formatMapLabel(season.game_mode, season.game_map)}, ${season.tours_played} tours) • 👑 ${winner}`;
+    const winnerText = season.winners.length
+      ? season.winners.map(w => label(w.discord_id)).join(', ')
+      : season.winner_discord_id
+        ? label(season.winner_discord_id)
+        : '*Aucun vainqueur*';
+    return `• **Saison #${season.season_number}** (${formatParisDate(season.ended_at)}) — ${formatModeLabel(season.game_mode)} (${formatMapLabel(season.game_mode, season.game_map)}, ${season.tours_played} tours) • 👑 ${winnerText}`;
   });
   embed.addFields({
     name: '📜 Saisons récentes',
@@ -191,9 +284,12 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       throw new GameRuleError('NOT_FOUND', `La saison #${requestedSeason} est introuvable dans le Hall of Fame.`);
     }
     await afterGameAction(async () => {
+      const rankingById = new Map(archive.rankings.map(r => [r.discord_id, r.username]));
       const toResolve: Array<{ discord_id: string; username?: string | null }> = [
         ...archive.rankings.slice(0, 30),
-        ...archive.bonus_stars.flatMap(star => star.winners.map(discord_id => ({ discord_id }))),
+        ...archive.bonus_stars.flatMap(star =>
+          star.winners.map(discord_id => ({ discord_id, username: rankingById.get(discord_id) ?? null })),
+        ),
       ];
       const labels = await resolvePlayerLabels(interaction.client, toResolve);
       const embed = buildSeasonDetailEmbed(archive, labels);
@@ -214,9 +310,13 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   await afterGameAction(async () => {
     const toResolve: Array<{ discord_id: string; username?: string | null }> = [
       ...hof.champions.slice(0, 10).map(c => ({ discord_id: c.discord_id, username: c.username })),
-      ...hof.recentSeasons
-        .filter(s => s.winner_discord_id !== null)
-        .map(s => ({ discord_id: s.winner_discord_id as string, username: s.winner_username })),
+      ...hof.recentSeasons.flatMap(s =>
+        s.winners.length
+          ? s.winners
+          : s.winner_discord_id
+            ? [{ discord_id: s.winner_discord_id, username: s.winner_username }]
+            : [],
+      ),
     ];
     const labels = await resolvePlayerLabels(interaction.client, toResolve);
     const embed = buildGlobalHallOfFameEmbed(hof, labels);

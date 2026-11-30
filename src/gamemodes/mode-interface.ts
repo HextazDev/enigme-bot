@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, Client, StringSelectMenuBuilder, StringSelectMenuInteraction } from 'discord.js';
 import { Transaction } from 'sequelize';
 import type { Joueur, Plateau } from '../db/models';
+import type { ArchivedBonusStar } from '../domain/history';
 import { BoardCase, ItemCatalog, JsonObject, Random } from '../domain/types';
 import type { PodiumBonusAward, PodiumEntry, PodiumRenderOptions } from '../utils/canvas';
 
@@ -31,10 +32,25 @@ export interface AnnounceOptions {
   renderPodium?: PodiumRenderer;
 }
 
+export interface ModeArchivePlayer {
+  player: Joueur;
+  rank: number;
+  tied: boolean;
+  dragonWinner?: boolean;
+}
+
+export interface ModeArchiveData {
+  rankedActive: ModeArchivePlayer[];
+  winnerDiscordId: string | null;
+  bonusStars: ArchivedBonusStar[];
+}
+
 export interface SeasonEnd<Summary extends object = object> {
   /** Mode-specific awards, inside the season-closing transaction. */
   close(players: Joueur[], plateau: Plateau, transaction: Transaction, random: Random): Promise<Summary>;
   parseSummary(value: unknown): Summary;
+  /** Build ranked active players, primary winner and bonus stars for the season archive. */
+  buildArchiveData(players: Joueur[], plateau: Plateau, summary: unknown): ModeArchiveData;
   /** Public announcement once the transaction is committed. */
   announce(client: Client, summary: unknown, playerCount: number, options?: AnnounceOptions): Promise<void>;
 }

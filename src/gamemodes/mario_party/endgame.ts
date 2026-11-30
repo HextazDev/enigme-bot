@@ -1,5 +1,6 @@
 import { Client } from 'discord.js';
 import { Joueur, Plateau } from '../../db/models';
+import { assignCompetitionRanks } from '../../domain/history';
 import { BONUS_STAR_IDS, BonusStarId, resolveSeasonConfig } from '../../domain/season-config';
 import { Random } from '../../domain/types';
 import { announce, buildPodiumAttachment } from '../../discord/channels';
@@ -60,6 +61,10 @@ interface Summary {
   maxTours?: number;
 }
 
+function compareMarioPlayers(a: Joueur, b: Joueur): number {
+  return b.etoiles - a.etoiles || b.pieces - a.pieces || a.discord_id.localeCompare(b.discord_id);
+}
+
 export const endgame: SeasonEnd<Summary> = {
   parseSummary(value) {
     const data = record(value, 'résumé Mario');
@@ -100,12 +105,29 @@ export const endgame: SeasonEnd<Summary> = {
       bonus.push({ id: star.id, name: star.name, desc: star.desc, winners: winners.map(w => w.discord_id) });
     }
     for (const p of updated) await p.save({ transaction });
-    const podium = [...activePlayers].sort((a, b) => b.etoiles - a.etoiles || b.pieces - a.pieces).slice(0, 3)
+    const podium = [...activePlayers].sort(compareMarioPlayers).slice(0, 3)
       .map(p => ({ discord_id: p.discord_id, etoiles: p.etoiles, pieces: p.pieces }));
     if (podium[0] && plateau.mode_data && typeof plateau.mode_data === 'object') {
       plateau.mode_data = { ...plateau.mode_data, last_winner_id: podium[0].discord_id };
     }
     return { bonus, podium, maxTours };
+  },
+  buildArchiveData(players, _plateau, summary) {
+    const parsed = endgame.parseSummary(summary);
+    const activePlayers = players.filter(p => !p.est_fantome);
+    const sorted = [...activePlayers].sort(compareMarioPlayers);
+    const rankedActive = assignCompetitionRanks(sorted, (a, b) => a.etoiles === b.etoiles && a.pieces === b.pieces)
+      .map(({ item, rank, tied }) => ({ player: item, rank, tied }));
+    return {
+      rankedActive,
+      winnerDiscordId: rankedActive[0]?.player.discord_id ?? null,
+      bonusStars: parsed.bonus.map(b => ({
+        ...(b.id ? { id: b.id } : {}),
+        name: b.name,
+        desc: b.desc,
+        winners: [...b.winners],
+      })),
+    };
   },
 
   async announce(client: Client, raw: unknown, playerCount: number, options?: AnnounceOptions) {

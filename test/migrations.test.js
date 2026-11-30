@@ -25,6 +25,18 @@ test('migrations bootstrap once and preserve existing player data', async () => 
     for (const col of ['id', 'season_number', 'started_at', 'ended_at', 'game_mode', 'game_variant', 'game_map', 'tours_played', 'winner_discord_id', 'podium', 'rankings', 'bonus_stars', 'config_summary']) {
       assert.ok(archiveCols[col], `missing column season_archives.${col}`);
     }
+    const indexes = await db.query("PRAGMA index_list('season_archives')", { type: QueryTypes.SELECT });
+    assert.deepEqual(indexes.map(i => i.name), ['season_archives_season_number']);
+    await db.query(
+      `INSERT INTO season_archives (season_number, ended_at, game_mode, game_variant, game_map, tours_played, podium, rankings, bonus_stars, config_summary)
+       VALUES (1, '2026-10-01T19:00:00.000Z', 'mario_party', 'standard', 'night_sky', 10, '[]', '[]', '[]', '{"preset":"standard","maxTours":30,"ghostAfterDays":3,"bonusStarsCount":2,"starPrice":20,"inventoryLimit":3}')`,
+    );
+    await assert.rejects(
+      db.query(
+        `INSERT INTO season_archives (season_number, ended_at, game_mode, game_variant, game_map, tours_played, podium, rankings, bonus_stars, config_summary)
+         VALUES (1, '2026-10-02T19:00:00.000Z', 'mario_party', 'standard', 'night_sky', 10, '[]', '[]', '[]', '{"preset":"standard","maxTours":30,"ghostAfterDays":3,"bonusStarsCount":2,"starPrice":20,"inventoryLimit":3}')`,
+      ),
+    );
   } finally { await db.close(); }
 });
 test('a valid legacy v1 database is adopted without losing data and newer schema versions are rejected', async () => {

@@ -76,7 +76,7 @@ const migrations = [
     if (!existing.includes('season_archives')) {
       await qi.createTable('season_archives', {
         id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-        season_number: { type: DataTypes.INTEGER, allowNull: false, unique: true },
+        season_number: { type: DataTypes.INTEGER, allowNull: false },
         started_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
         ended_at: { type: DataTypes.DATE, allowNull: false },
         game_mode: { type: DataTypes.STRING, allowNull: false },
@@ -87,7 +87,7 @@ const migrations = [
         podium: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
         rankings: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
         bonus_stars: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
-        config_summary: { type: DataTypes.JSON, allowNull: false, defaultValue: {} },
+        config_summary: { type: DataTypes.JSON, allowNull: false },
       }, { transaction });
     }
     await db.query('CREATE UNIQUE INDEX IF NOT EXISTS season_archives_season_number ON season_archives (season_number)', { transaction });

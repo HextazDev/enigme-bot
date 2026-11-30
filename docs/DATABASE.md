@@ -171,7 +171,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 | `podium` | JSON | NOT NULL, défaut `[]` |
 | `rankings` | JSON | NOT NULL, défaut `[]` |
 | `bonus_stars` | JSON | NOT NULL, défaut `[]` |
-| `config_summary` | JSON | NOT NULL, défaut `{}` |
+| `config_summary` | JSON | NOT NULL (requis à la création) |
 
 ## Formats JSON et invariants
 
@@ -185,7 +185,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 - `plateau.mode_data` : Mario Party `{ paris_ouverts?: boolean }` (paris du samedi) ; île `{ portails_ouverts: number[], cascade_desactivee: boolean, gagnants_dragon: string[] }`. Remis à `{}` par `/admin start`. Lu via `boardData()` côté île, qui ignore les valeurs mal typées.
 - `plateau.season_config` : contrat `SeasonConfig` (`src/domain/season-config.ts`) validé au chargement (`afterFind`) et à l’écriture (`validateSeasonConfig`). Sections : `preset`, `season` (`maxTours`, `ghostAfterDays`, `bonusStarsCount`, `enabledBonusStars`), `economy` (`starPrice`, `booStarPrice`, `blueCoins`, `redCoins`, `inventoryLimit`, `enigmaRewards`), `items` (map `itemKey -> { enabled, price?, sundayOnly? }`), `events` (`hiddenBlocks`, `saturdayBets`, `sundayBlackMarket`, `bowser`, `coupDuSort`). `null` retombe sur `DEFAULT_SEASON_CONFIG` (`standard`).
 - `autres_joueurs_snapshot` : copies partielles des autres joueurs (`discord_id`, pièces, étoiles, inventaire, position). Les statistiques et l’intégralité de `mode_data` ne sont pas restaurées par ce mécanisme historique.
-- `season_archives.podium` & `season_archives.rankings` : tableaux d’entrées `ArchivedPlayerEntry` (`discord_id`, `username`, `rank`, `tied`, `etoiles`, `pieces`, `position`, `est_fantome`, `dragon_winner?`, `stats?`) validés au chargement (`afterFind`, `src/domain/history.ts`). Les fantômes ont `est_fantome: true, rank: null` et sont exclus de `podium`.
+- `season_archives.podium` & `season_archives.rankings` : tableaux d’entrées `ArchivedPlayerEntry` (`discord_id`, `username`, `rank`, `tied`, `etoiles`, `pieces`, `position`, `est_fantome`, `dragon_winner?`, `stats?`) validés à l’écriture (`beforeCreate`) et au chargement (`afterFind`, `src/domain/history.ts`). Invariant strict : `est_fantome === true ⇔ rank === null`, fantômes exclus de `podium`. Toute mise à jour ultérieure (`beforeUpdate` / `beforeBulkUpdate`) est rejetée (immutabilité).
 - `season_archives.bonus_stars` : tableau `ArchivedBonusStar[]` (`id?`, `name`, `desc`, `winners`).
 - `season_archives.config_summary` : résumé immuable de la configuration active (`preset`, `maxTours`, `ghostAfterDays`, `bonusStarsCount`, `starPrice`, `inventoryLimit`).
 

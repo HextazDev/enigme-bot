@@ -1,4 +1,4 @@
-import { record, strings, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
+import { integer, record, strings, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
 import {
   ArchivedBonusStar,
   ArchivedConfigSummary,
@@ -370,7 +370,6 @@ SeasonArchive.init({
   season_number: {
     type: DataTypes.INTEGER,
     allowNull: false,
-    unique: true,
   },
   started_at: {
     type: DataTypes.DATE,
@@ -420,13 +419,15 @@ SeasonArchive.init({
   config_summary: {
     type: DataTypes.JSON,
     allowNull: false,
-    defaultValue: {},
   },
 }, {
   sequelize,
   modelName: 'SeasonArchive',
   tableName: 'season_archives',
   timestamps: false,
+  indexes: [
+    { unique: true, name: 'season_archives_season_number', fields: ['season_number'] },
+  ],
 });
 
 TourSnapshot.init({
@@ -508,6 +509,21 @@ Plateau.addHook('afterFind', result => {
     if (data.propositions_jugees !== undefined) strings(data.propositions_jugees, 'propositions jugées');
     if (data.last_winner_id !== undefined && data.last_winner_id !== null && typeof data.last_winner_id !== 'string') throw new TypeError('Vainqueur précédent invalide');
   }
+});
+SeasonArchive.addHook('beforeCreate', archive => {
+  if (!(archive instanceof SeasonArchive)) return;
+  integer(archive.season_number, 'season_number', 1);
+  integer(archive.tours_played, 'tours_played', 0);
+  assertArchivedPlayers(archive.podium, 'podium');
+  assertArchivedPlayers(archive.rankings, 'rankings');
+  assertArchivedBonusStars(archive.bonus_stars, 'bonus_stars');
+  assertArchivedConfigSummary(archive.config_summary, 'config_summary');
+});
+SeasonArchive.addHook('beforeUpdate', () => {
+  throw new Error('SeasonArchive est immuable et ne peut pas être modifié.');
+});
+SeasonArchive.addHook('beforeBulkUpdate', () => {
+  throw new Error('SeasonArchive est immuable et ne peut pas être modifié.');
 });
 SeasonArchive.addHook('afterFind', result => {
   for (const archive of Array.isArray(result) ? result : [result]) {
