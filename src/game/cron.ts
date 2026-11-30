@@ -7,19 +7,22 @@ import { Joueur, Plateau } from '../db/models';
 import { ChannelHost, announce, boardChannel, enigmaChannel, getChannel } from '../discord/channels';
 import * as season from '../services/season';
 import { GameRuleError } from '../domain/types';
-import { getActiveMode } from '../gamemodes/registry';
+import { getActiveInteractions, getActiveMode } from '../gamemodes/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
 import { afterGameAction, withScheduledLock } from './transaction';
-import { DEFAULT_ENIGMA_SCHEDULE, publicationCronExpression } from '../utils/time';
+import { gameNow } from '../utils/clock';
+import { DEFAULT_ENIGMA_SCHEDULE, parisClock, publicationCronExpression } from '../utils/time';
 import config = require('../config');
 
 export { getChannel };
 export const isSeasonActive = season.isSeasonActive;
 type CronClient = ChannelHost & Client;
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
 const scheduledJobs: ScheduledTask[] = [];
 const activeCommentaryTimers = new Set<NodeJS.Timeout>();
+let restartEnigmaTimer: NodeJS.Timeout | null = null;
 function schedule(expression: string, callback: () => Promise<unknown>): void {
   scheduledJobs.push(cron.schedule(expression, () => withScheduledLock(`cron:${expression}`, callback)
     .catch(error => console.error('[ERROR] Tâche planifiée :', error)), { timezone: 'Europe/Paris', noOverlap: true }));
@@ -28,6 +31,9 @@ export function stopCronJobs(): void {
   for (const job of scheduledJobs.splice(0)) void job.destroy();
   for (const timer of activeCommentaryTimers) clearTimeout(timer);
   activeCommentaryTimers.clear();
+}
+export function stopRestartTimer(): void {
+  if (restartEnigmaTimer) { clearTimeout(restartEnigmaTimer); restartEnigmaTimer = null; }
 }
 
 const rolePing = () => (config.roleEnigmeId ? `<@&${config.roleEnigmeId}> ` : '');
@@ -70,7 +76,7 @@ export async function handle15hReminder(client: ChannelHost): Promise<void> {
 /** Saturday 8h: two hours before the bets close the board. */
 export async function handleSaturday8hReminder(client: ChannelHost): Promise<void> {
   const plateau = await Plateau.findByPk(1);
-  if (!season.isSeasonActive(plateau) || plateau?.game_mode === 'ile_defis') return;
+  if (!season.canOpenBets(plateau) || plateau.mode_data.paris_ouverts === true) return;
   await remindPlayers(client, "⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans 2 heures ! N'oublie pas de faire `/jouer` ! (Les paris commencent à 10h00)");
 }
 
@@ -134,8 +140,6 @@ export async function handleSaturday10hBets(client: ChannelHost, manual = false)
 /** Catch-up for missed Saturday 10h bets (restart or /admin start between 10h and 21h Paris). */
 export async function catchUpSaturdayBets(client: ChannelHost, now?: Date): Promise<boolean> {
   if (!season.isSaturdayBetsWindow(now)) return false;
-  const plateau = await Plateau.findByPk(1);
-  if (!season.canOpenBets(plateau) || plateau?.mode_data.paris_ouverts === true) return false;
   return handleSaturday10hBets(client);
 }
 
@@ -234,4 +238,51 @@ export function initCronJobs(client: CronClient): void {
     const deleted = await season.purgeOldSnapshots();
     if (deleted) console.log(`[CRON] ${deleted} anciens snapshots de tours supprimés.`);
   });
+}
+
+/** After a restart: re-arm pending timers, close an overdue enigma or publish missed hints, then catch up missed Saturday bets. */
+export async function resumeAfterRestart(client: CronClient, now: Date = gameNow()): Promise<void> {
+  const plateau = await withScheduledLock('restart', async () => {
+    let board = await Plateau.findByPk(1);
+    if (!board) board = await Plateau.create({ id: 1, position_etoile: 1, pieges_actifs: [] });
+    await getActiveInteractions(board).rearmTimers(client);
+    return board;
+  });
+  if (plateau.enigme_status === 'active' && plateau.fin_enigme_timestamp) {
+    const remaining = Number(plateau.fin_enigme_timestamp) - now.getTime();
+    if (remaining <= 0) {
+      console.log("[CRON] Redémarrage : l'énigme aurait dû se clôturer, clôture immédiate.");
+      try {
+        await withScheduledLock('restart', () => triggerEnigmaEnd(client));
+      } catch (error) {
+        console.error("[ERROR] Redémarrage : clôture de l'énigme :", error);
+      }
+    } else {
+      console.log(`[CRON] Redémarrage : fin de l'énigme dans ${Math.floor(remaining / 60000)} minutes.`);
+      stopRestartTimer();
+      restartEnigmaTimer = setTimeout(() => {
+        restartEnigmaTimer = null;
+        withScheduledLock('restart', () => triggerEnigmaEnd(client)).catch(error => console.error("[ERROR] Clôture de l'énigme :", error));
+      }, Math.min(remaining, MAX_TIMEOUT_MS));
+      restartEnigmaTimer.unref();
+      const { hour } = parisClock(now);
+      for (const index of [1, 2, 3] as const) {
+        if (hour >= 17 + index) {
+          try {
+            await withScheduledLock('restart', () => publishHint(client, index));
+          } catch (error) {
+            console.error(`[ERROR] Redémarrage : publication de l'indice ${index} :`, error);
+          }
+        }
+      }
+    }
+  }
+  if (season.isSaturdayBetsWindow(now)) {
+    try {
+      const opened = await withScheduledLock('restart', () => catchUpSaturdayBets(client, now));
+      if (opened) console.log('[CRON] Redémarrage : ouverture des paris du samedi rattrapée.');
+    } catch (error) {
+      console.error('[ERROR] Redémarrage : rattrapage des paris du samedi :', error);
+    }
+  }
 }

@@ -6,6 +6,7 @@ import { endSeason } from '../game/endgame';
 import { handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
+import { isSaturdayBeforeBetsEnd } from '../services/season';
 import { announce } from '../discord/channels';
 import { clearPendingTimer } from '../discord/pending-timers';
 import { parisClock } from '../utils/time';
@@ -158,9 +159,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       await editReply(interaction, '✅ Le Marché Noir a été ouvert manuellement avec succès et tous les joueurs ont été débloqués.');
       return;
     case 'open_bets': {
-      const { weekday, hour } = parisClock();
-      if (weekday !== 6 || hour >= 21) throw new GameRuleError('NOT_SATURDAY', 'Cette commande ne peut être utilisée que le samedi avant 21h !');
-      if (!await handleSaturday10hBets(interaction.client, true)) throw new GameRuleError('CLOSED', 'Les paris ne sont pas disponibles (déjà ouverts, saison inactive ou mode sans boutique).');
+      if (!isSaturdayBeforeBetsEnd()) throw new GameRuleError('NOT_SATURDAY', 'Cette commande ne peut être utilisée que le samedi avant 21h !');
+      if (!await handleSaturday10hBets(interaction.client, true)) throw new GameRuleError('CLOSED', 'Les paris ne sont pas disponibles (déjà ouverts, énigme en cours, saison inactive ou mode sans boutique).');
       console.log(`[ADMIN] Paris du samedi ouverts manuellement par ${interaction.user.id}.`);
       await editReply(interaction, '✅ Les paris du samedi ont été ouverts manuellement avec succès.');
       return;

@@ -22,6 +22,11 @@ export function isSaturdayClosed(plateau: Pick<Plateau, 'mode_data'>, now: Date 
   const { weekday, hour } = parisClock(now);
   return weekday === 6 && hour >= 10;
 }
+/** Saturday 00:00..20:59 Paris: window during which the MJ may manually open bets. */
+export function isSaturdayBeforeBetsEnd(now: Date = gameNow()): boolean {
+  const { weekday, hour } = parisClock(now);
+  return weekday === 6 && hour < 21;
+}
 /** Saturday 10:00..20:59 Paris: window during which missed bets should be opened automatically. */
 export function isSaturdayBetsWindow(now: Date = gameNow()): boolean {
   const { weekday, hour } = parisClock(now);
@@ -30,9 +35,9 @@ export function isSaturdayBetsWindow(now: Date = gameNow()): boolean {
 function hasBets(plateau: Plateau): boolean {
   return getActiveMode(plateau).hasShop && plateau.game_mode !== 'ile_defis';
 }
-/** Bets can open once a season has been started (including tour 0 after /admin start), until it ends or reaches MAX_TOURS. */
-export function canOpenBets(plateau: Plateau | null | undefined): boolean {
-  if (!plateau || plateau.enigme_status === 'season_ended' || plateau.tour >= MAX_TOURS) return false;
+/** Bets can open once a season has been started (including tour 0 after /admin start), unless an enigma is active or the season is over. */
+export function canOpenBets(plateau: Plateau | null | undefined): plateau is Plateau {
+  if (!plateau || plateau.enigme_status === 'season_ended' || plateau.enigme_status === 'active' || plateau.tour >= MAX_TOURS) return false;
   return hasBets(plateau);
 }
 function run<T>(action: (transaction: Transaction) => Promise<T>): Promise<T> {
@@ -132,7 +137,7 @@ export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: 
 export async function openBets(): Promise<{ opened: boolean; ghosts: string[] }> {
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
-    if (!canOpenBets(plateau) || !plateau) return { opened: false, ghosts: [] };
+    if (!canOpenBets(plateau)) return { opened: false, ghosts: [] };
     if (plateau.mode_data.paris_ouverts === true) return { opened: false, ghosts: [] };
     const players = await Joueur.findAll({ transaction });
     const ghosts = applyGhostRules(players);
