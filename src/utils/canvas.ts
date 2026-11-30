@@ -15,7 +15,7 @@ const USER_MISSING_TTL_MS = 60_000;
 const USER_MISSING = Symbol('user_missing');
 
 export interface BoardPlayer { discord_id: string; position: number; etoiles: number; pieces: number; inventaire: string[] }
-export interface BoardState { game_mode: string; game_map: string; tour: number; position_etoile: number; pieges_actifs?: { position?: unknown }[] }
+export interface BoardState { game_mode: string; game_map: string; tour: number; position_etoile: number; pieges_actifs?: { position?: unknown }[]; season_config?: unknown }
 type UserLookup = Pick<Client, 'users'> | null;
 
 const backgrounds = new Map<string, Image>();

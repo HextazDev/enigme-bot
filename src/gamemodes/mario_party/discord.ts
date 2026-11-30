@@ -1,6 +1,6 @@
-import { marioVariant } from './variant';
 import { formatLandingEvents, formatItemUse } from './format-events';
 import { marioPending } from '../../domain/persisted';
+import { resolveSeasonConfig } from '../../domain/season-config';
 import { ids, selectedValue, numericChoice } from '../../discord/custom-ids';
 import { editGameReply } from '../../discord/game-view';
 import { afterGameAction } from '../../game/transaction';
@@ -14,7 +14,7 @@ import { GameComponent, ModeInteractions, Prompt } from '../mode-interface';
 import { getActiveBoardCases } from '../registry';
 import { ITEMS, itemByKey } from './items';
 import { itemById } from './shop';
-import { BOO_STAR_PRICE, KEY_ITEM_NAME, MarioStop, findCase } from './rules';
+import { KEY_ITEM_NAME, MarioStop, findCase } from './rules';
 import * as turn from './turn';
 import config = require('../../config');
 
@@ -24,7 +24,7 @@ const button = (id: string, label: string, style: ButtonStyle, disabled = false)
 const actorOf = (i: GameComponent): turn.Actor => ({ id: i.user.id, username: i.user.username });
 
 function starPrompt(joueur: Joueur, plateau: Plateau): Prompt {
-  const price = marioVariant(plateau.game_variant).settings.starPrice;
+  const price = resolveSeasonConfig(plateau).economy.starPrice;
   const passing = joueur.cases_restantes > 0 ? 'passes devant' : 'atterris sur';
   return {
     content: `⭐ Tu ${passing} l'Étoile ! Veux-tu l'acheter pour ${price} pièces ? (Tu as ${joueur.pieces} pièces)`,
@@ -36,21 +36,32 @@ function starPrompt(joueur: Joueur, plateau: Plateau): Prompt {
 function shopPrompt(joueur: Joueur, offer: Item[]): Prompt {
   const passing = joueur.cases_restantes > 0 ? 'passes devant une' : 'atterris sur une';
   const row = new ActionRowBuilder<ButtonBuilder>();
+  if (!offer.length) {
+    row.addComponents(button('buy_cancel', 'Quitter la boutique', ButtonStyle.Danger));
+    return {
+      content: `🛒 **Tu ${passing} Boutique !**\n\nAucun objet n'est actuellement disponible en boutique.`,
+      components: [row],
+    };
+  }
   let content = `🛒 **Tu ${passing} Boutique !** Voici ce que je te propose :\n\n`;
+  const seen = new Set<string>();
   offer.forEach((item, index) => {
     content += `${index + 1}. **${item.name}** - ${item.price} pièces\n*${item.description}*\n\n`;
-    row.addComponents(button(ids.buy.encode(item.id), `Acheter ${item.name} (${item.price}p)`, ButtonStyle.Primary, joueur.pieces < item.price));
+    const customId = seen.has(item.id) ? `${ids.buy.encode(item.id)}#${index}` : ids.buy.encode(item.id);
+    seen.add(item.id);
+    row.addComponents(button(customId, `Acheter ${item.name} (${item.price}p)`, ButtonStyle.Primary, joueur.pieces < item.price));
   });
   row.addComponents(button('buy_cancel', 'Quitter la boutique', ButtonStyle.Danger));
   return { content, components: [row] };
 }
-function booPrompt(joueur: Joueur): Prompt {
+function booPrompt(joueur: Joueur, plateau: Plateau): Prompt {
+  const booStarPrice = resolveSeasonConfig(plateau).economy.booStarPrice;
   const passing = joueur.cases_restantes > 0 ? 'passes devant moi' : 'atterris sur ma case';
   return {
-    content: `👻 Boo ! Tu ${passing}. Voudrais-tu que je vole quelque chose pour toi ?\n- Voler des pièces (3 à 12) gratuitement\n- Voler une Étoile pour ${BOO_STAR_PRICE} pièces`,
+    content: `👻 Boo ! Tu ${passing}. Voudrais-tu que je vole quelque chose pour toi ?\n- Voler des pièces (3 à 12) gratuitement\n- Voler une Étoile pour ${booStarPrice} pièces`,
     components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
       button('boo_pieces', 'Voler des pièces (Gratuit)', ButtonStyle.Success),
-      button('boo_etoile', `Voler une Étoile (${BOO_STAR_PRICE} pièces)`, ButtonStyle.Success, joueur.pieces < BOO_STAR_PRICE),
+      button('boo_etoile', `Voler une Étoile (${booStarPrice} pièces)`, ButtonStyle.Success, joueur.pieces < booStarPrice),
       button('boo_annuler', 'Passer', ButtonStyle.Secondary))],
   };
 }
@@ -72,9 +83,10 @@ function crossroadsPrompt(joueur: Joueur, plateau: Plateau): Prompt {
 
 function promptFor(stop: MarioStop, joueur: Joueur, plateau: Plateau): Prompt {
   if (stop === 'etoile') return starPrompt(joueur, plateau);
-  if (stop === 'boo') return booPrompt(joueur);
+  if (stop === 'boo') return booPrompt(joueur, plateau);
   if (stop === 'intersection') return crossroadsPrompt(joueur, plateau);
-  return shopPrompt(joueur, joueur.boutique_du_jour.map(id => itemById(id)).filter((item): item is Item => !!item));
+  const seasonConfig = resolveSeasonConfig(plateau);
+  return shopPrompt(joueur, joueur.boutique_du_jour.map(id => itemById(id, seasonConfig)).filter((item): item is Item => !!item));
 }
 
 /** Publish the result of a movement, then show the private prompt (or the end of turn) and arm the expiry. */
@@ -122,13 +134,17 @@ async function showInventory(i: GameComponent): Promise<void> {
   const plateau = await Plateau.findByPk(1);
   if (!joueur || !joueur.inventaire.length) throw new GameRuleError('EMPTY', 'Ton inventaire est vide.');
   if (!plateau) throw new GameRuleError('CLOSED', 'Aucune partie en cours.');
-  const row = new ActionRowBuilder<ButtonBuilder>();
+  const buttons: ButtonBuilder[] = [];
   joueur.inventaire.forEach((name, index) => {
     const key = Object.keys(ITEMS).find(k => itemByKey(k).name === name);
-    if (key && !itemByKey(key).passive) row.addComponents(button(ids.use.encode({ key, index }), name, ButtonStyle.Primary));
+    if (key && !itemByKey(key).passive) buttons.push(button(ids.use.encode({ key, index }), name, ButtonStyle.Primary));
   });
-  if (!row.components.length) throw new GameRuleError('PASSIVE', "Aucun de tes objets ne s'utilise manuellement.");
-  await editGameReply(i, { content: `**Ton inventaire :**\nTu es sur la case **${joueur.position}**. L'Étoile est sur la case **${plateau.position_etoile}**.\nQuel objet veux-tu utiliser ?`, components: [row] });
+  if (!buttons.length) throw new GameRuleError('PASSIVE', "Aucun de tes objets ne s'utilise manuellement.");
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+  for (let offset = 0; offset < buttons.length; offset += 5) {
+    rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons.slice(offset, offset + 5)));
+  }
+  await editGameReply(i, { content: `**Ton inventaire :**\nTu es sur la case **${joueur.position}**. L'Étoile est sur la case **${plateau.position_etoile}**.\nQuel objet veux-tu utiliser ?`, components: rows });
 }
 
 async function handle(i: GameComponent): Promise<boolean> {
@@ -199,7 +215,7 @@ async function handle(i: GameComponent): Promise<boolean> {
     await editGameReply(i, { content: 'Vol effectué !', components: [] });
     await announce(i.client, type === 'pieces'
       ? `👻 **Boo !** <@${actor.id}> a volé ${result.amount} pièces à <@${result.cible.discord_id}> !`
-      : `👻 **Boo !** <@${actor.id}> a payé ${BOO_STAR_PRICE} pièces pour voler une Étoile à <@${result.cible.discord_id}> !`);
+      : `👻 **Boo !** <@${actor.id}> a payé ${result.starPrice} pièces pour voler une Étoile à <@${result.cible.discord_id}> !`);
     await present(i.client, actor, result.move, continuing(actor, result.move), i);
   } else if (id.startsWith('choix_direction_')) {
     const path = ids.direction.decode(id);
@@ -221,8 +237,9 @@ async function handle(i: GameComponent): Promise<boolean> {
     await useItem(i, actor, 'DE_PIPE', ids.pipe.decode(id), numericChoice(selectedValue(i.values)));
   } else if (id === 'unblock_fantome') {
     const unblocked = await turn.unblockGhost(actor.id);
+    const maxTours = resolveSeasonConfig(await Plateau.findByPk(1)).season.maxTours;
     await editGameReply(i, { components: [], content: unblocked
-      ? "🔓 Tu as utilisé ton déblocage unique pour cette partie de 30 tours ! Tu n'es plus en mode fantôme. Utilise à nouveau /jouer pour jouer."
+      ? `🔓 Tu as utilisé ton déblocage unique pour cette partie de ${maxTours} tours ! Tu n'es plus en mode fantôme. Utilise à nouveau /jouer pour jouer.`
       : 'Tu ne peux pas te débloquer.' });
   } else return false;
   return true;

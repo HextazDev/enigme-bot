@@ -1,8 +1,8 @@
-import { marioVariant } from './variant';
 import { LandingEvent } from './events';
 import { saveTurnSnapshot } from '../../game/snapshot';
 import { at } from '../../domain/types';
 import { marioPending } from '../../domain/persisted';
+import { resolveSeasonConfig } from '../../domain/season-config';
 import { Op, Transaction } from 'sequelize';
 import { Joueur, Plateau, sequelize } from '../../db/models';
 import { BoardCase, GameRuleError, Item, MarioPending, Random, isTrap, newToken, pick, randomInt } from '../../domain/types';
@@ -14,7 +14,7 @@ import { isSaturdayClosed } from '../../services/season';
 import { applyLanding } from './landing';
 import { ITEMS } from './items';
 import { applyPurchase, prepareShop, Purchase } from './shop';
-import { BOO_STAR_PRICE, KEY_ITEM_NAME, MarioStop, caseBefore, findCase, rollDice, starCandidates, teleportCandidates, walk } from './rules';
+import { KEY_ITEM_NAME, MarioStop, caseBefore, findCase, rollDice, starCandidates, teleportCandidates, walk } from './rules';
 
 export interface Actor { id: string; username: string }
 interface State { joueur: Joueur; plateau: Plateau; cases: BoardCase[] }
@@ -56,8 +56,9 @@ export async function randomStarPosition(cases: BoardCase[], current: number, tr
 /** Walk the remaining steps, then either record the decision to make or resolve the landing. */
 async function move(state: State, actor: Actor, resume: MarioStop | null, transaction: Transaction, options: Required<Options>): Promise<MoveOutcome> {
   const { joueur, plateau, cases } = state;
+  const seasonConfig = resolveSeasonConfig(plateau);
   const result = walk({ cases, position: joueur.position, remaining: joueur.cases_restantes, star: plateau.position_etoile,
-    resume, direction: joueur.temp_choix_direction, shopOpen: plateau.tour < 30 });
+    resume, direction: joueur.temp_choix_direction, shopOpen: plateau.tour < seasonConfig.season.maxTours });
   const walked = joueur.cases_restantes - result.remaining;
   joueur.position = result.position;
   joueur.cases_restantes = result.remaining;
@@ -65,7 +66,8 @@ async function move(state: State, actor: Actor, resume: MarioStop | null, transa
   if (result.stop) {
     const pending: MarioPending = { type: result.stop, case: result.position, token: newToken(options.random) };
     joueur.action_en_attente = pending;
-    const shop = result.stop === 'boutique' ? await prepareShop(joueur, transaction, options.random, parisClock(options.now).weekday === 0) : [];
+    const isSundayMarket = parisClock(options.now).weekday === 0 && seasonConfig.events.sundayBlackMarket;
+    const shop = result.stop === 'boutique' ? await prepareShop(joueur, transaction, options.random, isSundayMarket, seasonConfig) : [];
     await joueur.save({ transaction });
     return { kind: 'stopped', stop: result.stop, caseId: result.position, shop, pending, joueur, plateau, walked };
   }
@@ -107,9 +109,10 @@ export async function startTurn(actor: Actor, options: Options = {}): Promise<{ 
 /** Choice a case asks for when a player stands on it with steps left; crossroads are asked again by walk(). */
 function legacyStop({ joueur, plateau, cases }: State): MarioStop | null {
   const here = findCase(cases, joueur.position);
+  const maxTours = resolveSeasonConfig(plateau).season.maxTours;
   if (here.next.length > 1) return null;
   if (here.id === plateau.position_etoile) return 'etoile';
-  if (here.type === 'Boutique' && plateau.tour < 30) return 'boutique';
+  if (here.type === 'Boutique' && plateau.tour < maxTours) return 'boutique';
   if (here.type === 'Boo') return 'boo';
   return null;
 }
@@ -123,13 +126,15 @@ export async function recoverLegacyPending(options: Options = {}): Promise<strin
   return withGameLock('restart', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status === 'season_ended') return [];
+    const seasonConfig = resolveSeasonConfig(plateau);
     const cases = getActiveBoardCases(plateau);
     const recovered: string[] = [];
     for (const joueur of await Joueur.findAll({ where: { action_en_attente: null, cases_restantes: { [Op.gt]: 0 } }, transaction })) {
       const stop = legacyStop({ joueur, plateau, cases });
       if (!stop) continue;
       joueur.action_en_attente = { type: stop, case: joueur.position, token: newToken(opts.random) };
-      if (stop === 'boutique') await prepareShop(joueur, transaction, opts.random, parisClock(opts.now).weekday === 0);
+      const isSundayMarket = parisClock(opts.now).weekday === 0 && seasonConfig.events.sundayBlackMarket;
+      if (stop === 'boutique') await prepareShop(joueur, transaction, opts.random, isSundayMarket, seasonConfig);
       await joueur.save({ transaction });
       recovered.push(joueur.discord_id);
     }
@@ -165,7 +170,7 @@ async function resolve<T>(actor: Actor, type: MarioStop, options: Options,
 export function resolveStar(actor: Actor, buy: boolean, options: Options = {}) {
   return resolve(actor, 'etoile', options, async ({ joueur, plateau, cases }, transaction, opts) => {
     if (!buy) return { bought: false as const };
-    const price = marioVariant(plateau.game_variant).settings.starPrice;
+    const price = resolveSeasonConfig(plateau).economy.starPrice;
     if (joueur.pieces < price) throw new GameRuleError('FUNDS', 'Pièces insuffisantes.');
     joueur.pieces -= price;
     joueur.etoiles += 1;
@@ -182,7 +187,8 @@ export async function buyFromShop(actor: Actor, itemId: string, replaceIndex: nu
     const state = await load(actor.id, transaction);
     requireBoardOpen(state.plateau, opts.now);
     requirePending(state.joueur, 'boutique');
-    const purchase = applyPurchase(state.joueur, itemId, replaceIndex);
+    const seasonConfig = resolveSeasonConfig(state.plateau);
+    const purchase = applyPurchase(state.joueur, itemId, replaceIndex, seasonConfig);
     if (purchase.kind === 'needs_replacement') return { purchase, move: null };
     state.joueur.action_en_attente = null;
     return { purchase, move: await move(state, actor, 'boutique', transaction, opts) };
@@ -198,29 +204,31 @@ export async function booTargets(actor: Actor, type: 'pieces' | 'etoile', option
     const { joueur, plateau } = await load(actor.id, transaction);
     requireBoardOpen(plateau, opts.now);
     requirePending(joueur, 'boo');
-    if (type === 'etoile' && joueur.pieces < BOO_STAR_PRICE) throw new GameRuleError('FUNDS', "Tu n'as pas assez de pièces pour voler une étoile.");
+    const booStarPrice = resolveSeasonConfig(plateau).economy.booStarPrice;
+    if (type === 'etoile' && joueur.pieces < booStarPrice) throw new GameRuleError('FUNDS', "Tu n'as pas assez de pièces pour voler une étoile.");
     const players = await Joueur.findAll({ transaction });
     return players.filter(j => j.discord_id !== joueur.discord_id && !j.est_fantome && (type === 'pieces' ? j.pieces > 0 : j.etoiles > 0));
   });
 }
 export function booSteal(actor: Actor, targetId: string, type: string, options: Options = {}) {
-  return resolve(actor, 'boo', options, async ({ joueur }, transaction, opts) => {
+  return resolve(actor, 'boo', options, async ({ joueur, plateau }, transaction, opts) => {
     if (targetId === joueur.discord_id) throw new GameRuleError('SELF_TARGET', 'Tu ne peux pas te voler toi-même.');
     const cible = await Joueur.findByPk(targetId, { transaction });
     if (!cible || cible.est_fantome) throw new GameRuleError('TARGET', 'Cible introuvable.');
+    const booStarPrice = resolveSeasonConfig(plateau).economy.booStarPrice;
     let amount = 0;
     if (type === 'pieces') {
       amount = Math.min(randomInt(opts.random, 3, 12), cible.pieces);
       cible.pieces -= amount;
       joueur.pieces += amount;
     } else if (type === 'etoile') {
-      if (joueur.pieces < BOO_STAR_PRICE || cible.etoiles < 1) throw new GameRuleError('FUNDS', 'Pièces ou étoiles insuffisantes.');
-      joueur.pieces -= BOO_STAR_PRICE;
+      if (joueur.pieces < booStarPrice || cible.etoiles < 1) throw new GameRuleError('FUNDS', 'Pièces ou étoiles insuffisantes.');
+      joueur.pieces -= booStarPrice;
       cible.etoiles -= 1;
       joueur.etoiles += 1;
     } else throw new GameRuleError('BOO_TYPE', 'Type de vol inconnu.');
     await cible.save({ transaction });
-    return { cible, amount, type };
+    return { cible, amount, type, starPrice: booStarPrice };
   });
 }
 export function booPass(actor: Actor, options: Options = {}) {

@@ -246,7 +246,7 @@ test('BET-01: /admin open_bets validates MJ, Saturday < 21h, idempotence, and pu
     return {
       calls, commandName: 'admin', client, deferred: false, replied: false,
       user: { id: userId, username: 'MJ' },
-      options: { getSubcommand: () => 'open_bets' },
+      options: { getSubcommand: () => 'open_bets', getSubcommandGroup: () => null },
       isRepliable: () => true, isMessageComponent: () => false, isChatInputCommand: () => true,
       isButton: () => false, isStringSelectMenu: () => false, isModalSubmit: () => false,
       deferReply: async function (opts) { calls.push(['defer', opts]); this.deferred = true; },

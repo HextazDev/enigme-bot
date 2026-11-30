@@ -1,8 +1,9 @@
 import { afterGameAction } from '../game/transaction';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, Client, EmbedBuilder, InteractionEditReplyOptions, SlashCommandBuilder, User, ButtonInteraction } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
+import { resolveSeasonConfig } from '../domain/season-config';
 import { GameRuleError } from '../domain/types';
-import { getActiveBoardCases, getActiveMode } from '../gamemodes/registry';
+import { getActiveBoardCases } from '../gamemodes/registry';
 import { BOARD_IMAGE_EXTENSION, generateBoardImage, BoardPlayer, BoardState } from '../utils/canvas';
 
 const ZONES: Record<string, string> = {
@@ -22,7 +23,7 @@ export async function zonePayload(user: User, zone: string, client: Client, snap
   if (!plateau) throw new GameRuleError('CLOSED', 'Aucune partie en cours.');
   if (plateau.game_mode !== 'ile_defis') throw new GameRuleError('MODE', "La navigation par zone n'est disponible que sur l'Île aux Défis.");
   if (!ZONES[zone]) throw new GameRuleError('ZONE', 'Zone inconnue.');
-  const maxTours = getActiveMode(plateau).maxTours;
+  const maxTours = resolveSeasonConfig(plateau).season.maxTours;
   const players = [...(snapshot?.players ?? await Joueur.findAll())].sort((a, b) => Number(a.discord_id === user.id) - Number(b.discord_id === user.id));
   const image = new AttachmentBuilder(await generateBoardImage(players, plateau, client, zone), { name: `board_zone.${BOARD_IMAGE_EXTENSION}` });
   const embed = new EmbedBuilder().setTitle("🗺️ L'Île aux Défis - Carte Interactive").setColor('#3498db').setImage(`attachment://board_zone.${BOARD_IMAGE_EXTENSION}`).setTimestamp()

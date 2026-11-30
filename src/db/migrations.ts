@@ -59,6 +59,13 @@ const migrations = [
       if (!columns[name]) await qi.addColumn('tour_snapshots', name, spec, { transaction });
     }
   } },
+  { name: '005-season-config', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const columns = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    if (!columns.season_config) {
+      await qi.addColumn('plateau', 'season_config', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
+    }
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

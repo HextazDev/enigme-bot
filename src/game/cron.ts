@@ -4,10 +4,11 @@ import cron from 'node-cron';
 type ScheduledTask = ReturnType<typeof cron.schedule>;
 import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, Client, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
+import { resolveSeasonConfig } from '../domain/season-config';
 import { ChannelHost, announce, boardChannel, enigmaChannel, getChannel } from '../discord/channels';
 import * as season from '../services/season';
 import { GameRuleError } from '../domain/types';
-import { getActiveInteractions, getActiveMode } from '../gamemodes/registry';
+import { getActiveInteractions } from '../gamemodes/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
 import { afterGameAction, withScheduledLock } from './transaction';
@@ -37,9 +38,9 @@ export function stopRestartTimer(): void {
 }
 
 const rolePing = () => (config.roleEnigmeId ? `<@&${config.roleEnigmeId}> ` : '');
-async function announceGhosts(client: ChannelHost, ghosts: string[]): Promise<void> {
+async function announceGhosts(client: ChannelHost, ghosts: string[], ghostAfterDays = 3): Promise<void> {
   for (const id of ghosts) {
-    await announce(client, `👻 **<@${id}>** ne donne plus de nouvelles depuis 3 tours et s'est transformé(e) en fantôme ! Son personnage est maintenant bloqué jusqu'à son possible réveil.`);
+    await announce(client, `👻 **<@${id}>** ne donne plus de nouvelles depuis ${ghostAfterDays} tours et s'est transformé(e) en fantôme ! Son personnage est maintenant bloqué jusqu'à son possible réveil.`);
   }
 }
 async function username(client: ChannelHost, id: string): Promise<string> {
@@ -92,8 +93,10 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
     return;
   }
   const plateau = await Plateau.findByPk(1);
-  const maxTours = getActiveMode(plateau).maxTours;
-  await announceGhosts(client, result.ghosts);
+  const cfg = resolveSeasonConfig(plateau);
+  const maxTours = cfg.season.maxTours;
+  const [r1, r2, r3, r4] = cfg.economy.enigmaRewards;
+  await announceGhosts(client, result.ghosts, cfg.season.ghostAfterDays);
   if (result.kind === 'enigma') {
     await afterGameAction(async () => {
       const channel = await enigmaChannel(client);
@@ -102,7 +105,7 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
           + '\n\n💡 *Des indices seront publiés à 18h, 19h et 20h.*'
           + '\n🎲 Utilisez `/deviner [votre réponse]` pour proposer une réponse au Maître du Jeu.'
           + '\n🪙 Chaque proposition rapporte **1 pièce** de participation (max 3/jour).'
-          + '\n⏰ **Récompenses :** 17h-18h → 10 pièces | 18h-19h → 7 pièces | 19h-20h → 4 pièces | 20h-21h → 2 pièces');
+          + `\n⏰ **Récompenses :** 17h-18h → ${r1} pièces | 18h-19h → ${r2} pièces | 19h-20h → ${r3} pièces | 20h-21h → ${r4} pièces`);
       } else console.warn('[WARN] Salon énigme indisponible : énigme publiée en base uniquement.');
       let lock = "⏰ **Fin du tour de jeu !** Le plateau est maintenant verrouillé jusqu'à 21h (résolution de l'énigme).\n";
       if (result.forgotten.length) {
@@ -127,7 +130,8 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
 export async function handleSaturday10hBets(client: ChannelHost, manual = false): Promise<boolean> {
   const { opened, ghosts } = await season.openBets();
   if (!opened) return false;
-  await announceGhosts(client, ghosts);
+  const ghostAfterDays = resolveSeasonConfig(await Plateau.findByPk(1)).season.ghostAfterDays;
+  await announceGhosts(client, ghosts, ghostAfterDays);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(season.BET_RUNNERS.map((name, index) =>
     new ButtonBuilder().setCustomId(ids.bet.encode(index)).setLabel(`Parier sur ${name}`).setStyle(ButtonStyle.Primary)));
   await announce(client, {

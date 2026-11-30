@@ -1,4 +1,5 @@
 import { record, strings, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
+import { validateSeasonConfig } from '../domain/season-config';
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
 import sequelize = require('./database');
 import { JsonObject, PendingAction } from '../domain/types';
@@ -61,6 +62,7 @@ export class Plateau extends Model<InferAttributes<Plateau>, InferCreationAttrib
   declare game_variant: CreationOptional<string>;
   declare game_map: CreationOptional<string>;
   declare mode_data: CreationOptional<JsonObject>;
+  declare season_config: CreationOptional<JsonObject | null>;
 }
 
 export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCreationAttributes<TourSnapshot>> {
@@ -316,6 +318,11 @@ Plateau.init({
   mode_data: {
     type: DataTypes.JSON,
     defaultValue: {},
+  },
+  season_config: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    defaultValue: null,
   }
 }, {
   sequelize,
@@ -391,7 +398,11 @@ Joueur.addHook('afterFind', result => {
 });
 Plateau.addHook('afterFind', result => {
   for (const plateau of Array.isArray(result) ? result : [result]) {
-    if (!(plateau instanceof Plateau) || !Object.hasOwn(plateau.dataValues, 'mode_data')) continue;
+    if (!(plateau instanceof Plateau)) continue;
+    if (Object.hasOwn(plateau.dataValues, 'season_config') && plateau.season_config !== null && plateau.season_config !== undefined) {
+      validateSeasonConfig(plateau.season_config);
+    }
+    if (!Object.hasOwn(plateau.dataValues, 'mode_data')) continue;
     const data = record(plateau.mode_data, 'données plateau');
     if (plateau.game_mode === 'ile_defis') parseIslandBoardData(data);
     else if (data.paris_ouverts !== undefined && typeof data.paris_ouverts !== 'boolean') throw new TypeError('État des paris invalide');

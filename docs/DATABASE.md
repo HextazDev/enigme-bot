@@ -24,6 +24,7 @@ erDiagram
     int position_etoile
     json pieges_actifs
     json mode_data
+    json season_config
   }
   tour_snapshots {
     int id PK
@@ -107,6 +108,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 | `game_variant` | STRING | défaut `"standard"` |
 | `game_map` | STRING | défaut `"night_sky"` |
 | `mode_data` | JSON | défaut `{}` |
+| `season_config` | JSON | nullable, défaut `null`, migration 005 |
 
 ### `tour_snapshots`
 
@@ -138,14 +140,15 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 
 ## Formats JSON et invariants
 
-- `inventaire` : tableau de **noms affichés** d’objets, ex. `["🍄 Champignon"]`. Les achats limitent à trois objets ; cette limite n’est pas un CHECK SQL.
+- `inventaire` : tableau de **noms affichés** d’objets, ex. `["🍄 Champignon"]`. La taille max est pilotée par `SeasonConfig.economy.inventoryLimit` (3 par défaut, borné à 1..5) ; cette limite n’est pas un CHECK SQL.
 - `boutique_du_jour` : tableau d’identifiants du catalogue, ex. `["champignon", "cle"]`.
 - `pieges_actifs` : objets `{ position, type, poseur }`, où `type` vaut `pieces` ou `etoile` et `poseur` est un identifiant Discord.
-- `blocs_caches` : positions par récompense (`etoile`, `pieces_20`, `pieces_10`, `pieces_5`), `-1` indique une récompense consommée.
+- `blocs_caches` : positions par récompense (`etoile`, `pieces_20`, `pieces_10`, `pieces_5`), `-1` indique une récompense consommée (`{}` si `events.hiddenBlocks` est désactivé).
 - `enigme_gagnants` : entrées contenant `discord_id`, `tranche` et, pour Mario Party, `pieces`.
 - `action_en_attente` : choix bloquant le déplacement, `{ type, case, token }` et, pour un Portail, `target` (case du portail). Types Mario Party : `etoile`, `boutique`, `boo`, `intersection` ; île : `intersection`, `portail`, `cascade`, `liane`, `dragon`. `null` hors attente. Une résolution exige le même `type` sur la même `case` ; une expiration exige le même `token`.
 - `joueurs.mode_data` : Mario Party `{}` ; île `{ bonus_de: 'none' | 'gold' | 'silver' | 'bronze' | 'chocolat', double_lancer: boolean }` (`double_lancer` est recalculé à chaque lancer).
 - `plateau.mode_data` : Mario Party `{ paris_ouverts?: boolean }` (paris du samedi) ; île `{ portails_ouverts: number[], cascade_desactivee: boolean, gagnants_dragon: string[] }`. Remis à `{}` par `/admin start`. Lu via `boardData()` côté île, qui ignore les valeurs mal typées.
+- `plateau.season_config` : contrat `SeasonConfig` (`src/domain/season-config.ts`) validé au chargement (`afterFind`) et à l’écriture (`validateSeasonConfig`). Sections : `preset`, `season` (`maxTours`, `ghostAfterDays`, `bonusStarsCount`, `enabledBonusStars`), `economy` (`starPrice`, `booStarPrice`, `blueCoins`, `redCoins`, `inventoryLimit`, `enigmaRewards`), `items` (map `itemKey -> { enabled, price?, sundayOnly? }`), `events` (`hiddenBlocks`, `saturdayBets`, `sundayBlackMarket`, `bowser`, `coupDuSort`). `null` retombe sur `DEFAULT_SEASON_CONFIG` (`standard`).
 - `autres_joueurs_snapshot` : copies partielles des autres joueurs (`discord_id`, pièces, étoiles, inventaire, position). Les statistiques et l’intégralité de `mode_data` ne sont pas restaurées par ce mécanisme historique.
 
 Réassigner les tableaux/objets JSON lors des modifications ou signaler explicitement `.changed(champ, true)`. Un type compilé ne valide pas automatiquement le JSON déjà stocké. Muter un objet puis le réassigner à lui-même ne suffit pas : Sequelize compare les références (cause historique des portails et victoires au Dragon jamais sauvegardés, voir DB-04).
@@ -157,6 +160,8 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `001-baseline` : crée une base vide ou adopte une base contenant les colonnes attendues, sans effacer de données.
 - `002-persist-direction` : ajoute la direction persistante aux joueurs et snapshots, puis l’index des snapshots.
 - `003-pending-action` : ajoute `joueurs.action_en_attente` (choix en attente persistant).
+- `004-complete-snapshots` : ajoute les colonnes de snapshot complètes (`mode_data`, `boutique_du_jour`, `stat_*`, `plateau_mode_data`).
+- `005-season-config` : ajoute `plateau.season_config` (configuration JSON de saison et catalogue d’objets).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).

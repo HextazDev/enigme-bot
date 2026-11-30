@@ -1,6 +1,7 @@
 import { at } from '../domain/types';
 import { Op, Transaction } from 'sequelize';
 import { Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
+import { resolveSeasonConfig } from '../domain/season-config';
 import { GameRuleError, Random, pick } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { getActiveMode } from '../gamemodes/registry';
@@ -12,13 +13,15 @@ export const BET_RUNNERS = ['Yoshi Vert', 'Yoshi Rouge', 'Yoshi Bleu', 'Yoshi Ja
 const FREE_BET = 3;
 const MAX_BET = 30;
 
-export function isSeasonActive(plateau: Pick<Plateau, 'tour' | 'enigme_status'> | null | undefined): boolean {
+export function isSeasonActive(plateau: (Pick<Plateau, 'tour' | 'enigme_status'> & { season_config?: unknown }) | null | undefined): boolean {
   if (!plateau || plateau.enigme_status === 'season_ended') return false;
-  return plateau.tour > 0 && plateau.tour < MAX_TOURS;
+  const maxTours = resolveSeasonConfig(plateau).season.maxTours;
+  return plateau.tour > 0 && plateau.tour < maxTours;
 }
 /** Saturday board closes once bets open (10h Paris) or explicitly via mode_data.paris_ouverts; Friday's turn stays playable until 10h. */
-export function isSaturdayClosed(plateau: Pick<Plateau, 'mode_data'>, now: Date = gameNow()): boolean {
+export function isSaturdayClosed(plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown }, now: Date = gameNow()): boolean {
   if (plateau.mode_data.paris_ouverts === true) return true;
+  if (!resolveSeasonConfig(plateau).events.saturdayBets) return false;
   const { weekday, hour } = parisClock(now);
   return weekday === 6 && hour >= 10;
 }
@@ -37,20 +40,22 @@ function hasBets(plateau: Plateau): boolean {
 }
 /** Bets can open once a season has been started (including tour 0 after /admin start), unless an enigma is active or the season is over. */
 export function canOpenBets(plateau: Plateau | null | undefined): plateau is Plateau {
-  if (!plateau || plateau.enigme_status === 'season_ended' || plateau.enigme_status === 'active' || plateau.tour >= MAX_TOURS) return false;
+  if (!plateau || plateau.enigme_status === 'season_ended' || plateau.enigme_status === 'active') return false;
+  const cfg = resolveSeasonConfig(plateau);
+  if (!cfg.events.saturdayBets || plateau.tour >= cfg.season.maxTours) return false;
   return hasBets(plateau);
 }
 function run<T>(action: (transaction: Transaction) => Promise<T>): Promise<T> {
   return withGameLock('season', () => sequelize.transaction(action), true);
 }
 
-/** Players who did not play this turn get one inactive day; the third makes them a ghost. Returns the new ghosts. */
-export function applyGhostRules(players: Joueur[]): string[] {
+/** Players who did not play this turn get one inactive day; reaching ghostAfterDays makes them a ghost. Returns the new ghosts. */
+export function applyGhostRules(players: Joueur[], ghostAfterDays = 3): string[] {
   const ghosts: string[] = [];
   for (const j of players) {
     if (!j.a_joue_ce_tour) {
       j.jours_inactifs += 1;
-      if (j.jours_inactifs >= 3 && !j.est_fantome) { j.est_fantome = true; ghosts.push(j.discord_id); }
+      if (j.jours_inactifs >= ghostAfterDays && !j.est_fantome) { j.est_fantome = true; ghosts.push(j.discord_id); }
     } else j.jours_inactifs = 0;
     j.a_joue_ce_tour = false;
   }
@@ -73,14 +78,16 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status === 'season_ended') return { kind: 'skip' };
-    if (plateau.tour >= MAX_TOURS) return { kind: 'end_season' };
+    const cfg = resolveSeasonConfig(plateau);
+    const maxTours = cfg.season.maxTours;
+    if (plateau.tour >= maxTours) return { kind: 'end_season' };
     if (plateau.game_mode === 'ile_defis' && Array.isArray(plateau.mode_data.gagnants_dragon) && plateau.mode_data.gagnants_dragon.length) return { kind: 'end_season' };
     const programmed = plateau.enigme_status === 'programmee' && !!plateau.enigme_text;
     if (plateau.tour === 0 && !programmed) return { kind: 'skip' };
     const players = await Joueur.findAll({ transaction });
     if (programmed) {
       const forgotten = players.filter(j => j.a_le_droit_de_jouer).map(j => j.discord_id);
-      const ghosts = applyGhostRules(players);
+      const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
       for (const j of players) {
         j.a_le_droit_de_jouer = false;
         j.a_trouve_enigme = false;
@@ -98,7 +105,7 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
       return { kind: 'enigma', tour: plateau.tour, text: plateau.enigme_text ?? '', forgotten, ghosts };
     }
     if (!players.length) return { kind: 'skip' };
-    const ghosts = applyGhostRules(players);
+    const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
     for (const j of players) {
       if (!j.est_fantome) j.a_le_droit_de_jouer = true;
       j.a_trouve_enigme = false;
@@ -109,7 +116,7 @@ export async function dailyTransition(now: Date = gameNow()): Promise<Transition
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
     await plateau.save({ transaction });
-    return { kind: 'no_enigma', tour: plateau.tour, ghosts, seasonOver: plateau.tour >= MAX_TOURS };
+    return { kind: 'no_enigma', tour: plateau.tour, ghosts, seasonOver: plateau.tour >= maxTours };
   });
 }
 
@@ -119,6 +126,8 @@ export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: 
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || !isSeasonActive(plateau) || !hasBets(plateau)) return { opened: false, tour: plateau?.tour ?? 0, seasonOver: false };
+    const cfg = resolveSeasonConfig(plateau);
+    if (!cfg.events.sundayBlackMarket) return { opened: false, tour: plateau.tour, seasonOver: false };
     if (plateau.mode_data.marche_noir_date === today) return { opened: false, tour: plateau.tour, seasonOver: false };
     for (const j of await Joueur.findAll({ transaction })) {
       j.a_le_droit_de_jouer = !j.est_fantome;
@@ -129,7 +138,7 @@ export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: 
     plateau.enigme_resolue = true;
     plateau.mode_data = { ...plateau.mode_data, marche_noir_date: today };
     await plateau.save({ transaction });
-    return { opened: true, tour: plateau.tour, seasonOver: plateau.tour >= MAX_TOURS };
+    return { opened: true, tour: plateau.tour, seasonOver: plateau.tour >= cfg.season.maxTours };
   });
 }
 
@@ -139,8 +148,9 @@ export async function openBets(): Promise<{ opened: boolean; ghosts: string[] }>
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!canOpenBets(plateau)) return { opened: false, ghosts: [] };
     if (plateau.mode_data.paris_ouverts === true) return { opened: false, ghosts: [] };
+    const cfg = resolveSeasonConfig(plateau);
     const players = await Joueur.findAll({ transaction });
-    const ghosts = applyGhostRules(players);
+    const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
     for (const j of players) {
       j.a_le_droit_de_jouer = false;
       j.pari_coureurId = null;
