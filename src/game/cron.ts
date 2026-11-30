@@ -117,12 +117,17 @@ async function notifyLowStock(client: ChannelHost, lowStock: season.LowStockAler
         : '';
     const headline = lowStock.remaining === 0
       ? "🚨 **STOCK D'ÉNIGMES VIDE !**"
-      : "⚠️ **Stock d'énigmes bas !**";
+      : lowStock.reserveEmpty
+        ? "🚨 **RÉSERVE EN STOCK VIDE !**"
+        : "⚠️ **Stock d'énigmes bas !**";
+    const details = lowStock.reserveEmpty && lowStock.remaining > 0
+      ? `Aucune énigme n'était disponible pour aujourd'hui (**0** en réserve \`en_stock\`, **${lowStock.remaining}** planifiée(s) pour d'autres dates ; seuil d'alerte : **${lowStock.threshold}**).`
+      : `Il reste **${lowStock.remaining}** énigme(s) disponible(s) en banque (seuil d'alerte : **${lowStock.threshold}**).`;
     await channel.send(
-      `${mention}${headline}\nIl reste **${lowStock.remaining}** énigme(s) disponible(s) en banque (seuil d'alerte : **${lowStock.threshold}**).`
+      `${mention}${headline}\n${details}`
       + '\nUtilisez `/admin banque ajouter` ou `/admin programmer_enigme` pour alimenter la réserve.',
     );
-    console.log(`[CRON] Alerte stock bas envoyée (${lowStock.remaining}/${lowStock.threshold}).`);
+    console.log(`[CRON] Alerte stock bas envoyée (${lowStock.remaining}/${lowStock.threshold}${lowStock.reserveEmpty ? ', reserveEmpty=true' : ''}).`);
   });
 }
 

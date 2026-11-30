@@ -51,6 +51,11 @@ export interface GuessEvaluation {
   autoValidated: boolean;
 }
 
+export interface EnigmaBoardMirror {
+  text: string;
+  hints: [string | null, string | null, string | null];
+}
+
 export interface EnigmaFormat<TPayload extends JsonObject = JsonObject> {
   readonly id: string;
   readonly label: string;
@@ -64,6 +69,7 @@ export interface EnigmaFormat<TPayload extends JsonObject = JsonObject> {
     guess: string,
     enigma: { payload: TPayload; reponse_principale: string; synonymes_acceptes: readonly string[] },
   ): GuessEvaluation;
+  extractMirror?(payload: TPayload): EnigmaBoardMirror;
 }
 
 const CONFIG_OVERRIDE_KEYS = new Set(['enigmaRewards']);

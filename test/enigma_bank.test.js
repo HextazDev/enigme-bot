@@ -661,4 +661,182 @@ test('ENIG-07/ENIG-08: deleteEnigmaFromBank refuses active enigma, late validate
   }
 });
 
+test('ENIG-08 (regression): startSeason closes active enigma, skipEnigma unschedules programmee enigma, and dailyTransition skips when already active', async () => {
+  await setup({ tour: 3, enigme_status: 'finished' });
+  await Joueur.create({ discord_id: 'p1', a_joue_ce_tour: true });
+  const stock1 = await Enigme.create({
+    titre: 'Enigme 1',
+    type: 'texte',
+    payload: { enonce: 'Q1 ?', indices: [null, null, null], autoValidate: false },
+    reponse_principale: 'r1',
+    synonymes_acceptes: [],
+    statut: 'en_stock',
+  });
+  const stock2 = await Enigme.create({
+    titre: 'Enigme 2',
+    type: 'texte',
+    payload: { enonce: 'Q2 ?', indices: [null, null, null], autoValidate: false },
+    reponse_principale: 'r2',
+    synonymes_acceptes: [],
+    statut: 'en_stock',
+  });
+
+  // Activate stock1
+  const first = await seasonService.dailyTransition(WED_17H00, () => 0);
+  assert.equal(first.kind, 'enigma');
+  assert.equal(first.enigmaId, stock1.id);
+
+  // Re-triggering dailyTransition while active must skip without orphaning stock1 or consuming stock2
+  const dup = await seasonService.dailyTransition(WED_17H00, () => 0);
+  assert.equal(dup.kind, 'skip');
+  assert.equal((await Enigme.findByPk(stock1.id)).statut, 'active');
+  assert.equal((await Enigme.findByPk(stock2.id)).statut, 'en_stock');
+
+  // startSeason while an enigma is active transitions it to terminee so it is never stuck active
+  await adminService.startSeason('mario_party', 'standard', 'night_sky', () => 0);
+  assert.equal((await Enigme.findByPk(stock1.id)).statut, 'terminee');
+  assert.equal((await Plateau.findByPk(1)).active_enigme_id, null);
+  await enigmaService.deleteEnigmaFromBank(stock1.id);
+  assert.equal(await Enigme.findByPk(stock1.id), null);
+
+  // programEnigma mirrors trimmed text/hints, and skipEnigma restores linked planifiee back to en_stock
+  const programmed = await enigmaService.programEnigma({
+    text: '  Question avec espaces  ',
+    answer: '  rep  ',
+    hints: ['  h1  ', '   ', null],
+  }, new Date('2026-10-07T12:00:00Z'));
+  const boardBeforeSkip = await Plateau.findByPk(1);
+  assert.equal(boardBeforeSkip.enigme_text, 'Question avec espaces');
+  assert.equal(boardBeforeSkip.enigme_indice1, 'h1');
+  assert.equal(boardBeforeSkip.enigme_indice2, null);
+
+  await adminService.skipEnigma();
+  const boardAfterSkip = await Plateau.findByPk(1);
+  assert.equal(boardAfterSkip.active_enigme_id, null);
+  assert.equal(boardAfterSkip.enigme_status, 'finished');
+  const restored = await Enigme.findByPk(programmed.enigmaId);
+  assert.equal(restored.statut, 'en_stock');
+  assert.equal(restored.date_programmee, null);
+});
+
+test('ENIG-08 (regression): expired planifiee do not inflate stock, future planifiee sort before en_stock, and no_enigma reports reserveEmpty accurately', async () => {
+  await setup({ tour: 4, enigme_status: 'finished' });
+  await Joueur.create({ discord_id: 'p1', a_joue_ce_tour: true });
+
+  // 1 expired planifiee (yesterday) + 4 future planifiee (> default threshold 3), 0 en_stock
+  await Enigme.create({
+    titre: 'Expirée',
+    type: 'texte',
+    payload: { enonce: 'Old', indices: [null, null, null], autoValidate: false },
+    reponse_principale: 'old',
+    synonymes_acceptes: [],
+    statut: 'planifiee',
+    date_programmee: '2026-10-06',
+  });
+  for (let i = 1; i <= 4; i++) {
+    await Enigme.create({
+      titre: `Future ${i}`,
+      type: 'texte',
+      payload: { enonce: `F${i}`, indices: [null, null, null], autoValidate: false },
+      reponse_principale: `f${i}`,
+      synonymes_acceptes: [],
+      statut: 'planifiee',
+      date_programmee: `2026-10-1${i}`,
+    });
+  }
+
+  // dailyTransition on WED_17H00 has neither today's planifiee nor en_stock -> no_enigma with reserveEmpty: true & honest remaining: 4
+  const noEnigma = await seasonService.dailyTransition(WED_17H00, () => 0);
+  assert.equal(noEnigma.kind, 'no_enigma');
+  assert.deepEqual(noEnigma.lowStock, { remaining: 4, threshold: 3, reserveEmpty: true });
+
+  // Add 16 en_stock entries: getEnigmaBankSummary must still put the 4 upcoming planifiee FIRST (not buried by SQLite NULLS FIRST)
+  for (let i = 1; i <= 16; i++) {
+    await Enigme.create({
+      titre: `Stock #${i}`,
+      type: 'texte',
+      payload: { enonce: `S${i}`, indices: [null, null, null], autoValidate: false },
+      reponse_principale: `s${i}`,
+      synonymes_acceptes: [],
+      statut: 'en_stock',
+    });
+  }
+
+  const summary = await enigmaService.getEnigmaBankSummary(3, WED_17H00);
+  assert.equal(summary.planifiees, 4);
+  assert.equal(summary.expiredPlanifiees, 1);
+  assert.equal(summary.enStock, 16);
+  assert.equal(summary.available, 20);
+  assert.equal(summary.upcoming.length, 15);
+  assert.deepEqual(
+    summary.upcoming.slice(0, 4).map(item => item.statut),
+    ['planifiee', 'planifiee', 'planifiee', 'planifiee'],
+  );
+  assert.equal(summary.upcoming[0].date_programmee, '2026-10-11');
+  assert.equal(summary.upcoming[4].statut, 'en_stock');
+});
+
+test('ENIG-06/ENIG-07 (regression): corrupted payload throws TypeError in afterFind, enonce > 1500 chars rejected, and auto-validation isolates channel failure from player reply', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: WED_17H30 });
+  await setup({ tour: 3, enigme_status: 'active', enigme_text: 'Q ?', enigme_reponse: 'Soleil' });
+
+  // Overlong enonce rejected before DB persistence (protects Discord 2000-char limit)
+  assert.throws(
+    () => texteFormat.validatePayload({ enonce: 'a'.repeat(1501), indices: [null, null, null], autoValidate: false }),
+    code('PAYLOAD'),
+  );
+
+  // Corrupted payload in SQLite triggers TypeError (not GameRuleError) on afterFind
+  await sequelize.query(
+    "INSERT INTO enigmes (titre, type, payload, reponse_principale, synonymes_acceptes, statut) VALUES ('Corrupt', 'texte', '{\"bad\":true}', 'rep', '[]', 'brouillon')",
+  );
+  await assert.rejects(
+    Enigme.findOne({ where: { titre: 'Corrupt' } }),
+    err => err instanceof TypeError,
+  );
+  await sequelize.query("DELETE FROM enigmes WHERE titre = 'Corrupt'");
+
+  // Auto-validation with failing enigmaChannel.send still delivers player's editReply under handleInteraction
+  const enigme = await Enigme.create({
+    titre: 'Auto',
+    type: 'texte',
+    payload: { enonce: 'Q ?', indices: [null, null, null], autoValidate: true },
+    reponse_principale: 'Soleil',
+    synonymes_acceptes: [],
+    statut: 'active',
+  });
+  await Plateau.update({ active_enigme_id: enigme.id }, { where: { id: 1 } });
+  await Joueur.create({ discord_id: 'p_auto', pieces: 0 });
+
+  const calls = [];
+  const interaction = {
+    commandName: 'deviner',
+    user: { id: 'p_auto', username: 'AutoPlayer' },
+    client: {
+      channels: { fetch: async () => ({ send: async () => { throw new Error('Discord channel down'); } }) },
+      users: { fetch: async () => ({ send: async () => {} }) },
+    },
+    deferred: false,
+    replied: false,
+    options: { getString: () => 'soleil', getSubcommandGroup: () => null, getSubcommand: () => null },
+    isRepliable: () => true,
+    isMessageComponent: () => false,
+    isChatInputCommand: () => true,
+    isButton: () => false,
+    isStringSelectMenu: () => false,
+    isModalSubmit: () => false,
+    deferReply: async function (payload) { this.deferred = true; calls.push(['defer', payload]); },
+    reply: async function (payload) { this.replied = true; calls.push(['reply', payload]); },
+    editReply: async payload => { calls.push(['edit', payload]); },
+    followUp: async payload => { calls.push(['follow', payload]); },
+  };
+  const dispatch = createDispatcher(new Collection([['deviner', devinerCmd]]));
+  await handleInteraction(interaction, dispatch);
+
+  const edited = calls.find(([kind]) => kind === 'edit');
+  assert.ok(edited, 'Player editReply must still be delivered even if public channel.send fails');
+  assert.match(String(edited[1].content ?? edited[1]), /validée automatiquement/i);
+  assert.equal((await Joueur.findByPk('p_auto')).a_trouve_enigme, true);
+});
+
 test.after(() => sequelize.close());

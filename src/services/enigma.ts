@@ -65,7 +65,12 @@ export function resolveEffectiveRewards(
   return resolveSeasonConfig(plateau).economy.enigmaRewards;
 }
 
-export async function finishEnigma() {
+export interface FinishedEnigma {
+  plateau: Plateau;
+  activeEnigme: Enigme | null;
+}
+
+export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> {
   return withGameLock('enigma', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status !== 'active') return null;
@@ -81,8 +86,9 @@ export async function finishEnigma() {
         }
       }
     }
+    let activeEnigme: Enigme | null = null;
     if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
-      const activeEnigme = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
+      activeEnigme = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
       if (activeEnigme && activeEnigme.statut === 'active') {
         activeEnigme.statut = 'terminee';
         await activeEnigme.save({ transaction });
@@ -93,8 +99,13 @@ export async function finishEnigma() {
     await plateau.save({ transaction });
     await Joueur.update({ a_le_droit_de_jouer: true }, { where: { est_fantome: false }, transaction });
     await Joueur.update({ a_le_droit_de_jouer: false }, { where: { est_fantome: true }, transaction });
-    return plateau;
+    return { plateau, activeEnigme };
   }), true);
+}
+
+export async function finishEnigma(): Promise<Plateau | null> {
+  const closed = await finishEnigmaWithDetails();
+  return closed?.plateau ?? null;
 }
 
 export interface EnigmaInput {
@@ -124,6 +135,9 @@ export async function programEnigma(input: EnigmaInput, now: Date = gameNow()): 
     indices: input.hints,
     autoValidate,
   });
+  const mirrored = texteFormat.extractMirror
+    ? texteFormat.extractMirror(payload)
+    : { text: input.text.trim(), hints: input.hints };
 
   return withGameLock('mj', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
@@ -134,7 +148,7 @@ export async function programEnigma(input: EnigmaInput, now: Date = gameNow()): 
     }
     const pub = nextPublication(now, planning);
     const targetDate = parisDateKey(pub.nextPublication);
-    const title = deriveTitle(input.text, input.title);
+    const title = deriveTitle(mirrored.text, input.title);
     const trimmedAnswer = input.answer.trim();
 
     let linked: Enigme | null = null;
@@ -172,11 +186,11 @@ export async function programEnigma(input: EnigmaInput, now: Date = gameNow()): 
     delete nextModeData.propositions_jugees;
     Object.assign(plateau, {
       active_enigme_id: linked.id,
-      enigme_text: input.text,
+      enigme_text: mirrored.text,
       enigme_reponse: trimmedAnswer,
-      enigme_indice1: input.hints[0],
-      enigme_indice2: input.hints[1],
-      enigme_indice3: input.hints[2],
+      enigme_indice1: mirrored.hints[0],
+      enigme_indice2: mirrored.hints[1],
+      enigme_indice3: mirrored.hints[2],
       enigme_status: 'programmee',
       enigme_publiee: false,
       indice1_publie: false,
@@ -458,6 +472,7 @@ export interface EnigmaBankItemSummary {
 export interface EnigmaBankSummary {
   enStock: number;
   planifiees: number;
+  expiredPlanifiees: number;
   brouillons: number;
   actives: number;
   terminees: number;
@@ -467,52 +482,74 @@ export interface EnigmaBankSummary {
   upcoming: EnigmaBankItemSummary[];
 }
 
+const MAX_BANK_UPCOMING = 15;
+
 /** Read-only summary of the enigma bank (never exposes secret answers or synonyms). */
-export async function getEnigmaBankSummary(threshold: number = config.seuilStockAlerte): Promise<EnigmaBankSummary> {
-  const rows = await Enigme.findAll({
-    attributes: ['id', 'titre', 'type', 'statut', 'date_programmee'],
-    order: [['date_programmee', 'ASC'], ['id', 'ASC']],
-  });
-  let enStock = 0;
-  let planifiees = 0;
-  let brouillons = 0;
-  let actives = 0;
-  let terminees = 0;
-  const upcoming: EnigmaBankItemSummary[] = [];
-  for (const row of rows) {
-    if (row.statut === 'en_stock') enStock += 1;
-    else if (row.statut === 'planifiee') planifiees += 1;
-    else if (row.statut === 'brouillon') brouillons += 1;
-    else if (row.statut === 'active') actives += 1;
-    else if (row.statut === 'terminee') terminees += 1;
-    if (row.statut === 'planifiee' || row.statut === 'en_stock') {
-      upcoming.push({
-        id: row.id,
-        titre: row.titre,
-        type: row.type,
-        statut: row.statut,
-        date_programmee: row.date_programmee,
-      });
-    }
-  }
+export async function getEnigmaBankSummary(
+  threshold: number = config.seuilStockAlerte,
+  now: Date = gameNow(),
+): Promise<EnigmaBankSummary> {
+  const todayKey = parisDateKey(now);
+  const [enStock, planifiees, expiredPlanifiees, brouillons, actives, terminees, plannedRows] = await Promise.all([
+    Enigme.count({ where: { statut: 'en_stock' } }),
+    Enigme.count({ where: { statut: 'planifiee', date_programmee: { [Op.gte]: todayKey } } }),
+    Enigme.count({ where: { statut: 'planifiee', date_programmee: { [Op.lt]: todayKey } } }),
+    Enigme.count({ where: { statut: 'brouillon' } }),
+    Enigme.count({ where: { statut: 'active' } }),
+    Enigme.count({ where: { statut: 'terminee' } }),
+    Enigme.findAll({
+      attributes: ['id', 'titre', 'type', 'statut', 'date_programmee'],
+      where: { statut: 'planifiee', date_programmee: { [Op.gte]: todayKey } },
+      order: [['date_programmee', 'ASC'], ['id', 'ASC']],
+      limit: MAX_BANK_UPCOMING,
+    }),
+  ]);
+
+  const remainingSlots = MAX_BANK_UPCOMING - plannedRows.length;
+  const stockRows = remainingSlots > 0
+    ? await Enigme.findAll({
+        attributes: ['id', 'titre', 'type', 'statut', 'date_programmee'],
+        where: { statut: 'en_stock' },
+        order: [['id', 'ASC']],
+        limit: remainingSlots,
+      })
+    : [];
+
+  const upcoming: EnigmaBankItemSummary[] = [...plannedRows, ...stockRows].map(row => ({
+    id: row.id,
+    titre: row.titre,
+    type: row.type,
+    statut: row.statut,
+    date_programmee: row.date_programmee,
+  }));
+
   const available = enStock + planifiees;
   return {
     enStock,
     planifiees,
+    expiredPlanifiees,
     brouillons,
     actives,
     terminees,
     available,
     threshold,
     isLow: available <= threshold,
-    upcoming: upcoming.slice(0, 15),
+    upcoming,
   };
 }
 
-/** Count remaining available enigmas (en_stock + planifiee) inside an existing SQL transaction. */
-export async function countAvailableBankEnigmas(transaction: Transaction): Promise<number> {
+/** Count remaining available enigmas (en_stock + planifiee for today or later) inside an existing SQL transaction. */
+export async function countAvailableBankEnigmas(
+  transaction: Transaction,
+  todayKey: string = parisDateKey(gameNow()),
+): Promise<number> {
   return Enigme.count({
-    where: { statut: { [Op.in]: ['en_stock', 'planifiee'] } },
+    where: {
+      [Op.or]: [
+        { statut: 'en_stock' },
+        { statut: 'planifiee', date_programmee: { [Op.gte]: todayKey } },
+      ],
+    },
     transaction,
   });
 }

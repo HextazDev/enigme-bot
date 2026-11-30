@@ -22,8 +22,8 @@ const config = {
     roleEnigmeId: process.env.ROLE_ENIGME_ID,
     roleConcepteurEnigmeId: process.env.ROLE_CONCEPTEUR_ENIGME_ID || '',
     alertChannelId: process.env.ALERT_CHANNEL_ID || '',
-    seuilStockAlerte: process.env.SEUIL_STOCK_ALERTE !== undefined && process.env.SEUIL_STOCK_ALERTE !== ''
-      ? Number(process.env.SEUIL_STOCK_ALERTE)
+    seuilStockAlerte: process.env.SEUIL_STOCK_ALERTE?.trim()
+      ? Number(process.env.SEUIL_STOCK_ALERTE.trim())
       : 3,
     // Optional Discord role given to the season winner (configured per instance).
     winnerRoleId: process.env.WINNER_ROLE_ID || '',

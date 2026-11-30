@@ -43,9 +43,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       } else {
         console.warn('[WARN] Salon énigme indisponible pour annoncer une auto-validation.');
       }
-      await interaction.editReply({
-        content: `🎉 **Bravo ! Ta réponse a été validée automatiquement !**\nRécompense : **${reward}** *(tranche ${validated.tranche})*${guess.coinGranted ? '\n🪙 *+1 pièce de participation !*' : ''}`,
-      });
+    });
+    await editReply(interaction, {
+      content: `🎉 **Bravo ! Ta réponse a été validée automatiquement !**\nRécompense : **${reward}** *(tranche ${validated.tranche})*${guess.coinGranted ? '\n🪙 *+1 pièce de participation !*' : ''}`,
     });
     return;
   }

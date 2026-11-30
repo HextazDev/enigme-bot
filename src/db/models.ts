@@ -668,8 +668,17 @@ Enigme.addHook('afterFind', result => {
     if (Object.hasOwn(enigme.dataValues, 'config_override')) validateConfigOverride(enigme.config_override, true);
     if (Object.hasOwn(enigme.dataValues, 'payload') && Object.hasOwn(enigme.dataValues, 'type')) {
       const format = getEnigmaFormat(enigme.type);
-      if (format) format.validatePayload(enigme.payload);
-      else record(enigme.payload, 'payload énigme');
+      if (format) {
+        try {
+          format.validatePayload(enigme.payload);
+        } catch (error) {
+          throw error instanceof TypeError
+            ? error
+            : new TypeError(error instanceof Error ? error.message : 'Payload énigme invalide.');
+        }
+      } else {
+        record(enigme.payload, 'payload énigme');
+      }
     }
   }
 });

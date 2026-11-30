@@ -18,7 +18,7 @@ import {
 } from '../domain/schedule';
 import { at, JsonObject } from '../domain/types';
 import { Transaction } from 'sequelize';
-import { Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
+import { Enigme, Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
 import { GameRuleError, Random, isTrap } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { getActiveBoardCases, getActiveMode, getMode } from '../gamemodes/registry';
@@ -65,6 +65,7 @@ export async function startSeason(
   return run(async transaction => {
     await Joueur.destroy({ where: {}, transaction });
     await TourSnapshot.destroy({ where: {}, transaction });
+    await Enigme.update({ statut: 'terminee' }, { where: { statut: 'active' }, transaction });
     const values = {
       position_etoile: star, pieges_actifs: [], tour: 0, enigme_resolue: true, enigme_status: 'finished',
       active_enigme_id: null,
@@ -264,6 +265,24 @@ export async function skipEnigma(): Promise<{ tour: number; maxTours: number }> 
       const closeHour = resolvePlanning(plateau).enigma.closeHour;
       throw new GameRuleError('ACTIVE', `Une énigme est en cours : attends sa clôture à ${formatHour(closeHour)}.`);
     }
+    if (plateau.enigme_status === 'programmee') {
+      if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
+        const linked = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
+        if (linked && linked.statut === 'planifiee') {
+          linked.statut = 'en_stock';
+          linked.date_programmee = null;
+          await linked.save({ transaction });
+        }
+      }
+      Object.assign(plateau, {
+        enigme_text: null,
+        enigme_reponse: null,
+        enigme_indice1: null,
+        enigme_indice2: null,
+        enigme_indice3: null,
+      });
+    }
+    plateau.active_enigme_id = null;
     plateau.tour += 1;
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';

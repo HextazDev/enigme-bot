@@ -82,6 +82,7 @@ function resetDaily(j: Joueur): void {
 export interface LowStockAlert {
   remaining: number;
   threshold: number;
+  reserveEmpty?: boolean;
 }
 
 export type Transition =
@@ -117,7 +118,7 @@ export type Transition =
 export async function dailyTransition(now: Date = gameNow(), random: Random = Math.random): Promise<Transition> {
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
-    if (!plateau || plateau.enigme_status === 'season_ended') return { kind: 'skip' };
+    if (!plateau || plateau.enigme_status === 'season_ended' || plateau.enigme_status === 'active') return { kind: 'skip' };
     const cfg = resolveSeasonConfig(plateau);
     const planning = resolvePlanning(plateau);
     const maxTours = cfg.season.maxTours;
@@ -183,15 +184,10 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
         await selectedBank.save({ transaction });
 
         mirroredAnswer = selectedBank.reponse_principale;
-        if (enigmaType === 'texte') {
-          const enonce = typeof enigmaPayload.enonce === 'string' ? enigmaPayload.enonce : selectedBank.titre;
-          const indices = Array.isArray(enigmaPayload.indices) ? enigmaPayload.indices : [null, null, null];
-          mirroredText = enonce;
-          mirroredHints = [
-            typeof indices[0] === 'string' ? indices[0] : null,
-            typeof indices[1] === 'string' ? indices[1] : null,
-            typeof indices[2] === 'string' ? indices[2] : null,
-          ];
+        if (format.extractMirror) {
+          const mirror = format.extractMirror(enigmaPayload);
+          mirroredText = mirror.text;
+          mirroredHints = mirror.hints;
         } else {
           mirroredText = selectedBank.titre;
           mirroredHints = [null, null, null];
@@ -236,7 +232,7 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
       await plateau.save({ transaction });
 
       const rewards = resolveEffectiveRewards(plateau, selectedBank);
-      const remaining = await countAvailableBankEnigmas(transaction);
+      const remaining = await countAvailableBankEnigmas(transaction, todayKey);
       const lowStock: LowStockAlert | null = remaining <= threshold ? { remaining, threshold } : null;
 
       return {
@@ -271,10 +267,10 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
     plateau.active_enigme_id = null;
     await plateau.save({ transaction });
 
-    const remaining = await countAvailableBankEnigmas(transaction);
-    const lowStock: LowStockAlert | null = remaining <= threshold
-      ? { remaining, threshold }
-      : { remaining: 0, threshold };
+    const remaining = await countAvailableBankEnigmas(transaction, todayKey);
+    const lowStock: LowStockAlert = remaining === 0
+      ? { remaining: 0, threshold }
+      : { remaining, threshold, reserveEmpty: true };
 
     return {
       kind: 'no_enigma',

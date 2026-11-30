@@ -8,6 +8,8 @@ export interface TexteEnigmaPayload extends JsonObject {
   autoValidate: boolean;
 }
 
+export const MAX_TEXTE_ENONCE_LENGTH = 1500;
+
 const PAYLOAD_KEYS = new Set(['enonce', 'indices', 'autoValidate']);
 const LEADING_ARTICLES = new Set([
   'le', 'la', 'les', 'l', 'un', 'une', 'des', 'du', 'de', 'd', 'au', 'aux',
@@ -51,6 +53,10 @@ function validateTextePayload(raw: unknown): TexteEnigmaPayload {
   if (typeof obj.enonce !== 'string' || !obj.enonce.trim()) {
     throw new GameRuleError('PAYLOAD', "L'énoncé de l'énigme texte est obligatoire.");
   }
+  const enonce = obj.enonce.trim();
+  if (enonce.length > MAX_TEXTE_ENONCE_LENGTH) {
+    throw new GameRuleError('PAYLOAD', `L'énoncé ne peut pas dépasser ${MAX_TEXTE_ENONCE_LENGTH} caractères.`);
+  }
   if (!Array.isArray(obj.indices) || obj.indices.length !== 3) {
     throw new GameRuleError('PAYLOAD', 'Le champ indices doit être un tableau de 3 éléments.');
   }
@@ -68,7 +74,7 @@ function validateTextePayload(raw: unknown): TexteEnigmaPayload {
   }
 
   return {
-    enonce: obj.enonce.trim(),
+    enonce,
     indices,
     autoValidate: obj.autoValidate,
   };
@@ -131,4 +137,8 @@ export const texteFormat: EnigmaFormat<TexteEnigmaPayload> = Object.freeze({
   publish: publishTexte,
   close: closeTexte,
   evaluateGuess: evaluateTexteGuess,
+  extractMirror: (payload: TexteEnigmaPayload) => ({
+    text: payload.enonce,
+    hints: [...payload.indices] as [string | null, string | null, string | null],
+  }),
 });

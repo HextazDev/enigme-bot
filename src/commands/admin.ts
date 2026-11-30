@@ -26,6 +26,7 @@ import {
   resolveSeasonConfig,
 } from '../domain/season-config';
 import { GameRuleError } from '../domain/types';
+import { MAX_TEXTE_ENONCE_LENGTH } from '../enigmas/formats/texte';
 import { endSeason } from '../game/endgame';
 import { applyPlanningUpdate, handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
@@ -82,8 +83,8 @@ export const data = new SlashCommandBuilder()
   .addSubcommandGroup(g => g.setName('banque').setDescription("Gérer la banque d'énigmes (stock, planification, suppression).")
     .addSubcommand(s => s.setName('voir').setDescription("Affiche l'état du stock et les prochaines énigmes de la banque."))
     .addSubcommand(s => s.setName('ajouter').setDescription("Ajoute une énigme texte en stock ou planifiée dans la banque.")
-      .addStringOption(o => o.setName('titre').setDescription("Titre court de l'énigme").setRequired(true))
-      .addStringOption(o => o.setName('enonce').setDescription("Énoncé complet de l'énigme").setRequired(true))
+      .addStringOption(o => o.setName('titre').setDescription("Titre court de l'énigme").setRequired(true).setMaxLength(120))
+      .addStringOption(o => o.setName('enonce').setDescription("Énoncé complet de l'énigme").setRequired(true).setMaxLength(MAX_TEXTE_ENONCE_LENGTH))
       .addStringOption(o => o.setName('reponse').setDescription('Réponse principale attendue').setRequired(true))
       .addStringOption(o => o.setName('indice_1').setDescription('Indice 1 (optionnel)'))
       .addStringOption(o => o.setName('indice_2').setDescription('Indice 2 (optionnel)'))
@@ -343,7 +344,7 @@ async function handleBankCommand(interaction: ChatInputCommandInteraction, subco
       .addFields(
         {
           name: '📊 Compteurs',
-          value: `• **Planifiées :** ${summary.planifiees}\n• **En stock :** ${summary.enStock}\n• **Brouillons :** ${summary.brouillons}\n• **Active :** ${summary.actives} | **Terminées :** ${summary.terminees}`,
+          value: `• **Planifiées :** ${summary.planifiees}${summary.expiredPlanifiees ? ` *(+ ${summary.expiredPlanifiees} expirée(s))*` : ''}\n• **En stock :** ${summary.enStock}\n• **Brouillons :** ${summary.brouillons}\n• **Active :** ${summary.actives} | **Terminées :** ${summary.terminees}`,
         },
         { name: '📋 Prochaines énigmes disponibles', value: lines },
       );
@@ -361,7 +362,8 @@ async function handleBankCommand(interaction: ChatInputCommandInteraction, subco
     const rawSynonyms = interaction.options.getString('synonymes') ?? '';
     const synonyms = rawSynonyms.split(/[;,]/).map(s => s.trim()).filter(Boolean);
     const autoValidate = interaction.options.getBoolean('auto_valider') ?? false;
-    const dateProgrammee = interaction.options.getString('date');
+    const rawDate = interaction.options.getString('date');
+    const dateProgrammee = rawDate && rawDate.trim() ? rawDate.trim() : null;
     const isDraft = interaction.options.getBoolean('brouillon') ?? false;
     const statut = isDraft ? 'brouillon' : (dateProgrammee ? 'planifiee' : 'en_stock');
 
