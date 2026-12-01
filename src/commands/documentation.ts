@@ -75,10 +75,10 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     .setTitle('🗺️ Les Cases du Plateau')
     .setColor('#2ecc71')
     .setDescription(
-      `🟩 **Verte / Départ** : Case neutre.\n`
+      `🟩 **Verte / Départ** : ${cfg.events.miniGames ? 'La case **Verte** déclenche un **mini-jeu interactif** (Les 3 Coffres ou Stop-ou-Encore) ; Départ est neutre.' : 'Case neutre.'}\n`
       + `🟦 **Bleue** : +${cfg.economy.blueCoins} pièces (passe à **+${cfg.economy.blueCoins * 2} pièces** dès le tour ${threshold}).\n`
       + `🟥 **Rouge** : -${cfg.economy.redCoins} pièces (passe à **-${cfg.economy.redCoins * 2} pièces** dès le tour ${threshold}).\n`
-      + `🍀 **Chance** : Bonus aléatoire (pièces, objet, vol, sac plein).\n`
+      + `🍀 **Chance** : ${cfg.events.miniGames ? '50 % bonus aléatoire (pièces, objet, vol, sac plein) ou 50 % **mini-jeu interactif** (🎁 3 Coffres ou 🎲 Stop-ou-Encore, 60 s).' : 'Bonus aléatoire (pièces, objet, vol, sac plein).'}\n`
       + `🌩️ **Malchance** : Malus aléatoire (perte de pièces, objet, dé limité${cfg.events.bowser ? ', TP Bowser' : ''}).\n`
       + `👻 **Boo** : Permet de voler des pièces (gratuit) ou une Étoile (coûte **${cfg.economy.booStarPrice} pièces**) à un autre joueur. *(Il suffit de passer devant)*\n`
       + `🔥 **Bowser** : ${cfg.events.bowser ? 'Événement catastrophique (perte de moitié des pièces, perte d\'étoile, révolution communiste, etc.). *(Il faut atterrir pile dessus)*' : '*Désactivé pour cette saison.*'}\n`

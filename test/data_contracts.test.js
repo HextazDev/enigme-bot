@@ -28,4 +28,26 @@ test('custom ids round-trip keys with underscores and accept legacy proposal suf
   assert.throws(() => ids.use.decode('use_DE_PIPE_NaN'), /Action/);
   assert.throws(() => ids.adminConfirm.decode('admin_start_confirm::mario_party'), /Action/);
   assert.throws(() => selectedValue([]), /sélection/);
+  assert.equal(ids.chest.decode(ids.chest.encode(0)), 0);
+  assert.equal(ids.chest.decode('chest_3'), 2);
+  assert.throws(() => ids.chest.decode('chest_4'), /Action/);
+  assert.equal(ids.pushStop.decode(ids.pushStop.encode(2)), 2);
+  assert.equal(ids.pushContinue.decode(ids.pushContinue.encode(1)), 1);
+  assert.throws(() => ids.pushContinue.decode('minigame_continue_3'), /Action/);
 });
+
+test('pending JSON validates Mario mini-game payloads strictly and rejects tampered chests or pots', () => {
+  const chests = { type: 'coffres', case: 17, token: 'tok', chests: ['tresor', 'modeste', 'malus'] };
+  assert.deepEqual(parsePending(chests, 'mario_party'), chests);
+  assert.throws(() => parsePending({ ...chests, chests: ['tresor', 'tresor', 'malus'] }, 'mario_party'), /Coffres/);
+  assert.throws(() => parsePending({ ...chests, chests: ['tresor', 'modeste'] }, 'mario_party'), /Coffres/);
+  assert.throws(() => parsePending(chests, 'ile_defis'), /attente/);
+
+  const push1 = { type: 'stop_ou_encore', case: 3, token: 'tok', stage: 1, pot: 3 };
+  const push2 = { type: 'stop_ou_encore', case: 3, token: 'tok', stage: 2, pot: 6 };
+  assert.deepEqual(parsePending(push1, 'mario_party'), push1);
+  assert.deepEqual(parsePending(push2, 'mario_party'), push2);
+  assert.throws(() => parsePending({ ...push1, pot: 999 }, 'mario_party'), /Stop-ou-Encore/);
+  assert.throws(() => parsePending({ ...push1, stage: 3, pot: 15 }, 'mario_party'), /Stop-ou-Encore/);
+});
+

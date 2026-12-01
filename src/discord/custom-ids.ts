@@ -1,4 +1,4 @@
-import { GameRuleError, at } from '../domain/types';
+import { GameRuleError, PushYourLuckStage, at } from '../domain/types';
 
 /** Keep existing message ids readable across deploys; decode untrusted values exactly once. */
 function codec<T>(pattern: RegExp, decode: (parts: string[]) => T, encode: (value: T) => string) {
@@ -30,6 +30,33 @@ export const ids = {
   buy: codec(/^buy_([\w-]+)(?:#\d+)?$/, first, (item: string) => `buy_${item}`),
   replaceBuy: codec(/^replace_buy_([\w-]+)$/, first, (item: string) => `replace_buy_${item}`),
   direction: numeric('choix_direction_'), pipe: numeric('de_pipe_choix_'), islandDirection: numeric('ile_direction_'),
+  chest: codec<0 | 1 | 2>(
+    /^chest_([1-3])$/,
+    p => {
+      const n = numericChoice(first(p)) - 1;
+      if (n !== 0 && n !== 1 && n !== 2) throw new GameRuleError('ACTION', 'Action invalide.');
+      return n;
+    },
+    (index: 0 | 1 | 2) => `chest_${index + 1}`,
+  ),
+  pushStop: codec<PushYourLuckStage>(
+    /^minigame_stop_([12])$/,
+    p => {
+      const stage = numericChoice(first(p));
+      if (stage !== 1 && stage !== 2) throw new GameRuleError('ACTION', 'Action invalide.');
+      return stage;
+    },
+    (stage: PushYourLuckStage) => `minigame_stop_${stage}`,
+  ),
+  pushContinue: codec<PushYourLuckStage>(
+    /^minigame_continue_([12])$/,
+    p => {
+      const stage = numericChoice(first(p));
+      if (stage !== 1 && stage !== 2) throw new GameRuleError('ACTION', 'Action invalide.');
+      return stage;
+    },
+    (stage: PushYourLuckStage) => `minigame_continue_${stage}`,
+  ),
   bet: numeric('pari_'), betModal: numeric('modal_pari_'),
   saturdayYoshiPick: numeric('sat_yoshi_pick_'),
   islandChallenge: codec(/^ile_tenter_(portail|cascade|liane|dragon)$/, p => {
