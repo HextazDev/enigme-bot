@@ -93,6 +93,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 | `de_pipe_valeur` | INTEGER | défaut `0` |
 | `auto_remind_guess` | BOOLEAN | défaut `false` |
 | `auto_remind_turn` | BOOLEAN | défaut `false` |
+| `auto_remind_plateau_open` | BOOLEAN | NOT NULL, défaut `false`, migration 010 |
 | `boutique_du_jour` | JSON | défaut `[]` |
 | `jours_inactifs` | INTEGER | défaut `0` |
 | `est_fantome` | BOOLEAN | défaut `false` |
@@ -237,6 +238,8 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `006-season-archives` : ajoute `plateau.season_started_at` et crée la table `season_archives` (historique immuable des saisons et Hall of Fame).
 - `007-planning` : ajoute `plateau.planning` (planning JSON configurable des énigmes, indices, paris, Marché Noir et rappels).
 - `008-enigma-bank` : ajoute `plateau.active_enigme_id` et crée la table `enigmes` (banque polymorphique d’énigmes + index `enigmes_statut_date`).
+- `009-saturday-events` : ajoute `plateau.saturday_state` (état persistant des événements du samedi).
+- `010-remind-plateau-open` : ajoute `joueurs.auto_remind_plateau_open` (préférence d’alerte MP à l’ouverture du plateau).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).

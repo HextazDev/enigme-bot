@@ -9,7 +9,7 @@ import config = require('../config');
 export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
   const closed = await finishEnigmaWithDetails();
   if (!closed) return;
-  const { plateau, activeEnigme } = closed;
+  const { plateau, activeEnigme, notifyPlateauOpenIds } = closed;
   const planning = resolvePlanning(plateau);
   const closeLabel = formatHour(planning.enigma.closeHour);
   const format = (activeEnigme ? getEnigmaFormat(activeEnigme.type) : null) ?? requireEnigmaFormat('texte');
@@ -33,4 +33,22 @@ export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
     await channel.send(message);
     console.log(`[CRON] Énigme terminée à ${closeLabel}, plateau ouvert.`);
   });
+  if (notifyPlateauOpenIds.length && client.users) {
+    const dmText = `🎲 **Le plateau est ouvert !** L'énigme de ${closeLabel} est terminée, tu peux maintenant jouer ton tour avec \`/jouer\` !`;
+    await afterGameAction(async () => {
+      let delivered = 0;
+      for (const discordId of notifyPlateauOpenIds) {
+        try {
+          const user = await client.users?.fetch(discordId);
+          if (user?.send) {
+            await user.send(dmText);
+            delivered += 1;
+          }
+        } catch (error) {
+          console.warn(`[WARN] Alerte d'ouverture du plateau impossible pour ${discordId} (MP fermés ?) :`, error);
+        }
+      }
+      console.log(`[CRON] Alerte d'ouverture du plateau délivrée à ${delivered}/${notifyPlateauOpenIds.length} joueur(s).`);
+    }, { ordered: false });
+  }
 }

@@ -129,6 +129,13 @@ const migrations = [
       await qi.addColumn('plateau', 'saturday_state', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
     }
   } },
+  { name: '010-remind-plateau-open', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const joueurCols = await qi.describeTable('joueurs', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    if (!joueurCols.auto_remind_plateau_open) {
+      await qi.addColumn('joueurs', 'auto_remind_plateau_open', { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, { transaction });
+    }
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

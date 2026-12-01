@@ -68,6 +68,7 @@ export function resolveEffectiveRewards(
 export interface FinishedEnigma {
   plateau: Plateau;
   activeEnigme: Enigme | null;
+  notifyPlateauOpenIds: string[];
 }
 
 export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> {
@@ -99,7 +100,12 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
     await plateau.save({ transaction });
     await Joueur.update({ a_le_droit_de_jouer: true }, { where: { est_fantome: false }, transaction });
     await Joueur.update({ a_le_droit_de_jouer: false }, { where: { est_fantome: true }, transaction });
-    return { plateau, activeEnigme };
+    const notifyPlateauOpenIds = (await Joueur.findAll({
+      attributes: ['discord_id'],
+      where: { est_fantome: false, auto_remind_plateau_open: true },
+      transaction,
+    })).map(j => j.discord_id);
+    return { plateau, activeEnigme, notifyPlateauOpenIds };
   }), true);
 }
 

@@ -518,12 +518,13 @@ test('SCHED-02: /admin planning (MJ-only, voir/modifier/reinitialiser), open_bet
   assert.match(modalJson, /Indice 21h/);
   assert.match(modalJson, /Indice 22h/);
 
-  // /settings displays the configured reminder delta (19h - 15h = 4 heures avant)
-  const settings = makeSlash('settings', { userId: 'regular-player', bools: { rappel_tour: true } });
+  // /settings displays the configured reminder delta (19h - 15h = 4 heures avant) and closeHour (23h)
+  const settings = makeSlash('settings', { userId: 'regular-player' });
   await handleInteraction(settings.interaction, dispatch);
   const settingsReply = settings.calls.find(c => c.type === 'editReply');
   const settingsJson = JSON.stringify(settingsReply.opts.embeds.map(e => e.toJSON()));
   assert.match(settingsJson, /4 heures avant/);
+  assert.match(settingsJson, /23h/);
 });
 
 test('SCHED-01/02: prototype keys rejected, BETS_OPEN guard, corrupted startup fallback, commentary timer preservation & ile_defis Dragon hour', async t => {
