@@ -2,10 +2,11 @@ import { editReply } from '../discord/replies';
 import { ids } from '../discord/custom-ids';
 import cron from 'node-cron';
 type ScheduledTask = ReturnType<typeof cron.schedule>;
-import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, Client, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from 'discord.js';
+import { ActionRowBuilder, ButtonInteraction, Client, MessageFlags, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
-import { ChannelHost, alertChannel, announce, boardChannel, enigmaChannel, getChannel } from '../discord/channels';
+import { ChannelHost, alertChannel, announce, enigmaChannel, getChannel } from '../discord/channels';
 import * as season from '../services/season';
+import * as saturday from '../services/saturday';
 import {
   DEFAULT_PLANNING,
   GamePlanning,
@@ -19,11 +20,14 @@ import {
 import { GameRuleError } from '../domain/types';
 import { requireEnigmaFormat } from '../enigmas/registry';
 import { getActiveInteractions } from '../gamemodes/registry';
+import { resolveSaturdayState } from '../saturday/event-interface';
+import { YOSHI_RUNNERS, minBetAmount, stopYoshiCommentaryTimers } from '../saturday/events/yoshi-race';
+import { requireSaturdayEvent } from '../saturday/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
 import { afterGameAction, withGameLock, withScheduledLock } from './transaction';
 import { gameNow } from '../utils/clock';
-import { parisClock } from '../utils/time';
+import { parisClock, parisDateKey } from '../utils/time';
 import config = require('../config');
 
 export { getChannel };
@@ -32,7 +36,6 @@ type CronClient = ChannelHost & Client;
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const scheduledJobs: ScheduledTask[] = [];
-const activeCommentaryTimers = new Set<NodeJS.Timeout>();
 let restartEnigmaTimer: NodeJS.Timeout | null = null;
 function schedule(expression: string, callback: () => Promise<unknown>): void {
   scheduledJobs.push(cron.schedule(expression, () => withScheduledLock(`cron:${expression}`, callback)
@@ -46,8 +49,7 @@ function destroyScheduledJobs(): void {
 }
 export function stopCronJobs(): void {
   destroyScheduledJobs();
-  for (const timer of activeCommentaryTimers) clearTimeout(timer);
-  activeCommentaryTimers.clear();
+  stopYoshiCommentaryTimers();
 }
 export function stopRestartTimer(): void {
   if (restartEnigmaTimer) { clearTimeout(restartEnigmaTimer); restartEnigmaTimer = null; }
@@ -93,13 +95,14 @@ export async function handle15hReminder(client: ChannelHost): Promise<void> {
   await remindPlayers(client, `⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans ${formatHoursDelta(delta)} ! N'oublie pas de faire \`/jouer\` !`);
 }
 
-/** Bet day reminder before the bets close the board. */
+/** Bet day reminder before the Saturday event closes the board. */
 export async function handleSaturday8hReminder(client: ChannelHost): Promise<void> {
   const plateau = await Plateau.findByPk(1);
-  if (!season.canOpenBets(plateau) || plateau.mode_data.paris_ouverts === true) return;
+  if (!saturday.canOpenSaturdayEvent(plateau) || saturday.isSaturdayEventOpen(plateau)) return;
+  if (resolveSaturdayState(plateau).lastCompletedDate === parisDateKey(gameNow())) return;
   const planning = resolvePlanning(plateau);
   const delta = planning.bets.openHour - planning.bets.reminderHour;
-  await remindPlayers(client, `⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans ${formatHoursDelta(delta)} ! N'oublie pas de faire \`/jouer\` ! (Les paris commencent à ${formatHour(planning.bets.openHour, true)})`);
+  await remindPlayers(client, `⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans ${formatHoursDelta(delta)} ! N'oublie pas de faire \`/jouer\` ! (L'événement du ${formatWeekday(planning.bets.day)} commence à ${formatHour(planning.bets.openHour, true)})`);
 }
 
 async function notifyLowStock(client: ChannelHost, lowStock: season.LowStockAlert | null): Promise<void> {
@@ -187,59 +190,44 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
   await notifyLowStock(client, result.lowStock);
 }
 
-/** Bet day opening (or MJ / catch-up): the board closes, bets on the Yoshi race open. */
-export async function handleSaturday10hBets(client: ChannelHost, manual = false): Promise<boolean> {
-  const { opened, ghosts, ghostAfterDays, planning } = await season.openBets();
-  if (!opened) return false;
-  await announceGhosts(client, ghosts, ghostAfterDays);
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(season.BET_RUNNERS.map((name, index) =>
-    new ButtonBuilder().setCustomId(ids.bet.encode(index)).setLabel(`Parier sur ${name}`).setStyle(ButtonStyle.Primary)));
-  const dayUpper = formatWeekday(planning.bets.day).toUpperCase();
-  const closeLabel = formatHour(planning.bets.closeHour, true);
-  await announce(client, {
-    content: `${rolePing()}🏇 **LES PARIS DU ${dayUpper} SONT OUVERTS !${manual ? ' (Action manuelle du MJ)' : ''}** 🏇\n\nMisez sur votre Yoshi favori ! Le système fonctionne comme les prédictions Twitch : le pot total sera partagé entre les gagnants proportionnellement à leur mise.\n\n*Vous avez jusqu'à ${closeLabel} pour parier (Max 30 pièces). Un ticket gratuit de 3 pièces est offert à tous !*`,
-    components: [row],
-  });
+/** Bet day opening (or MJ / catch-up): delegates to SaturdayEventRegistry orchestrator and announces post-commit. */
+export async function handleSaturday10hBets(client: ChannelHost, manual = false, now: Date = gameNow()): Promise<boolean> {
+  const result = await saturday.openSaturdayEvent({ now });
+  if (!result.opened || !result.eventId || !result.config || !result.state) return false;
+  await announceGhosts(client, result.ghosts, result.ghostAfterDays);
+  const event = requireSaturdayEvent(result.eventId);
+  const openCtx = {
+    config: result.config,
+    state: result.state,
+    planning: result.planning,
+    manual,
+    rolePing: rolePing(),
+    saturdayKey: result.saturdayKey,
+  };
+  await afterGameAction(() => event.announceOpen(client, openCtx));
   return true;
 }
 
-/** Catch-up for missed bet opening (restart or /admin start during the configured bet window). */
+/** Catch-up for missed Saturday event opening (restart or /admin start during the configured window). */
 export async function catchUpSaturdayBets(client: ChannelHost, now?: Date): Promise<boolean> {
   const planning = resolvePlanning(await Plateau.findByPk(1));
   if (!season.isSaturdayBetsWindow(now, planning)) return false;
-  return handleSaturday10hBets(client);
+  return handleSaturday10hBets(client, false, now);
 }
 
-function pause(ms: number): Promise<void> {
-  return new Promise(resolve => {
-    const timer = setTimeout(() => { activeCommentaryTimers.delete(timer); resolve(); }, ms);
-    timer.unref();
-    activeCommentaryTimers.add(timer);
-  });
-}
-/** Bet day closing: payouts are committed first; the race commentary only follows. */
-export async function handleSaturday21hBetsResult(client: ChannelHost, pauseMs = 3000): Promise<void> {
-  const result = await season.settleBets();
+/** Bet day closing: commits rewards first via SaturdayEventRegistry, then delegates post-commit announcement. */
+export async function handleSaturday21hBetsResult(client: ChannelHost, pauseMs = 3000, now: Date = gameNow()): Promise<void> {
+  const result = await saturday.closeSaturdayEvent({ now });
   if (!result) return;
-  await afterGameAction(async () => {
-    const channel = await boardChannel(client);
-    if (!channel) { console.warn('[WARN] Paris réglés, salon indisponible pour la course.'); return; }
-    let message = `🏆 **${result.winner.toUpperCase()} REMPORTE LA COURSE !** 🏆\n\n`;
-    for (const p of result.payouts) message += `<@${p.discord_id}> gagne **${p.gain} pièces** (Mise: ${p.stake}) ! *(Total: ${p.balance} 🪙)*\n`;
-    message += result.payouts.length
-      ? `\n*Pot total de ${result.pot} pièces partagé entre les gagnants !*`
-      : `*Personne n'a parié sur ${result.winner}... Le pot de ${result.pot} pièces est perdu ! 🤖💰*`;
-    // Commentary runs outside the game lock: timers are tracked and cleared on shutdown.
-    void (async () => {
-      await channel.send('🏁 **LA COURSE DE YOSHIS COMMENCE !** 🏁');
-      await pause(pauseMs);
-      await channel.send('Les Yoshis sont dans le dernier virage...');
-      await pause(pauseMs);
-      await channel.send("C'est très serré !");
-      await pause(pauseMs);
-      await channel.send(message);
-    })().catch(error => console.error('[ERROR] Annonce de la course :', error));
-  });
+  const event = requireSaturdayEvent(result.eventId);
+  const closeCtx = {
+    config: result.config,
+    summary: result.summary,
+    planning: result.planning,
+    rolePing: rolePing(),
+    pauseMs,
+  };
+  await afterGameAction(() => event.announceClose(client, closeCtx));
 }
 
 /** Black market day (or MJ): no enigma, the board opens with the black market. */
@@ -274,11 +262,22 @@ export async function publishHint(client: ChannelHost, index: 1 | 2 | 3): Promis
 }
 
 export async function handlePari(interaction: ButtonInteraction): Promise<void> {
-  if (!await season.betsOpen()) throw new GameRuleError('CLOSED', 'Les paris sont fermés !');
+  const plateau = await Plateau.findByPk(1);
+  const yoshiCfg = saturday.getActiveYoshiConfig(plateau);
+  if (!yoshiCfg || yoshiCfg.mode !== 'bets') throw new GameRuleError('CLOSED', 'Les paris sont fermés !');
   const runner = ids.bet.decode(interaction.customId);
-  const name = season.BET_RUNNERS[runner];
+  const name = YOSHI_RUNNERS[runner];
   if (!name) throw new GameRuleError('RUNNER', 'Coureur introuvable.');
-  const amount = new TextInputBuilder().setCustomId('montant').setLabel('Montant du pari (Max 30, 3 offerts)').setStyle(TextInputStyle.Short).setRequired(true).setValue('3');
+  const minAmt = minBetAmount(yoshiCfg);
+  const label = yoshiCfg.freeBet > 0
+    ? `Montant du pari (Max ${yoshiCfg.maxBet}, ${yoshiCfg.freeBet} offerts)`
+    : `Montant du pari (${minAmt} à ${yoshiCfg.maxBet} pièces)`;
+  const amount = new TextInputBuilder()
+    .setCustomId('montant')
+    .setLabel(label.slice(0, 45))
+    .setStyle(TextInputStyle.Short)
+    .setRequired(true)
+    .setValue(String(minAmt));
   await interaction.showModal(new ModalBuilder().setCustomId(ids.betModal.encode(runner)).setTitle(`Pari sur ${name}`)
     .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(amount)));
 }
@@ -286,8 +285,17 @@ export async function handlePari(interaction: ButtonInteraction): Promise<void> 
 export async function handleModalPari(interaction: ModalSubmitInteraction): Promise<void> {
   const runner = ids.betModal.decode(interaction.customId);
   const amount = Number(interaction.fields.getTextInputValue('montant'));
-  const { balance } = await season.placeBet(interaction.user.id, runner, amount);
-  await editReply(interaction, { content: `Tu as parié **${amount} pièces** sur **${season.BET_RUNNERS[runner]}** ! *(Il te reste ${balance} 🪙)*` });
+  const { balance } = await saturday.placeYoshiBet(interaction.user.id, runner, amount);
+  await editReply(interaction, { content: `Tu as parié **${amount} pièces** sur **${YOSHI_RUNNERS[runner]}** ! *(Il te reste ${balance} 🪙)*` });
+}
+
+export async function handleYoshiPick(interaction: ButtonInteraction): Promise<void> {
+  const runner = ids.saturdayYoshiPick.decode(interaction.customId);
+  const { runnerName } = await saturday.pickYoshiRunner(interaction.user.id, runner);
+  await afterGameAction(() => interaction.followUp({
+    content: `🏇 Tu as choisi **${runnerName}** gratuitement pour la Course de Yoshis ! Résultat à la clôture.`,
+    flags: MessageFlags.Ephemeral,
+  }));
 }
 
 export function initCronJobs(client: CronClient, planning: GamePlanning = DEFAULT_PLANNING): void {
@@ -340,7 +348,7 @@ export async function applyPlanningUpdate(client: CronClient, persist: () => Pro
   }, true);
 }
 
-/** After a restart: re-arm pending timers, close an overdue enigma or publish missed hints, then catch up missed bets. */
+/** After a restart: re-arm pending timers, close overdue enigma/Saturday event or publish missed hints, then catch up missed Saturday opening. */
 export async function resumeAfterRestart(client: CronClient, now: Date = gameNow()): Promise<void> {
   const plateau = await withScheduledLock('restart', async () => {
     let board = await Plateau.findByPk(1);
@@ -377,6 +385,14 @@ export async function resumeAfterRestart(client: CronClient, now: Date = gameNow
           }
         }
       }
+    }
+  }
+  if (saturday.isSaturdayEventOverdue(plateau, now, planning)) {
+    console.log("[CRON] Redémarrage : l'événement du samedi aurait dû se clôturer, clôture immédiate.");
+    try {
+      await withScheduledLock('restart', () => handleSaturday21hBetsResult(client, 3000, now));
+    } catch (error) {
+      console.error("[ERROR] Redémarrage : clôture de l'événement du samedi :", error);
     }
   }
   if (season.isSaturdayBetsWindow(now, planning)) {

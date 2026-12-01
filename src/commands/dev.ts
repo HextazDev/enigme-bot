@@ -7,6 +7,8 @@ import {
   handleSaturday8hReminder, handleSunday11hBlackMarket, publishHint,
 } from '../game/cron';
 import { triggerEnigmaEnd } from '../game/enigma';
+import { resolveSaturdayState } from '../saturday/event-interface';
+import { isSaturdayEventOpen } from '../services/saturday';
 import { devClockOffset, gameNow, resetDevClock, setDevClock } from '../utils/clock';
 import { parisDayAt } from '../utils/time';
 import config = require('../config');
@@ -56,9 +58,12 @@ async function stateSummary(userId: string): Promise<string> {
   if (!plateau) lines.push('Aucun plateau.');
   else {
     const hints = [plateau.indice1_publie, plateau.indice2_publie, plateau.indice3_publie].map(published => (published ? '✅' : '—')).join(' ');
+    const satState = resolveSaturdayState(plateau);
+    const satOpen = isSaturdayEventOpen(plateau);
+    const satLabel = satOpen ? `oui (${satState.active?.eventId ?? 'yoshi_race'})` : 'non';
     lines.push(`🎲 **Plateau :** ${plateau.game_mode} · tour ${plateau.tour} · étoile case ${plateau.position_etoile}`,
       `🧩 **Énigme :** ${plateau.enigme_status} · indices ${hints} · gagnants ${plateau.enigme_gagnants.length}`,
-      `🏇 **Paris ouverts :** ${plateau.mode_data.paris_ouverts === true ? 'oui' : 'non'}`);
+      `🏇 **Événement samedi ouvert :** ${satLabel}`);
   }
   lines.push(joueur
     ? `👤 **Toi :** case ${joueur.position} · ${joueur.pieces} pièces · ${joueur.etoiles} étoiles · peut jouer : ${joueur.a_le_droit_de_jouer ? 'oui' : 'non'} · énigme trouvée : ${joueur.a_trouve_enigme ? 'oui' : 'non'} · propositions ${joueur.guess_du_jour}/3${joueur.est_fantome ? ' · 👻 fantôme' : ''}`

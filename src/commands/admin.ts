@@ -25,13 +25,16 @@ import {
   resolveAllItems,
   resolveSeasonConfig,
 } from '../domain/season-config';
-import { GameRuleError } from '../domain/types';
+import { GameRuleError, JsonObject } from '../domain/types';
 import { MAX_TEXTE_ENONCE_LENGTH } from '../enigmas/formats/texte';
 import { endSeason } from '../game/endgame';
 import { applyPlanningUpdate, handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
+import { validateYoshiRaceConfig } from '../saturday/events/yoshi-race';
+import { getSaturdayEvent, listSaturdayEvents } from '../saturday/registry';
 import * as adminService from '../services/admin';
 import * as enigmaService from '../services/enigma';
+import * as saturdayService from '../services/saturday';
 import { isSaturdayBeforeBetsEnd } from '../services/season';
 import { announce } from '../discord/channels';
 import { clearPendingTimer } from '../discord/pending-timers';
@@ -109,7 +112,22 @@ export const data = new SlashCommandBuilder()
       .addIntegerOption(o => hourOption(o, 'fin_paris', 'Heure de clôture des paris (0-23)'))
       .addIntegerOption(o => dayOption(o, 'jour_marche_noir', 'Jour du Marché Noir'))
       .addIntegerOption(o => hourOption(o, 'heure_marche_noir', "Heure d'ouverture du Marché Noir (0-23)")))
-    .addSubcommand(s => s.setName('reinitialiser').setDescription('Restaure le planning par défaut et réarme les crons.')));
+    .addSubcommand(s => s.setName('reinitialiser').setDescription('Restaure le planning par défaut et réarme les crons.')))
+  .addSubcommandGroup(g => g.setName('saturday').setDescription('Piloter les événements du samedi (rotation, override, récompenses, ouverture).')
+    .addSubcommand(s => s.setName('voir').setDescription("Affiche l'événement actif, le prochain samedi prévu et la rotation."))
+    .addSubcommand(s => s.setName('rotation').setDescription('Définit la rotation automatique des événements du samedi.')
+      .addStringOption(o => o.setName('ordre').setDescription('Liste des IDs séparés par des virgules (ex: yoshi_race)').setRequired(true)))
+    .addSubcommand(s => s.setName('override').setDescription('Force un événement ponctuel (et ses récompenses) pour le prochain samedi.')
+      .addStringOption(o => o.setName('evenement').setDescription("Identifiant de l'événement (ex: yoshi_race)").setRequired(true)
+        .addChoices(...listSaturdayEvents().map(e => ({ name: `${e.emoji} ${e.name} (${e.id})`, value: e.id }))))
+      .addStringOption(o => o.setName('mode').setDescription('Mode Course de Yoshis')
+        .addChoices({ name: 'Paris classiques (bets)', value: 'bets' }, { name: 'Classement gratuit (event_ranking)', value: 'event_ranking' }))
+      .addIntegerOption(o => o.setName('mise_gratuite').setDescription('Ticket offert en mode bets (0-100)').setMinValue(0).setMaxValue(100))
+      .addIntegerOption(o => o.setName('mise_max').setDescription('Mise maximale en mode bets (1-1000)').setMinValue(1).setMaxValue(1000))
+      .addStringOption(o => o.setName('pieces_top3').setDescription('Pièces [1er,2e,3e] en mode classement (ex: 15,8,4)'))
+      .addBooleanOption(o => o.setName('etoile_1er').setDescription('Attribuer 1 Étoile ⭐ au 1er en mode classement (Super Samedi)')))
+    .addSubcommand(s => s.setName('annuler_override').setDescription("Annule l'override ponctuel du prochain samedi (retour à la rotation)."))
+    .addSubcommand(s => s.setName('ouvrir').setDescription("Force l'ouverture de l'événement du samedi (si le cron a été manqué).")));
 
 function enigmaModal(answer: string, hours: [number, number, number], autoValidate = false): ModalBuilder {
   const input = (id: string, label: string, style: TextInputStyle, required: boolean, value?: string) => {
@@ -214,7 +232,7 @@ function seasonConfigEmbed(
     },
     {
       name: '🎲 Événements',
-      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Paris (${formatWeekday(planning.bets.day)}) · ${flag(cfg.events.sundayBlackMarket)} Marché Noir (${formatWeekday(planning.blackMarket.day)}) · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort`,
+      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Samedi (${formatWeekday(planning.bets.day)} : \`${cfg.saturday.rotation.join(' → ')}\`) · ${flag(cfg.events.sundayBlackMarket)} Marché Noir (${formatWeekday(planning.blackMarket.day)}) · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort`,
     },
   );
 }
@@ -396,11 +414,162 @@ async function handleBankCommand(interaction: ChatInputCommandInteraction, subco
   throw new GameRuleError('UNKNOWN', `Sous-commande inconnue : banque ${subcommand}`);
 }
 
+function parseTop3CoinsInput(raw: string): [number, number, number] {
+  const parts = raw.split(',').map(p => p.trim());
+  if (parts.length !== 3 || parts.some(p => !/^\d+$/.test(p))) {
+    throw new GameRuleError('CONFIG', 'pieces_top3 doit contenir 3 entiers séparés par des virgules (ex: 15,8,4).');
+  }
+  const nums = parts.map(Number) as [number, number, number];
+  if (nums.some(n => !Number.isSafeInteger(n) || n < 0 || n > 1000)) {
+    throw new GameRuleError('CONFIG', 'Chaque récompense de pieces_top3 doit être entre 0 et 1000.');
+  }
+  return nums;
+}
+
+function describeSaturdayConfig(eventId: string, cfg: JsonObject): string {
+  const event = getSaturdayEvent(eventId);
+  if (event?.formatConfigSummary) return event.formatConfigSummary(event.validateConfig(cfg));
+  return JSON.stringify(cfg);
+}
+
+async function openSaturdayManual(interaction: ChatInputCommandInteraction, legacyLabel: boolean): Promise<void> {
+  const planning = resolvePlanning(await Plateau.findByPk(1));
+  if (!isSaturdayBeforeBetsEnd(gameNow(), planning)) {
+    throw new GameRuleError('NOT_SATURDAY', `Cette commande ne peut être utilisée que le ${formatWeekday(planning.bets.day)} avant ${formatHour(planning.bets.closeHour)} !`);
+  }
+  if (!await handleSaturday10hBets(interaction.client, true)) {
+    throw new GameRuleError('CLOSED', "L'événement du samedi n'est pas disponible (déjà ouvert ou déjà clôturé aujourd'hui, énigme en cours, saison inactive, mode sans boutique ou désactivé par la configuration).");
+  }
+  const day = formatWeekday(planning.bets.day);
+  console.log(`[ADMIN] Événement du samedi ouvert manuellement par ${interaction.user.id}.`);
+  await editReply(
+    interaction,
+    legacyLabel
+      ? `✅ Les paris du ${day} ont été ouverts manuellement avec succès.`
+      : `✅ L'événement du ${day} a été ouvert manuellement avec succès.`,
+  );
+}
+
+async function handleSaturdayCommand(interaction: ChatInputCommandInteraction, subcommand: string): Promise<void> {
+  if (subcommand === 'voir') {
+    const overview = await saturdayService.getSaturdayOverview();
+    const { planning, nextPlan, active, registeredEvents } = overview;
+    const statusLine = !overview.enabled
+      ? '❌ Désactivé par la configuration de saison (`events.saturdayBets = false`).'
+      : !overview.modeSupportsSaturday
+        ? '❌ Non applicable sur ce mode de jeu.'
+        : overview.isOpen
+          ? `🟢 **Ouvert** — ${active ? `\`${active.eventId}\` (${active.saturdayKey})` : '`yoshi_race` (legacy)'}`
+          : '⏸️ Fermé (en attente de la prochaine ouverture).';
+    const nextLabel = `${nextPlan.event.emoji} **${nextPlan.event.name}** (\`${nextPlan.event.id}\`) — *${nextPlan.source === 'override' ? 'Override ponctuel MJ' : `Rotation #${nextPlan.rotationIndex + 1}`}*`;
+    const embed = new EmbedBuilder()
+      .setTitle(`🏇 Événements du ${formatWeekdayCapitalized(planning.bets.day)} (${formatHour(planning.bets.openHour)}–${formatHour(planning.bets.closeHour)})`)
+      .setColor(overview.isOpen ? '#2ecc71' : '#5865F2')
+      .setDescription(statusLine)
+      .addFields(
+        {
+          name: '📅 Prochain événement prévu',
+          value: `${nextLabel}\n${describeSaturdayConfig(nextPlan.event.id, nextPlan.config)}`,
+        },
+        {
+          name: '🔁 Rotation automatique',
+          value: `\`${nextPlan.rotation.join(' → ')}\` *(index courant : ${nextPlan.rotationIndex})*`,
+        },
+        {
+          name: '📚 Catalogue enregistré',
+          value: registeredEvents.map(e => `• ${e.emoji} \`${e.id}\` (${e.uiMode}) — ${e.name}`).join('\n') || '*Aucun*',
+        },
+      );
+    if (active) {
+      embed.addFields({
+        name: '🔒 Snapshot figé en cours',
+        value: describeSaturdayConfig(active.eventId, active.configSnapshot),
+      });
+    }
+    await editReply(interaction, { embeds: [embed] });
+    return;
+  }
+
+  if (subcommand === 'rotation') {
+    const rawOrder = interaction.options.getString('ordre', true);
+    const rotation = rawOrder.split(/[;,]/).map(s => s.trim()).filter(Boolean);
+    const updated = await saturdayService.setSaturdayRotation(rotation);
+    console.log(`[ADMIN] Rotation du samedi mise à jour (${updated.rotation.join(',')}) par ${interaction.user.id}.`);
+    await editReply(interaction, `✅ Rotation du samedi mise à jour : \`${updated.rotation.join(' → ')}\` *(s'applique dès le prochain samedi)*.`);
+    return;
+  }
+
+  if (subcommand === 'override') {
+    const eventId = interaction.options.getString('evenement', true);
+    const mode = interaction.options.getString('mode');
+    const freeBet = interaction.options.getInteger('mise_gratuite');
+    const maxBet = interaction.options.getInteger('mise_max');
+    const piecesTop3 = interaction.options.getString('pieces_top3');
+    const etoile1er = interaction.options.getBoolean('etoile_1er');
+    const hasYoshiOptions = mode !== null || freeBet !== null || maxBet !== null || piecesTop3 !== null || etoile1er !== null;
+
+    const patch: JsonObject = {};
+    if (eventId !== 'yoshi_race') {
+      if (hasYoshiOptions) {
+        throw new GameRuleError('CONFIG', `Les options de Course de Yoshis ne s'appliquent pas à l'événement "${eventId}".`);
+      }
+    } else {
+      const hasRankingOptions = piecesTop3 !== null || etoile1er !== null;
+      const hasBetOptions = freeBet !== null || maxBet !== null;
+      if (mode === 'bets' && hasRankingOptions) {
+        throw new GameRuleError('CONFIG', 'pieces_top3 et etoile_1er ne sont utilisables qu\'en mode classement (`event_ranking`).');
+      }
+      if (mode === 'event_ranking' && hasBetOptions) {
+        throw new GameRuleError('CONFIG', 'mise_gratuite et mise_max ne sont utilisables qu\'en mode paris (`bets`).');
+      }
+      if (mode !== null) patch.mode = mode;
+      if (freeBet !== null) patch.freeBet = freeBet;
+      if (maxBet !== null) patch.maxBet = maxBet;
+      if (hasRankingOptions) {
+        const plateau = await Plateau.findByPk(1, { attributes: ['id', 'season_config'] });
+        const currentYoshi = validateYoshiRaceConfig(saturdayService.resolveEffectiveEventConfig(plateau, 'yoshi_race'));
+        const existingRewards = currentYoshi.rankingRewards;
+        const coins = piecesTop3 !== null
+          ? parseTop3CoinsInput(piecesTop3)
+          : [existingRewards[0].pieces, existingRewards[1].pieces, existingRewards[2].pieces] as [number, number, number];
+        patch.rankingRewards = [
+          { pieces: coins[0], etoiles: etoile1er !== null ? (etoile1er ? 1 : 0) : existingRewards[0].etoiles },
+          { pieces: coins[1], etoiles: existingRewards[1].etoiles },
+          { pieces: coins[2], etoiles: existingRewards[2].etoiles },
+        ];
+        if (mode === null) patch.mode = 'event_ranking';
+      }
+    }
+
+    const result = await saturdayService.setSaturdayOverride(eventId, Object.keys(patch).length ? patch : undefined);
+    console.log(`[ADMIN] Override samedi programmé (${result.eventId}) par ${interaction.user.id}.`);
+    await editReply(
+      interaction,
+      `✅ **Override ponctuel programmé** pour le prochain samedi : \`${result.eventId}\`\n${describeSaturdayConfig(result.eventId, result.config)}\n*(Si un événement est déjà ouvert aujourd'hui, l'override s'appliquera au samedi suivant.)*`,
+    );
+    return;
+  }
+
+  if (subcommand === 'annuler_override') {
+    await saturdayService.clearSaturdayOverride();
+    console.log(`[ADMIN] Override samedi annulé par ${interaction.user.id}.`);
+    await editReply(interaction, '✅ Override ponctuel annulé : la rotation automatique reprendra au prochain samedi.');
+    return;
+  }
+
+  if (subcommand === 'ouvrir') {
+    return openSaturdayManual(interaction, false);
+  }
+
+  throw new GameRuleError('UNKNOWN', `Sous-commande inconnue : saturday ${subcommand}`);
+}
+
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const group = interaction.options.getSubcommandGroup(false);
   const subcommand = interaction.options.getSubcommand();
   if (group === 'planning') return handlePlanningCommand(interaction, subcommand);
   if (group === 'banque') return handleBankCommand(interaction, subcommand);
+  if (group === 'saturday') return handleSaturdayCommand(interaction, subcommand);
   if (group === 'config') {
     if (subcommand === 'voir') {
       const plateau = await Plateau.findByPk(1);
@@ -496,18 +665,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       await editReply(interaction, '✅ Le Marché Noir a été ouvert manuellement avec succès et tous les joueurs ont été débloqués.');
       return;
     }
-    case 'open_bets': {
-      const planning = resolvePlanning(await Plateau.findByPk(1));
-      if (!isSaturdayBeforeBetsEnd(gameNow(), planning)) {
-        throw new GameRuleError('NOT_SATURDAY', `Cette commande ne peut être utilisée que le ${formatWeekday(planning.bets.day)} avant ${formatHour(planning.bets.closeHour)} !`);
-      }
-      if (!await handleSaturday10hBets(interaction.client, true)) {
-        throw new GameRuleError('CLOSED', 'Les paris ne sont pas disponibles (déjà ouverts, énigme en cours, saison inactive, mode sans boutique ou désactivés par la configuration de saison).');
-      }
-      console.log(`[ADMIN] Paris ouverts manuellement par ${interaction.user.id}.`);
-      await editReply(interaction, `✅ Les paris du ${formatWeekday(planning.bets.day)} ont été ouverts manuellement avec succès.`);
-      return;
-    }
+    case 'open_bets':
+      return openSaturdayManual(interaction, true);
     case 'annuler_tour': {
       const userId = target().id;
       const { tour } = await adminService.undoTurn(userId);

@@ -18,6 +18,7 @@ import {
 } from '../domain/history';
 import { assertPersistedSeasonConfig } from '../domain/season-config';
 import { assertPersistedPlanning } from '../domain/schedule';
+import { assertPersistedSaturdayState, PersistedSaturdayState } from '../saturday/event-interface';
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
 import sequelize = require('./database');
 import { JsonObject, PendingAction } from '../domain/types';
@@ -84,6 +85,7 @@ export class Plateau extends Model<InferAttributes<Plateau>, InferCreationAttrib
   declare season_started_at: CreationOptional<Date | null>;
   declare planning: CreationOptional<JsonObject | null>;
   declare active_enigme_id: CreationOptional<number | null>;
+  declare saturday_state: CreationOptional<PersistedSaturdayState | null>;
 }
 
 export class Enigme extends Model<InferAttributes<Enigme>, InferCreationAttributes<Enigme>> {
@@ -389,6 +391,11 @@ Plateau.init({
     allowNull: true,
     defaultValue: null,
   },
+  saturday_state: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    defaultValue: null,
+  },
 }, {
   sequelize,
   modelName: 'Plateau',
@@ -599,6 +606,9 @@ Plateau.addHook('afterFind', result => {
     }
     if (Object.hasOwn(plateau.dataValues, 'planning') && plateau.planning !== null && plateau.planning !== undefined) {
       assertPersistedPlanning(plateau.planning);
+    }
+    if (Object.hasOwn(plateau.dataValues, 'saturday_state') && plateau.saturday_state !== null && plateau.saturday_state !== undefined) {
+      assertPersistedSaturdayState(plateau.saturday_state);
     }
     if (!Object.hasOwn(plateau.dataValues, 'mode_data')) continue;
     const data = record(plateau.mode_data, 'données plateau');

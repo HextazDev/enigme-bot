@@ -22,6 +22,7 @@ import { Enigme, Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
 import { GameRuleError, Random, isTrap } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { getActiveBoardCases, getActiveMode, getMode } from '../gamemodes/registry';
+import { isSaturdayEventOpen } from './saturday';
 import { gameNow } from '../utils/clock';
 
 function run<T>(action: (transaction: Transaction) => Promise<T>): Promise<T> {
@@ -75,6 +76,7 @@ export async function startSeason(
       game_mode: modeId, game_variant: variantId, game_map: mapId, mode_data: {},
       season_config: toPersistedSeasonConfig(seasonConfig),
       season_started_at: now,
+      saturday_state: null,
     };
     const plateau = await Plateau.findByPk(1, { attributes: ['id'], transaction });
     if (plateau) await plateau.update(values, { transaction });
@@ -107,13 +109,13 @@ export async function updateSeasonConfig(input: SeasonConfigInput | BuiltinSeaso
 /** Validate and persist a new (full or partial) game planning atomically. Refused while an enigma or bets are open. */
 export async function updatePlanning(input: GamePlanningInput): Promise<GamePlanning> {
   return run(async transaction => {
-    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'enigme_status', 'game_mode', 'mode_data', 'planning'], transaction });
+    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'enigme_status', 'game_mode', 'mode_data', 'planning', 'saturday_state'], transaction });
     if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
     if (plateau.enigme_status === 'active') {
       throw new GameRuleError('ACTIVE', "Impossible de modifier le planning pendant qu'une énigme est en cours. Attends sa clôture.");
     }
-    if (plateau.mode_data?.paris_ouverts === true) {
-      throw new GameRuleError('BETS_OPEN', 'Impossible de modifier le planning pendant que les paris sont ouverts. Attends le résultat de la course.');
+    if (isSaturdayEventOpen(plateau)) {
+      throw new GameRuleError('BETS_OPEN', "Impossible de modifier le planning pendant qu'un événement du samedi est ouvert. Attends sa clôture.");
     }
     const current = resolvePlanning(plateau);
     const next = validatePlanning(input, current);
@@ -125,13 +127,13 @@ export async function updatePlanning(input: GamePlanningInput): Promise<GamePlan
 /** Reset the persisted planning back to DEFAULT_PLANNING. Avoids loading `planning` so corrupted JSON can be repaired. */
 export async function resetPlanning(): Promise<GamePlanning> {
   return run(async transaction => {
-    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'enigme_status', 'game_mode', 'mode_data'], transaction });
+    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'enigme_status', 'game_mode', 'mode_data', 'saturday_state'], transaction });
     if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
     if (plateau.enigme_status === 'active') {
       throw new GameRuleError('ACTIVE', "Impossible de réinitialiser le planning pendant qu'une énigme est en cours. Attends sa clôture.");
     }
-    if (plateau.mode_data?.paris_ouverts === true) {
-      throw new GameRuleError('BETS_OPEN', 'Impossible de réinitialiser le planning pendant que les paris sont ouverts. Attends le résultat de la course.');
+    if (isSaturdayEventOpen(plateau)) {
+      throw new GameRuleError('BETS_OPEN', "Impossible de réinitialiser le planning pendant qu'un événement du samedi est ouvert. Attends sa clôture.");
     }
     const next = structuredClone(DEFAULT_PLANNING) as GamePlanning;
     await Plateau.update({ planning: toPersistedPlanning(next) }, { where: { id: 1 }, transaction });
@@ -170,7 +172,9 @@ export async function undoTurn(userId: string): Promise<{ tour: number }> {
     plateau.pieges_actifs = (snapshot.plateau_pieges_actifs ?? []).filter(isTrap);
     plateau.blocs_caches = snapshot.plateau_blocs_caches ?? {};
     if (snapshot.plateau_mode_data !== null && snapshot.plateau_mode_data !== undefined) {
-      plateau.mode_data = structuredClone(snapshot.plateau_mode_data) as JsonObject;
+      const restored = structuredClone(snapshot.plateau_mode_data) as JsonObject;
+      if (isSaturdayEventOpen(plateau)) restored.paris_ouverts = true;
+      plateau.mode_data = restored;
     }
     await plateau.save({ transaction });
     for (const other of otherSnapshots) {

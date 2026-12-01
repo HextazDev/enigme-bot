@@ -84,7 +84,9 @@ Les joueurs de la moitié basse du classement voient plus souvent les objets rar
 
 ### Week-end
 
-- **Samedi** : pas de lancer de dé. De 10h à 21h, paris sur une course de 5 Yoshis (mise de 3 à 30 pièces, 3 offertes). À 21h, le pot est partagé entre les parieurs du gagnant au prorata de leur mise ; sinon il est perdu.
+- **Samedi** (configurable via `SeasonConfig.saturday` et `/admin saturday`) : pas de lancer de dé dès l'ouverture (10h–21h par défaut). Un événement du registre `SaturdayEventRegistry` est sélectionné automatiquement selon la rotation configurée ou un override ponctuel du MJ :
+  - **Course de Yoshis (`yoshi_race`) — mode `bets`** (défaut) : paris sur 5 Yoshis (mise de 3 à 30 pièces par défaut, 3 offertes, bornes configurables). À 21h, le pot est partagé entre les parieurs du gagnant au prorata de leur mise ; sinon il est perdu.
+  - **Course de Yoshis (`yoshi_race`) — mode `event_ranking`** : participation gratuite (1 Yoshi par joueur actif) ; à 21h, le classement complet des 5 Yoshis est tiré et récompense le podium `[1er, 2e, 3e]` en pièces (15 / 8 / 4 par défaut) et optionnellement une **Étoile ⭐** pour un « Super Samedi ».
 - **Dimanche 11h** : pas d'énigme, plateau ouvert, tour +1, la boutique devient le **Marché Noir**.
 
 ### Fin de saison (tour 30 ou `/admin stop`)

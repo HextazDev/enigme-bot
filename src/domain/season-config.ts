@@ -1,5 +1,6 @@
 import { ITEMS } from './items';
 import { GameRuleError, Item, JsonObject } from './types';
+import { getSaturdayConfigValidator } from '../saturday/config-registry';
 
 export type BuiltinSeasonPresetId = 'standard' | 'turbo' | 'chaos';
 export type SeasonPresetId = BuiltinSeasonPresetId | 'custom';
@@ -53,12 +54,18 @@ export interface EventRules {
   coupDuSort: boolean;
 }
 
+export interface SaturdaySeasonConfig {
+  rotation: string[];
+  eventConfigs: Record<string, JsonObject>;
+}
+
 export interface SeasonConfig {
   preset: SeasonPresetId;
   season: SeasonRules;
   economy: EconomyRules;
   items: Record<string, ItemRule>;
   events: EventRules;
+  saturday: SaturdaySeasonConfig;
 }
 
 export interface SeasonConfigInput {
@@ -67,6 +74,7 @@ export interface SeasonConfigInput {
   economy?: Partial<EconomyRules>;
   items?: Record<string, Partial<ItemRule>>;
   events?: Partial<EventRules>;
+  saturday?: Partial<SaturdaySeasonConfig>;
 }
 
 export interface ResolvedItem extends Item {
@@ -77,16 +85,24 @@ export interface ResolvedItem extends Item {
 
 const VALID_PRESETS: readonly SeasonPresetId[] = ['standard', 'turbo', 'chaos', 'custom'];
 const BUILTIN_PRESETS: readonly BuiltinSeasonPresetId[] = ['standard', 'turbo', 'chaos'];
-const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events']);
+const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events', 'saturday']);
 const SEASON_KEYS = new Set(['maxTours', 'ghostAfterDays', 'bonusStarsCount', 'enabledBonusStars']);
 const ECONOMY_KEYS = new Set(['starPrice', 'booStarPrice', 'blueCoins', 'redCoins', 'inventoryLimit', 'enigmaRewards']);
 const EVENT_KEYS = new Set(['hiddenBlocks', 'saturdayBets', 'sundayBlackMarket', 'bowser', 'coupDuSort']);
+const SATURDAY_KEYS = new Set(['rotation', 'eventConfigs']);
 const ITEM_RULE_KEYS = new Set(['enabled', 'price', 'sundayOnly']);
 
 function defaultItemsMap(): Record<string, ItemRule> {
   const entries: Record<string, ItemRule> = {};
   for (const key of Object.keys(ITEMS)) entries[key] = { enabled: true };
   return entries;
+}
+
+function defaultSaturdayConfig(): SaturdaySeasonConfig {
+  return {
+    rotation: ['yoshi_race'],
+    eventConfigs: {},
+  };
 }
 
 export const DEFAULT_SEASON_CONFIG: SeasonConfig = {
@@ -113,6 +129,7 @@ export const DEFAULT_SEASON_CONFIG: SeasonConfig = {
     bowser: true,
     coupDuSort: true,
   },
+  saturday: defaultSaturdayConfig(),
 };
 
 export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
@@ -146,6 +163,7 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
       bowser: true,
       coupDuSort: true,
     },
+    saturday: defaultSaturdayConfig(),
   },
   chaos: {
     preset: 'chaos',
@@ -179,6 +197,7 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
       bowser: true,
       coupDuSort: true,
     },
+    saturday: defaultSaturdayConfig(),
   },
 };
 
@@ -274,6 +293,15 @@ function matchesBuiltinPreset(cfg: SeasonConfig, preset: BuiltinSeasonPresetId):
     const b = ref.items[key];
     if (a?.enabled !== b?.enabled || a?.price !== b?.price || a?.sundayOnly !== b?.sundayOnly) return false;
   }
+  const cfgEventKeys = Object.keys(cfg.saturday.eventConfigs).sort();
+  const refEventKeys = Object.keys(ref.saturday.eventConfigs).sort();
+  if (
+    cfg.saturday.rotation.length !== ref.saturday.rotation.length
+    || cfg.saturday.rotation.some((id, idx) => id !== ref.saturday.rotation[idx])
+    || cfgEventKeys.length !== refEventKeys.length
+    || cfgEventKeys.some((key, idx) => key !== refEventKeys[idx]
+      || JSON.stringify(cfg.saturday.eventConfigs[key]) !== JSON.stringify(ref.saturday.eventConfigs[key]))
+  ) return false;
   return true;
 }
 
@@ -293,6 +321,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     && input.economy === undefined
     && input.items === undefined
     && input.events === undefined
+    && input.saturday === undefined
   ) {
     preset = 'standard';
   }
@@ -383,12 +412,45 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     items[key] = next;
   }
 
+  // Saturday section
+  const saturdayRaw = input.saturday === undefined ? {} : asObject(input.saturday, 'saturday');
+  assertAllowedKeys(saturdayRaw, SATURDAY_KEYS, 'saturday');
+  let rotation: string[] = [...base.saturday.rotation];
+  if (saturdayRaw.rotation !== undefined) {
+    if (!Array.isArray(saturdayRaw.rotation) || saturdayRaw.rotation.length === 0 || saturdayRaw.rotation.length > 20) {
+      fail('saturday.rotation doit contenir entre 1 et 20 identifiants.');
+    }
+    const parsedRotation: string[] = [];
+    for (const entry of saturdayRaw.rotation) {
+      if (typeof entry !== 'string' || !entry.trim()) {
+        fail('saturday.rotation doit contenir des identifiants valides.');
+      }
+      const trimmed = entry.trim();
+      if (!getSaturdayConfigValidator(trimmed)) {
+        fail(`événement du samedi inconnu "${trimmed}" dans saturday.rotation.`);
+      }
+      parsedRotation.push(trimmed);
+    }
+    rotation = parsedRotation;
+  }
+
+  const eventConfigs: Record<string, JsonObject> = structuredClone(base.saturday.eventConfigs);
+  if (saturdayRaw.eventConfigs !== undefined) {
+    const configsObj = asObject(saturdayRaw.eventConfigs, 'saturday.eventConfigs');
+    for (const [eventId, rawEventCfg] of Object.entries(configsObj)) {
+      const validate = getSaturdayConfigValidator(eventId);
+      if (!validate) fail(`événement du samedi inconnu "${eventId}" dans saturday.eventConfigs.`);
+      eventConfigs[eventId] = validate(rawEventCfg);
+    }
+  }
+
   const normalized: SeasonConfig = {
     preset,
     season: { maxTours, ghostAfterDays, bonusStarsCount, enabledBonusStars },
     economy: { starPrice, booStarPrice, blueCoins, redCoins, inventoryLimit, enigmaRewards },
     items,
     events,
+    saturday: { rotation, eventConfigs },
   };
   if (isBuiltinPreset(preset) && !matchesBuiltinPreset(normalized, preset)) {
     normalized.preset = 'custom';
