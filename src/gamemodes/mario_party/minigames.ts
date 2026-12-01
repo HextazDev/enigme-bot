@@ -2,12 +2,15 @@ import { ResolvedItem } from '../../domain/season-config';
 import {
   ChestKind,
   MarioMinigamePending,
+  PUSH_STAGE_POTS,
   PushYourLuckStage,
   Random,
   at,
   newToken,
   pick,
 } from '../../domain/types';
+
+export { PUSH_STAGE_POTS };
 
 export const CHEST_TREASURE_COINS = 15;
 export const CHEST_MODEST_COINS = 5;
@@ -16,7 +19,6 @@ export const CHEST_PENALTY_LARGE = 10;
 export const CHEST_LARGE_PENALTY_THRESHOLD = 10;
 export const CHANCE_MINIGAME_RATE = 0.5;
 
-export const PUSH_STAGE_POTS = { 1: 3, 2: 6, 3: 15 } as const;
 export const PUSH_STAGE_RATES: Record<PushYourLuckStage, number> = { 1: 0.7, 2: 0.4 };
 
 export type ChestChoice = 0 | 1 | 2;
@@ -152,10 +154,10 @@ export function resolveChestOutcome(input: ChestResolveInput): ChestResolution {
 /** Resolve one decision in Push-Your-Luck (stage 1: 3p -> 6p at 70%; stage 2: 6p -> 15p at 40%). */
 export function resolvePushYourLuckStep(
   stage: PushYourLuckStage,
-  pot: number,
   action: 'stop' | 'continue',
   random: Random,
 ): PushYourLuckResolution {
+  const pot = PUSH_STAGE_POTS[stage];
   if (action === 'stop') {
     return { status: 'secured', stage, gained: pot };
   }

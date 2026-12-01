@@ -2,10 +2,10 @@ import { LandingEvent } from './events';
 import { saveTurnSnapshot } from '../../game/snapshot';
 import { at } from '../../domain/types';
 import { marioPending } from '../../domain/persisted';
-import { resolveAllItems, resolveSeasonConfig } from '../../domain/season-config';
+import { resolveEnabledStandardItems, resolveSeasonConfig } from '../../domain/season-config';
 import { Op, Transaction } from 'sequelize';
 import { Joueur, Plateau, sequelize } from '../../db/models';
-import { BoardCase, GameRuleError, Item, MarioMinigamePending, MarioPending, PushYourLuckStage, Random, isTrap, newToken, pick, randomInt } from '../../domain/types';
+import { BoardCase, ChestKind, GameRuleError, Item, MarioMinigamePending, MarioPending, PushYourLuckStage, Random, isTrap, newToken, pick, randomInt } from '../../domain/types';
 import { withGameLock } from '../../game/transaction';
 import { getActiveBoardCases } from '../registry';
 import { gameNow } from '../../utils/clock';
@@ -30,7 +30,7 @@ interface State { joueur: Joueur; plateau: Plateau; cases: BoardCase[] }
 interface MoveBase { joueur: Joueur; plateau: Plateau; walked: number }
 export type MoveOutcome =
   | MoveBase & { kind: 'stopped'; stop: MarioStop; caseId: number; shop: Item[]; pending: MarioPending }
-  | MoveBase & { kind: 'landed'; caseArrivee: BoardCase; effects: LandingEvent[]; minigame?: MarioMinigamePending | null };
+  | MoveBase & { kind: 'landed'; caseArrivee: BoardCase; effects: LandingEvent[]; minigame: MarioMinigamePending | null };
 
 export interface Options { random?: Random; now?: Date }
 
@@ -88,17 +88,14 @@ async function move(state: State, actor: Actor, resume: MarioStop | null, transa
   const trap = traps.find(t => t.position === joueur.position) ?? null;
   if (trap) plateau.pieges_actifs = traps.filter(t => t !== trap);
   const caseArrivee = findCase(cases, joueur.position);
-  const triggerMinigame = shouldTriggerMinigame(caseArrivee.type, seasonConfig.events.miniGames, options.random);
+  const minigame = shouldTriggerMinigame(caseArrivee.type, seasonConfig.events.miniGames, options.random)
+    ? createMinigamePending(caseArrivee.id, options.random)
+    : null;
+  joueur.action_en_attente = minigame;
   const effects = await applyLanding({ joueur, plateau, caseArrivee, actor, trap, random: options.random,
-    skipCaseEffect: triggerMinigame,
+    skipCaseEffect: minigame !== null,
     chooseStar: (current, t) => randomStarPosition(cases, current, t, options.random) }, transaction);
-  if (triggerMinigame) {
-    const minigame = createMinigamePending(caseArrivee.id, options.random);
-    joueur.action_en_attente = minigame;
-    await joueur.save({ transaction });
-    return { kind: 'landed', caseArrivee, effects, minigame, joueur, plateau, walked };
-  }
-  return { kind: 'landed', caseArrivee, effects, minigame: null, joueur, plateau, walked };
+  return { kind: 'landed', caseArrivee, effects, minigame, joueur, plateau, walked };
 }
 
 function withDefaults(options: Options): Required<Options> {
@@ -274,20 +271,36 @@ export type ExpiredPending =
   | { type: 'coffres'; outcome: ChestResolution; joueur: Joueur; plateau: Plateau }
   | { type: 'stop_ou_encore'; resolution: Extract<PushYourLuckResolution, { status: 'secured' }>; joueur: Joueur; plateau: Plateau };
 
+export type PushYourLuckTurnOutcome =
+  | {
+    kind: 'advanced';
+    resolution: Extract<PushYourLuckResolution, { status: 'advanced' }>;
+    pending: Extract<MarioMinigamePending, { type: 'stop_ou_encore' }>;
+    joueur: Joueur;
+    plateau: Plateau;
+  }
+  | {
+    kind: 'finished';
+    resolution: Exclude<PushYourLuckResolution, { status: 'advanced' }>;
+    pending: null;
+    joueur: Joueur;
+    plateau: Plateau;
+  };
+
 function isChestChoice(value: number): value is ChestChoice {
   return value === 0 || value === 1 || value === 2;
 }
 
 async function applyChestSelection(
   state: State,
-  chests: readonly ['tresor' | 'modeste' | 'malus', 'tresor' | 'modeste' | 'malus', 'tresor' | 'modeste' | 'malus'],
+  chests: readonly [ChestKind, ChestKind, ChestKind],
   choice: ChestChoice,
   transaction: Transaction,
   random: Random,
 ): Promise<{ outcome: ChestResolution; joueur: Joueur; plateau: Plateau }> {
   const { joueur, plateau } = state;
   const seasonConfig = resolveSeasonConfig(plateau);
-  const standardItems = resolveAllItems(seasonConfig).filter(i => i.enabled && !i.sundayOnly && !i.isPack);
+  const standardItems = resolveEnabledStandardItems(seasonConfig);
   const outcome = resolveChestOutcome({
     chests,
     choice,
@@ -318,7 +331,7 @@ export async function chooseChest(
     const state = await load(actor.id, transaction);
     requireBoardOpen(state.plateau, opts.now);
     const pending = marioPending(state.joueur.action_en_attente);
-    if (!pending || pending.type !== 'coffres' || pending.case !== state.joueur.position) {
+    if (!pending || pending.type !== 'coffres') {
       throw new GameRuleError('STALE', 'Ce mini-jeu a expiré.');
     }
     return applyChestSelection(state, pending.chests, chestIndex, transaction, opts.random);
@@ -331,44 +344,37 @@ export async function playPushYourLuck(
   action: 'stop' | 'continue',
   expectedStage?: PushYourLuckStage,
   options: Options = {},
-): Promise<{
-  resolution: PushYourLuckResolution;
-  pending: Extract<MarioMinigamePending, { type: 'stop_ou_encore' }> | null;
-  joueur: Joueur;
-  plateau: Plateau;
-}> {
+): Promise<PushYourLuckTurnOutcome> {
   const opts = withDefaults(options);
   return run(actor.id, async transaction => {
     const state = await load(actor.id, transaction);
     requireBoardOpen(state.plateau, opts.now);
     const pending = marioPending(state.joueur.action_en_attente);
-    if (
-      !pending
-      || pending.type !== 'stop_ou_encore'
-      || pending.case !== state.joueur.position
-      || (expectedStage !== undefined && pending.stage !== expectedStage)
-    ) {
+    if (!pending || pending.type !== 'stop_ou_encore') {
       throw new GameRuleError('STALE', 'Ce mini-jeu a expiré.');
     }
-    const resolution = resolvePushYourLuckStep(pending.stage, pending.pot, action, opts.random);
+    if (expectedStage !== undefined && pending.stage !== expectedStage) {
+      throw new GameRuleError('STALE', "Ce bouton n'est plus d'actualité.");
+    }
+    const resolution = resolvePushYourLuckStep(pending.stage, action, opts.random);
     if (resolution.status === 'advanced') {
       const nextPending: Extract<MarioMinigamePending, { type: 'stop_ou_encore' }> = {
         type: 'stop_ou_encore',
-        case: state.joueur.position,
+        case: pending.case,
         stage: resolution.nextStage,
         pot: resolution.pot,
         token: newToken(opts.random),
       };
       state.joueur.action_en_attente = nextPending;
       await state.joueur.save({ transaction });
-      return { resolution, pending: nextPending, joueur: state.joueur, plateau: state.plateau };
+      return { kind: 'advanced', resolution, pending: nextPending, joueur: state.joueur, plateau: state.plateau };
     }
     if (resolution.status === 'secured' || resolution.status === 'jackpot') {
       state.joueur.pieces += resolution.gained;
     }
     state.joueur.action_en_attente = null;
     await state.joueur.save({ transaction });
-    return { resolution, pending: null, joueur: state.joueur, plateau: state.plateau };
+    return { kind: 'finished', resolution, pending: null, joueur: state.joueur, plateau: state.plateau };
   });
 }
 
@@ -380,6 +386,9 @@ export async function expirePending(actor: Actor, token: string, options: Option
     const pending = joueur ? marioPending(joueur.action_en_attente) : null;
     if (!pending || pending.token !== token) return null;
     const state = await load(actor.id, transaction);
+    if (pending.type === 'coffres' || pending.type === 'stop_ou_encore') {
+      if (state.plateau.enigme_status === 'active' || isSaturdayClosed(state.plateau, opts.now)) return null;
+    }
     if (pending.type === 'coffres') {
       const randomChoice = Math.floor(opts.random() * 3);
       const choice: ChestChoice = randomChoice === 1 ? 1 : randomChoice === 2 ? 2 : 0;
@@ -387,7 +396,7 @@ export async function expirePending(actor: Actor, token: string, options: Option
       return { type: 'coffres', ...result };
     }
     if (pending.type === 'stop_ou_encore') {
-      const resolution = resolvePushYourLuckStep(pending.stage, pending.pot, 'stop', opts.random);
+      const resolution = resolvePushYourLuckStep(pending.stage, 'stop', opts.random);
       if (resolution.status !== 'secured') throw new Error('Résolution par défaut Stop-ou-Encore inattendue');
       state.joueur.pieces += resolution.gained;
       state.joueur.action_en_attente = null;

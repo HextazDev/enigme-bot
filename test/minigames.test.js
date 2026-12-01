@@ -6,9 +6,11 @@ const { createDispatcher } = require('../src/discord/router');
 const { handleInteraction } = require('../src/discord/interaction');
 const { clearAllPendingTimers, PENDING_TIMEOUT_MS } = require('../src/discord/pending-timers');
 const { drainGameQueue } = require('../src/game/transaction');
-const { validateSeasonConfig, resolveAllItems, DEFAULT_SEASON_CONFIG } = require('../src/domain/season-config');
+const { validateSeasonConfig, resolveSeasonConfig, resolveAllItems, DEFAULT_SEASON_CONFIG } = require('../src/domain/season-config');
+const admin = require('../src/services/admin');
 const jouer = require('../src/commands/jouer');
 const turn = require('../src/gamemodes/mario_party/turn');
+const { formatChestMessages } = require('../src/gamemodes/mario_party/format-events');
 const { interactions: marioInteractions } = require('../src/gamemodes/mario_party/discord');
 const minigames = require('../src/gamemodes/mario_party/minigames');
 
@@ -132,14 +134,14 @@ test('3 Chests: shuffle produces a fair permutation of tresor/modeste/malus and 
 });
 
 test('Push-Your-Luck: stage 1 (3p -> 6p at 70%), stage 2 (6p -> 15p at 40%), bust to 0, secure at any stage', () => {
-  assert.deepEqual(minigames.resolvePushYourLuckStep(1, 3, 'stop', () => 0), { status: 'secured', stage: 1, gained: 3 });
-  assert.deepEqual(minigames.resolvePushYourLuckStep(2, 6, 'stop', () => 0), { status: 'secured', stage: 2, gained: 6 });
+  assert.deepEqual(minigames.resolvePushYourLuckStep(1, 'stop', () => 0), { status: 'secured', stage: 1, gained: 3 });
+  assert.deepEqual(minigames.resolvePushYourLuckStep(2, 'stop', () => 0), { status: 'secured', stage: 2, gained: 6 });
 
-  assert.deepEqual(minigames.resolvePushYourLuckStep(1, 3, 'continue', () => 0.69), { status: 'advanced', nextStage: 2, pot: 6 });
-  assert.deepEqual(minigames.resolvePushYourLuckStep(1, 3, 'continue', () => 0.7), { status: 'busted', stage: 1, lostPot: 3, gained: 0 });
+  assert.deepEqual(minigames.resolvePushYourLuckStep(1, 'continue', () => 0.69), { status: 'advanced', nextStage: 2, pot: 6 });
+  assert.deepEqual(minigames.resolvePushYourLuckStep(1, 'continue', () => 0.7), { status: 'busted', stage: 1, lostPot: 3, gained: 0 });
 
-  assert.deepEqual(minigames.resolvePushYourLuckStep(2, 6, 'continue', () => 0.39), { status: 'jackpot', stage: 3, gained: 15 });
-  assert.deepEqual(minigames.resolvePushYourLuckStep(2, 6, 'continue', () => 0.4), { status: 'busted', stage: 2, lostPot: 6, gained: 0 });
+  assert.deepEqual(minigames.resolvePushYourLuckStep(2, 'continue', () => 0.39), { status: 'jackpot', stage: 3, gained: 15 });
+  assert.deepEqual(minigames.resolvePushYourLuckStep(2, 'continue', () => 0.4), { status: 'busted', stage: 2, lostPot: 6, gained: 0 });
 });
 
 // ---------------------------------------------------------------------------
@@ -441,6 +443,201 @@ test('MINI-03: rearmTimers recovers a persisted 3-Chests mini-game after restart
     assert.ok(sent.some(m => /Coffre 1/i.test(String(m.content ?? m))));
   } finally {
     Math.random = originalRandom;
+    clearAllPendingTimers();
+  }
+});
+
+test('MINI-01: landing on a trap + Verte resolves the trap atomically before triggering the mini-game, and legacy season_config without miniGames loads cleanly', async () => {
+  await setup({
+    player: { position: 15, pieces: 12 },
+    board: {
+      pieges_actifs: [{ position: 17, type: 'pieces', poseur: 'p2' }],
+    },
+  });
+  // Persist a pre-PR legacy season_config JSON lacking events.miniGames directly via raw SQL
+  const legacyCfg = JSON.parse(JSON.stringify(DEFAULT_SEASON_CONFIG));
+  delete legacyCfg.events.miniGames;
+  await sequelize.query('UPDATE plateau SET season_config = :cfg WHERE id = 1', {
+    replacements: { cfg: JSON.stringify(legacyCfg) },
+  });
+  const loaded = await Plateau.findByPk(1);
+  assert.equal(resolveSeasonConfig(loaded).events.miniGames, true, 'legacy season_config defaults miniGames to true');
+
+  const { move } = await turn.startTurn(actor, opts([die(2), 0.1, 0.1, 0.9, 0.5]));
+  assert.equal(move.kind, 'landed');
+  assert.ok(move.effects.some(e => e.kind === 'coin_trap_transfer' && e.amount === 10), 'trap resolves first');
+  assert.equal(move.minigame.type, 'coffres');
+  assert.equal((await Joueur.findByPk('p1')).pieces, 2, '12 - 10 stolen by trap');
+  assert.equal((await Joueur.findByPk('p2')).pieces, 30, '20 + 10 received by trap owner');
+  assert.deepEqual((await Plateau.findByPk(1)).pieges_actifs, [], 'trap consumed');
+
+  // Zero-coin malus formatting uses clear wording
+  const zeroMalus = minigames.resolveChestOutcome({
+    chests: ['malus', 'modeste', 'tresor'], choice: 0, playerCoins: 0, inventoryLength: 0, inventoryLimit: 3, standardItems: [], random: () => 0,
+  });
+  const formatted = formatChestMessages('p1', zeroMalus, false);
+  assert.match(formatted.privateText, /Aucune pièce à perdre/);
+});
+
+test('MINI-01 & ADM-03: /admin annuler_tour rolls back a completed or in-progress mini-game cleanly', async () => {
+  await setup({ player: { position: 15, pieces: 10, inventaire: [] } });
+  const { move } = await turn.startTurn(actor, opts([die(2), 0.1, 0.1, 0.9, 0.5]));
+  assert.equal(move.minigame.type, 'coffres');
+  const tresorIdx = move.minigame.chests.indexOf('tresor');
+  await turn.chooseChest(actor, tresorIdx, opts([0.9])); // +15 coins
+  assert.equal((await Joueur.findByPk('p1')).pieces, 25);
+
+  await admin.undoTurn('p1');
+  const restored = await Joueur.findByPk('p1');
+  assert.equal(restored.position, 15);
+  assert.equal(restored.pieces, 10);
+  assert.equal(restored.action_en_attente, null);
+  assert.equal(restored.a_le_droit_de_jouer, true);
+});
+
+test('MINI-02: playPushYourLuck rolls back on DB failure and enforces SATURDAY & CLOSED guards', async () => {
+  await setup({
+    player: {
+      position: 3,
+      pieces: 10,
+      action_en_attente: { type: 'stop_ou_encore', case: 3, token: 'tok-p2', stage: 1, pot: 3 },
+    },
+  });
+
+  Joueur.addHook('beforeUpdate', 'fail-push', () => { throw new Error('Injected push failure'); });
+  try {
+    await assert.rejects(turn.playPushYourLuck(actor, 'stop', 1, opts([])), /Injected push failure/);
+  } finally {
+    Joueur.removeHook('beforeUpdate', 'fail-push');
+  }
+  const intact = await Joueur.findByPk('p1');
+  assert.equal(intact.pieces, 10);
+  assert.equal(intact.action_en_attente.stage, 1);
+
+  const SATURDAY = new Date('2026-10-10T12:00:00Z');
+  await assert.rejects(turn.playPushYourLuck(actor, 'stop', 1, { random: seq([]), now: SATURDAY }), code('SATURDAY'));
+
+  await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
+  await assert.rejects(turn.playPushYourLuck(actor, 'stop', 1, opts([])), code('CLOSED'));
+});
+
+test('MINI-03: Miroir position swap during a pending mini-game keeps it playable and visible in /jouer, while /admin set_position cancels it', async () => {
+  await setup({
+    player: {
+      position: 17,
+      pieces: 10,
+      action_en_attente: { type: 'stop_ou_encore', case: 17, token: 'tok-swap', stage: 1, pot: 3 },
+    },
+  });
+  await Joueur.update(
+    { a_le_droit_de_jouer: true, inventaire: ['🪞 Miroir'], position: 5 },
+    { where: { discord_id: 'p2' } },
+  );
+
+  // p2 uses Miroir and swaps positions with p1 while p1's mini-game is pending
+  await turn.useItem({ id: 'p2', username: 'P2' }, 'MIROIR', 0, null, opts([0]));
+  const p1AfterSwap = await Joueur.findByPk('p1');
+  const plateau = await Plateau.findByPk(1);
+  assert.equal(p1AfterSwap.position, 5, 'p1 moved to case 5');
+  assert.ok(marioInteractions.renderPending(p1AfterSwap, plateau), '/jouer still displays the active mini-game');
+
+  // p1 can advance stage 1 -> 2 and secure stage 2 without STALE error
+  const adv = await turn.playPushYourLuck(actor, 'continue', 1, opts([0.1, 0.5]));
+  assert.equal(adv.resolution.status, 'advanced');
+  assert.equal(adv.pending.stage, 2);
+
+  // /admin set_position still cancels the pending mini-game (ADM-02)
+  await admin.setPosition('p1', 10);
+  assert.equal((await Joueur.findByPk('p1')).action_en_attente, null);
+  await assert.rejects(turn.playPushYourLuck(actor, 'stop', 2, opts([])), code('STALE'));
+});
+
+test('MINI-03: dismissed ephemeral message during 60s mini-game expiry logs [WARN] without [ERROR] and carries over turn notice', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: WEDNESDAY });
+  await setup({ player: { position: 15, pieces: 10 } });
+
+  const sent = [];
+  const client = {
+    channels: { fetch: async () => ({ send: async payload => { sent.push(payload); } }) },
+    users: { fetch: async () => { throw new Error('offline'); }, cache: new Map() },
+  };
+  const dispatch = createDispatcher(new Collection());
+
+  const warnings = [];
+  const errors = [];
+  const origWarn = console.warn;
+  const origError = console.error;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  console.error = (...args) => errors.push(args.join(' '));
+
+  const originalRandom = Math.random;
+  // die=2 (case 17 Verte), pickGame=0.8 (stop_ou_encore), token=0.5
+  const draws = [die(2), 0.8, 0.5];
+  Math.random = () => (draws.length ? draws.shift() : 0.2);
+
+  try {
+    const roll = makeComponent('lancer_de', client);
+    await handleInteraction(roll, dispatch);
+    await drainGameQueue();
+
+    // Simulate user dismissing the ephemeral message (10008 Unknown Message) before the 60s expiry fires
+    roll.editReply = async () => { throw Object.assign(new Error('Unknown Message'), { code: 10008 }); };
+
+    t.mock.timers.tick(PENDING_TIMEOUT_MS + 50);
+    for (let k = 0; k < 200 && (await Joueur.findByPk('p1')).action_en_attente !== null; k++) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    await drainGameQueue();
+
+    const p1 = await Joueur.findByPk('p1');
+    assert.equal(p1.action_en_attente, null);
+    assert.equal(p1.pieces, 13, '10 + 3 auto-secured');
+    assert.ok(sent.some(m => /3 pièces/.test(String(m.content ?? m))));
+    assert.ok(warnings.some(w => /\[WARN\]/.test(w)), 'ephemeral failure logged as [WARN]');
+    assert.equal(errors.length, 0, 'no [ERROR] logged when ephemeral message was dismissed');
+  } finally {
+    console.warn = origWarn;
+    console.error = origError;
+    Math.random = originalRandom;
+    clearAllPendingTimers();
+  }
+});
+
+test('MINI-03: expirePending and rearmTimers defer mini-games while board is locked by active enigma or Saturday', async t => {
+  const SATURDAY = new Date('2026-10-10T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: WEDNESDAY });
+  await setup({
+    player: {
+      position: 17,
+      pieces: 10,
+      action_en_attente: { type: 'coffres', case: 17, token: 'tok-lock', chests: ['modeste', 'tresor', 'malus'] },
+    },
+    board: { enigme_status: 'active' },
+  });
+
+  // Direct expirePending defers silently while enigma is active
+  assert.equal(await turn.expirePending(actor, 'tok-lock', opts([0.1])), null);
+  assert.equal((await Joueur.findByPk('p1')).action_en_attente.token, 'tok-lock');
+
+  // rearmTimers does not arm a timer that would auto-expire during an active enigma
+  const sent = [];
+  const fakeClient = {
+    channels: { fetch: async () => ({ send: async payload => { sent.push(payload); } }) },
+    users: { fetch: async () => ({ username: 'Alice' }), cache: new Map() },
+  };
+  try {
+    await marioInteractions.rearmTimers(fakeClient);
+    t.mock.timers.tick(PENDING_TIMEOUT_MS + 50);
+    await new Promise(resolve => setImmediate(resolve));
+    await drainGameQueue();
+    assert.equal((await Joueur.findByPk('p1')).action_en_attente.token, 'tok-lock', 'still pending after 60s during enigma');
+    assert.equal(sent.length, 0, 'no announcement during active enigma');
+
+    // Direct expirePending also defers on closed Saturday
+    await Plateau.update({ enigme_status: 'finished' }, { where: { id: 1 } });
+    assert.equal(await turn.expirePending(actor, 'tok-lock', { random: seq([0.1]), now: SATURDAY }), null);
+    assert.equal((await Joueur.findByPk('p1')).action_en_attente.token, 'tok-lock');
+  } finally {
     clearAllPendingTimers();
   }
 });

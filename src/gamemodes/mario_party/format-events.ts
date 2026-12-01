@@ -1,5 +1,70 @@
+import { ChestKind } from '../../domain/types';
 import { LandingEvent } from './events';
+import type { ChestResolution, PushYourLuckResolution } from './minigames';
 import type { ItemUse } from './turn';
+
+const CHEST_ICONS: Record<ChestKind, string> = { tresor: '🥇 Trésor', modeste: '🥈 +5p', malus: '💣 Piège' };
+
+export function formatChestReveal(chests: ChestResolution['chests']): string {
+  return chests.map((kind, idx) => `Coffre ${idx + 1} : ${CHEST_ICONS[kind]}`).join(' · ');
+}
+
+export function formatChestMessages(
+  actorId: string,
+  outcome: ChestResolution,
+  timedOut: boolean,
+): { privateText: string; publicText: string } {
+  const chestNum = outcome.choice + 1;
+  const reveal = `*(${formatChestReveal(outcome.chests)})*`;
+  let detail: string;
+  if (outcome.kind === 'tresor_item') {
+    detail = `🥇 **Trésor !** Objet remporté : **${outcome.itemName}** ! *(Solde : ${outcome.newCoins} 🪙)*`;
+  } else if (outcome.kind === 'tresor_coins') {
+    const fullNote = outcome.fallbackFromFull ? ' *(inventaire plein, converti en pièces)*' : '';
+    detail = `🥇 **Trésor !** **+${outcome.coinsDelta} pièces**${fullNote} ! *(Total : ${outcome.newCoins} 🪙)*`;
+  } else if (outcome.kind === 'modeste') {
+    detail = `🥈 **Gain modeste !** **+${outcome.coinsDelta} pièces** ! *(Total : ${outcome.newCoins} 🪙)*`;
+  } else {
+    detail = outcome.loss > 0
+      ? `💣 **Piège !** Perte de **${outcome.loss} pièce(s)** ! *(Reste : ${outcome.newCoins} 🪙)*`
+      : `💣 **Piège !** Aucune pièce à perdre ! *(Reste : ${outcome.newCoins} 🪙)*`;
+  }
+  const prefix = timedOut ? `⏰ Temps écoulé ! Le bot ouvre le **Coffre ${chestNum}** au hasard : ` : `📦 **Coffre ${chestNum} ouvert !** `;
+  const publicPrefix = timedOut
+    ? `⏰ **<@${actorId}>** n'a pas choisi à temps aux **3 Coffres** ! Ouverture aléatoire du **Coffre ${chestNum}** : `
+    : `🎁 **<@${actorId}>** ouvre le **Coffre ${chestNum}** aux **3 Coffres** : `;
+  return {
+    privateText: `${prefix}${detail}\n${reveal}`,
+    publicText: `${publicPrefix}${detail}\n${reveal}`,
+  };
+}
+
+export function formatPushMessages(
+  actorId: string,
+  resolution: Exclude<PushYourLuckResolution, { status: 'advanced' }>,
+  newCoins: number,
+  timedOut: boolean,
+): { privateText: string; publicText: string } {
+  if (resolution.status === 'secured') {
+    const privateText = timedOut
+      ? `⏰ Temps écoulé ! Ta cagnotte du Palier ${resolution.stage} est sécurisée automatiquement : **+${resolution.gained} pièces** ! *(Total : ${newCoins} 🪙)*`
+      : `🛑 **Cagnotte sécurisée !** Tu remportes **+${resolution.gained} pièces** au Palier ${resolution.stage} ! *(Total : ${newCoins} 🪙)*`;
+    const publicText = timedOut
+      ? `⏰ **<@${actorId}>** n'a pas répondu à temps au **Stop-ou-Encore** : sa cagnotte du Palier ${resolution.stage} est sécurisée (**+${resolution.gained} pièces**). *(Total : ${newCoins} 🪙)*`
+      : `🛑 **<@${actorId}>** sécurise sa cagnotte au **Stop-ou-Encore** (Palier ${resolution.stage}) et remporte **+${resolution.gained} pièces** ! *(Total : ${newCoins} 🪙)*`;
+    return { privateText, publicText };
+  }
+  if (resolution.status === 'jackpot') {
+    return {
+      privateText: `🏆 **JACKPOT (Palier 3/3) !** Tu réussis le dernier palier et remportes **+${resolution.gained} pièces** ! *(Total : ${newCoins} 🪙)*`,
+      publicText: `🏆 **JACKPOT !** <@${actorId}> réussit le **Palier 3** du **Stop-ou-Encore** et remporte **+${resolution.gained} pièces** ! *(Total : ${newCoins} 🪙)*`,
+    };
+  }
+  return {
+    privateText: `💥 **Perdu !** Le palier suivant échoue : ta cagnotte de ${resolution.lostPot} pièces retombe à **0 pièce**. *(Solde conservé : ${newCoins} 🪙)*`,
+    publicText: `💥 **Perdu !** <@${actorId}> a tenté sa chance au **Stop-ou-Encore** et perd sa cagnotte de ${resolution.lostPot} pièces (**0 pièce** gagnée). *(Total : ${newCoins} 🪙)*`,
+  };
+}
 
 export function formatItemUse(used: ItemUse): { privateText: string; publicText: string | null } {
   const effect = used.effect;

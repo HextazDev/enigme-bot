@@ -2,7 +2,7 @@ import { LandingEvent } from './events';
 import { pick, at } from '../../domain/types';
 import { FindOptions, Transaction } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
-import { lastTurnsThreshold, resolveAllItems, resolveSeasonConfig } from '../../domain/season-config';
+import { lastTurnsThreshold, resolveEnabledStandardItems, resolveSeasonConfig } from '../../domain/season-config';
 import { BoardCase, Random, Trap } from '../../domain/types';
 
 export interface LandingInput {
@@ -137,8 +137,7 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
     const blueGain = seasonConfig.economy.blueCoins * (isLastTurns ? 2 : 1);
     const redLoss = seasonConfig.economy.redCoins * (isLastTurns ? 2 : 1);
     const inventoryLimit = seasonConfig.economy.inventoryLimit;
-    const enabledStandardItems = () => resolveAllItems(seasonConfig)
-      .filter(i => i.enabled && !i.sundayOnly && !i.isPack);
+    const enabledStandardItems = () => resolveEnabledStandardItems(seasonConfig);
 
     if (skipCaseEffect) {
         if (caseArrivee.type === 'Chance') {

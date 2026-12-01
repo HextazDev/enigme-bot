@@ -548,6 +548,11 @@ export function resolveAllItems(cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): Reso
   return Object.keys(ITEMS).map(key => resolveItemByKey(key, cfg));
 }
 
+/** Return enabled standard (non-Sunday, non-pack) items eligible for Chance and mini-game rewards. */
+export function resolveEnabledStandardItems(cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ResolvedItem[] {
+  return resolveAllItems(cfg).filter(i => i.enabled && !i.sundayOnly && !i.isPack);
+}
+
 /** Turn number from which Blue/Red case coin gains and losses are doubled (26 for 30 tours). */
 export function lastTurnsThreshold(maxTours: number): number {
   const boostTurns = Math.min(5, Math.max(1, Math.floor(maxTours / 3)));

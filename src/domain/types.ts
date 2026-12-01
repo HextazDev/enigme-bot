@@ -12,6 +12,7 @@ export class GameRuleError extends Error {
 export type MarioStop = 'etoile' | 'boutique' | 'boo' | 'intersection';
 export type ChestKind = 'tresor' | 'modeste' | 'malus';
 export type PushYourLuckStage = 1 | 2;
+export const PUSH_STAGE_POTS = { 1: 3, 2: 6, 3: 15 } as const;
 export type IleStop = 'intersection' | 'portail' | 'liane' | 'cascade' | 'dragon';
 interface PendingBase { case: number; token: string }
 export type MarioMinigamePending =

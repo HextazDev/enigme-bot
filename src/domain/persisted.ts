@@ -1,4 +1,4 @@
-import { ChestKind, IlePending, JsonObject, MarioPending, PendingAction, PushYourLuckStage, at } from './types';
+import { ChestKind, IlePending, JsonObject, MarioPending, PUSH_STAGE_POTS, PendingAction, PushYourLuckStage, at } from './types';
 
 export function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`Données invalides : ${label}`);
@@ -26,7 +26,7 @@ function parseChests(value: unknown): [ChestKind, ChestKind, ChestKind] {
 }
 function parsePushYourLuck(stage: unknown, pot: unknown): { stage: PushYourLuckStage; pot: number } {
   if (stage !== 1 && stage !== 2) throw new TypeError('État Stop-ou-Encore invalide');
-  const expectedPot = stage === 1 ? 3 : 6;
+  const expectedPot = PUSH_STAGE_POTS[stage];
   if (pot !== expectedPot) throw new TypeError('État Stop-ou-Encore invalide');
   return { stage, pot: expectedPot };
 }
