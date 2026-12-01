@@ -18,6 +18,16 @@ const REMINDER_COLUMNS: Record<ReminderSettingKey, 'auto_remind_guess' | 'auto_r
   plateau: 'auto_remind_plateau_open',
 };
 
+function createSeasonPlayer(userId: string, plateau: Plateau, transaction: Transaction): Promise<Joueur> {
+  const mode = getActiveMode(plateau);
+  const canPlayNow = plateau.enigme_status !== 'active' && (!mode.hasShop || !isSaturdayClosed(plateau));
+  return Joueur.create({
+    discord_id: userId,
+    a_le_droit_de_jouer: canPlayNow,
+    mode_data: mode.getInitialPlayerData(plateau.game_variant),
+  }, { transaction });
+}
+
 /** Load the menu state; registers the player only if a season is currently open. */
 export async function loadGameMenu(userId: string) {
   return withGameLock(userId, () => sequelize.transaction(async transaction => {
@@ -26,12 +36,7 @@ export async function loadGameMenu(userId: string) {
     const mode = getActiveMode(plateau);
     let joueur = await Joueur.findByPk(userId, { transaction });
     if (!joueur && plateau.enigme_status !== 'season_ended') {
-      const canPlayNow = plateau.enigme_status !== 'active' && (!mode.hasShop || !isSaturdayClosed(plateau));
-      joueur = await Joueur.create({
-        discord_id: userId,
-        a_le_droit_de_jouer: canPlayNow,
-        mode_data: mode.getInitialPlayerData(plateau.game_variant),
-      }, { transaction });
+      joueur = await createSeasonPlayer(userId, plateau, transaction);
     }
     const players = await Joueur.findAll({ transaction });
     return { plateau, mode, joueur, players };
@@ -44,15 +49,10 @@ async function resolveSettingsPlayer(userId: string, plateau: Plateau | null, tr
   if (!plateau || plateau.enigme_status === 'season_ended') {
     throw new GameRuleError('CLOSED', "Aucune saison n'est en cours. Utilise `/jouer` dès qu'une nouvelle partie commence.");
   }
-  const mode = getActiveMode(plateau);
-  const canPlayNow = plateau.enigme_status !== 'active' && (!mode.hasShop || !isSaturdayClosed(plateau));
-  return Joueur.create({
-    discord_id: userId,
-    a_le_droit_de_jouer: canPlayNow,
-    mode_data: mode.getInitialPlayerData(plateau.game_variant),
-  }, { transaction });
+  return createSeasonPlayer(userId, plateau, transaction);
 }
 
+/** Load player settings; registers the player only if a season is currently open. */
 export async function loadSettings(userId: string): Promise<PlayerSettingsState> {
   return withGameLock(userId, () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });

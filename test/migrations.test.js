@@ -75,3 +75,26 @@ test('an incompatible legacy database is rejected without altering its data', as
     assert.equal((await db.getQueryInterface().showAllTables()).includes('schema_migrations'), false);
   } finally { await db.close(); }
 });
+test('incremental migration 010-remind-plateau-open defaults existing players to false and is idempotent', async () => {
+  const db = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false });
+  try {
+    await migrate(db);
+    await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('pre010', 77)");
+    // Roll back to pre-010 state (schema v009)
+    await db.query('ALTER TABLE joueurs DROP COLUMN auto_remind_plateau_open');
+    await db.query("DELETE FROM schema_migrations WHERE name = '010-remind-plateau-open'");
+
+    const applied = await migrate(db);
+    assert.deepEqual(applied, ['010-remind-plateau-open']);
+
+    const [row] = await db.query(
+      "SELECT pieces, auto_remind_plateau_open FROM joueurs WHERE discord_id = 'pre010'",
+      { type: QueryTypes.SELECT },
+    );
+    assert.equal(row.pieces, 77);
+    assert.equal(Boolean(row.auto_remind_plateau_open), false);
+
+    // Re-running migrate is a no-op
+    assert.deepEqual(await migrate(db), []);
+  } finally { await db.close(); }
+});

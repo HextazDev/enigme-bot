@@ -24,8 +24,8 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 | :--- | :--- |
 | **17h** (lun-ven) | Publication de l'énigme programmée : le plateau se verrouille, le tour avance (+1). Sans énigme programmée, le tour avance et le plateau reste ouvert. Les joueurs n'ayant pas joué gagnent un jour d'inactivité. |
 | **18h, 19h, 20h** | Indices 1, 2 et 3. |
-| **21h** | Clôture : réponse et gagnants annoncés, les joueurs non fantômes peuvent jouer jusqu'à l'heure de publication suivante. |
-| **15h** | Rappel MP aux joueurs ayant activé `rappel_tour` (`/settings`) et n'ayant pas joué. |
+| **21h** | Clôture : réponse et gagnants annoncés, les joueurs non fantômes peuvent jouer jusqu'à l'heure de publication suivante ; alerte MP envoyée aux joueurs abonnés via `/settings`. |
+| **15h** | Rappel MP aux joueurs ayant activé le rappel de fin de tour via `/settings` et n'ayant pas joué. |
 
 ### Énigme (`/deviner`)
 

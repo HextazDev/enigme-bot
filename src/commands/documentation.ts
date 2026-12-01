@@ -132,7 +132,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       + `**\`/hall_of_fame [saison]\`**\n`
       + `Affiche le palmarès cumulé des saisons passées ou le classement détaillé d'une saison archivée.\n\n`
       + `**\`/settings\`**\n`
-      + `Active ou désactive tes rappels automatiques en MP.\n\n`
+      + `Ouvre le panneau interactif pour activer ou désactiver tes rappels automatiques en MP (délai \`/deviner\`, fin de tour et ouverture du plateau à ${closeLabel}).\n\n`
       + `**\`/documentation\`**\n`
       + `Affiche ce message avec toutes les règles et le planning effectifs de la saison en cours !`,
     );

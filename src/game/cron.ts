@@ -4,7 +4,7 @@ import cron from 'node-cron';
 type ScheduledTask = ReturnType<typeof cron.schedule>;
 import { ActionRowBuilder, ButtonInteraction, Client, MessageFlags, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
-import { ChannelHost, alertChannel, announce, enigmaChannel, getChannel } from '../discord/channels';
+import { ChannelHost, alertChannel, announce, enigmaChannel, getChannel, sendDirectMessages } from '../discord/channels';
 import * as season from '../services/season';
 import * as saturday from '../services/saturday';
 import {
@@ -71,18 +71,17 @@ async function username(client: ChannelHost, id: string): Promise<string> {
 }
 
 async function remindPlayers(client: ChannelHost, text: string): Promise<number> {
-  const players = await Joueur.findAll({ where: { a_le_droit_de_jouer: true, auto_remind_turn: true } });
-  await afterGameAction(async () => {
-    let delivered = 0;
-    for (const j of players) {
-      try {
-        const user = await client.users?.fetch(j.discord_id);
-        await user?.send?.(text);
-        delivered += 1;
-      } catch (error) { console.warn(`[WARN] Rappel impossible pour ${j.discord_id} (MP fermés ?) :`, error); }
-    }
-    console.log(`[CRON] Rappel de fin de tour délivré à ${delivered}/${players.length} joueur(s).`);
+  const players = await Joueur.findAll({
+    attributes: ['discord_id'],
+    where: { a_le_droit_de_jouer: true, auto_remind_turn: true },
   });
+  const ids = players.map(j => j.discord_id);
+  if (ids.length) {
+    await afterGameAction(() => sendDirectMessages(client, ids, text, {
+      logPrefix: 'Rappel de fin de tour délivré',
+      warnLabel: 'Rappel',
+    }), { ordered: false });
+  }
   return players.length;
 }
 
