@@ -14,12 +14,71 @@ import config = require('../config');
 import { afterGameAction } from '../game/transaction';
 
 const PODIUM_RENDER_TIMEOUT_MS = 5000;
+const DM_TIMEOUT_MS = 5000;
 
 export interface Sendable { send(payload: string | MessageCreateOptions): Promise<unknown> }
 /** Structural view of the Discord client: enough for crons and tests to provide a minimal fake. */
 export interface ChannelHost {
   channels?: { fetch?(id: string): Promise<unknown>; cache?: { get(id: string): unknown } };
   users?: { fetch(id: string): Promise<{ username: string; send?(content: string): Promise<unknown> }> };
+}
+export interface DirectMessageOptions {
+  logPrefix: string;
+  warnLabel: string;
+  timeoutMs?: number;
+}
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  if (timeoutMs <= 0) return promise;
+  promise.catch(() => {});
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/**
+ * Deliver a DM sequentially to each user with a bounded per-recipient timeout and isolated errors
+ * so one closed DM (Discord 50007) or slow API call never blocks the remaining recipients.
+ */
+export async function sendDirectMessages(
+  client: ChannelHost | null | undefined,
+  userIds: readonly string[],
+  content: string,
+  options: DirectMessageOptions,
+): Promise<number> {
+  if (!userIds.length) return 0;
+  const users = client?.users;
+  if (!users) {
+    console.warn(`[WARN] ${options.warnLabel} impossible (${userIds.length} destinataire(s)) : client.users indisponible.`);
+    return 0;
+  }
+  const timeoutMs = options.timeoutMs ?? DM_TIMEOUT_MS;
+  let delivered = 0;
+  for (const discordId of userIds) {
+    try {
+      const ok = await withTimeout((async () => {
+        const user = await users.fetch(discordId);
+        if (!user?.send) {
+          console.warn(`[WARN] ${options.warnLabel} impossible pour ${discordId} : méthode send indisponible.`);
+          return false;
+        }
+        await user.send(content);
+        return true;
+      })(), timeoutMs, `Timeout envoi MP (${timeoutMs}ms)`);
+      if (ok) delivered += 1;
+    } catch (error) {
+      console.warn(`[WARN] ${options.warnLabel} impossible pour ${discordId} (MP fermés ?) :`, error);
+    }
+  }
+  console.log(`[CRON] ${options.logPrefix} à ${delivered}/${userIds.length} joueur(s).`);
+  return delivered;
 }
 function isSendable(value: unknown): value is Sendable {
   return !!value && typeof value === 'object' && typeof Reflect.get(value, 'send') === 'function';

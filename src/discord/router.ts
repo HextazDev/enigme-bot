@@ -12,6 +12,7 @@ import { BOARD_IMAGE_EXTENSION, generateBoardImage } from '../utils/canvas';
 import { enigmaChannel } from './channels';
 import * as admin from './admin-interactions';
 import { showZone } from '../commands/plateau';
+import { handleSettingsToggle } from '../commands/settings';
 import { gameNow, toGameTime } from '../utils/clock';
 import { scheduleGuessReminder } from './pending-timers';
 import config = require('../config');
@@ -134,6 +135,7 @@ export function createDispatcher(commands: CommandRegistry) {
       if (id.startsWith('sat_yoshi_pick_')) return handleYoshiPick(interaction);
       if (id.startsWith('reponse_')) return judgeProposal(interaction);
       if (id.startsWith('rappel_deviner_')) return remindGuess(interaction);
+      if (id.startsWith('toggle_remind_')) return handleSettingsToggle(interaction);
       if (id.startsWith('plateau_zone_')) {
         await showZone(interaction, id.slice('plateau_zone_'.length));
         return;

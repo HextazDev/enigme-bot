@@ -172,13 +172,20 @@ test('/jouer does not register new players after season_ended, and /settings + /
   let settingsReply;
   await settingsCmd.execute({
     user: { id: 'island_new' },
-    options: { getBoolean: name => (name === 'rappel_enigme' ? true : false) },
     editReply: async payload => { settingsReply = payload; },
   });
-  const created = await Joueur.findByPk('island_new');
-  assert.deepEqual([created.auto_remind_guess, created.auto_remind_turn], [true, false]);
+  let created = await Joueur.findByPk('island_new');
+  assert.deepEqual([created.auto_remind_guess, created.auto_remind_turn, created.auto_remind_plateau_open], [false, false, false]);
   assert.equal(created.mode_data.bonus_de, 'none');
-  assert.ok(settingsReply.embeds.length === 1);
+  assert.equal(settingsReply.embeds.length, 1);
+  assert.equal(settingsReply.components.length, 1);
+  await settingsCmd.handleSettingsToggle({
+    user: { id: 'island_new' },
+    customId: 'toggle_remind_guess',
+    editReply: async payload => { settingsReply = payload; },
+  });
+  created = await Joueur.findByPk('island_new');
+  assert.deepEqual([created.auto_remind_guess, created.auto_remind_turn, created.auto_remind_plateau_open], [true, false, false]);
 
   await Joueur.update({ position: 10 }, { where: { discord_id: 'island_new' } });
   await Joueur.create({ discord_id: 'island_leader', position: 65, mode_data: { bonus_de: 'gold', double_lancer: false } });

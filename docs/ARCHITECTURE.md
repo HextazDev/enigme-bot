@@ -65,7 +65,7 @@ Les règles qui dépendent de l'heure ou du jour (samedi sans dé, Marché Noir,
 | 15h lun-ven / 8h sam | rappel MP (`auto_remind_turn`) | — |
 | 17h lun-ven | `season.dailyTransition` : énigme programmée → plateau verrouillé ; sinon tour sans énigme ; tour 30 ou victoire au Dragon → `endSeason` | fantômes, énigme, oublis |
 | 18h/19h/20h | `publishHint` (marqué après envoi réussi) | indice |
-| 21h lun-ven | `finishEnigma` puis annonce | réponse et gagnants |
+| 21h lun-ven | `finishEnigmaWithDetails` puis annonce + MP (`auto_remind_plateau_open`) | réponse, gagnants et alerte d'ouverture |
 | 10h sam / 21h sam | `openBets` / `settleBets` (état `plateau.mode_data.paris_ouverts`, survit aux redémarrages) | course de Yoshis |
 | 11h dim | `openBlackMarket` | Marché Noir |
 | minuit | purge des snapshots de plus de 7 jours | — |

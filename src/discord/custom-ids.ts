@@ -45,4 +45,13 @@ export const ids = {
     p => ({ modeId: first(p), variantId: at(p, 1), mapId: at(p, 2), presetId: p[3] ?? 'standard' }),
     (v: { modeId: string; variantId: string; mapId: string; presetId?: string }) => `admin_start_confirm::${v.modeId}::${v.variantId}::${v.mapId}::${v.presetId ?? 'standard'}`,
   ),
+  settingsToggle: codec<'guess' | 'turn' | 'plateau'>(
+    /^toggle_remind_(guess|turn|plateau)$/,
+    p => {
+      const kind = first(p);
+      if (kind !== 'guess' && kind !== 'turn' && kind !== 'plateau') throw new GameRuleError('ACTION', 'Action invalide.');
+      return kind;
+    },
+    (kind: 'guess' | 'turn' | 'plateau') => `toggle_remind_${kind}`,
+  ),
 };

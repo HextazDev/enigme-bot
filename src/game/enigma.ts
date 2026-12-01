@@ -2,14 +2,14 @@ import { afterGameAction } from './transaction';
 import { formatHour, resolvePlanning } from '../domain/schedule';
 import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
 import { finishEnigmaWithDetails, diceLabel } from '../services/enigma';
-import { ChannelHost, enigmaChannel } from '../discord/channels';
+import { ChannelHost, enigmaChannel, sendDirectMessages } from '../discord/channels';
 import config = require('../config');
 
-/** Enigma close: close the enigma (committed first), then announce the answer and the winners via its registered format. */
+/** Enigma close: close the enigma (committed first), then announce the answer and notify opted-in players. */
 export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
   const closed = await finishEnigmaWithDetails();
   if (!closed) return;
-  const { plateau, activeEnigme } = closed;
+  const { plateau, activeEnigme, notifyPlateauOpenIds } = closed;
   const planning = resolvePlanning(plateau);
   const closeLabel = formatHour(planning.enigma.closeHour);
   const format = (activeEnigme ? getEnigmaFormat(activeEnigme.type) : null) ?? requireEnigmaFormat('texte');
@@ -24,13 +24,42 @@ export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
     roleEnigmeId: config.roleEnigmeId,
     diceLabel,
   });
-  await afterGameAction(async () => {
-    const channel = await enigmaChannel(client);
-    if (!channel) {
-      console.warn('[WARN] Énigme clôturée, salon indisponible pour l’annonce.');
-      return;
-    }
-    await channel.send(message);
-    console.log(`[CRON] Énigme terminée à ${closeLabel}, plateau ouvert.`);
+
+  let signalAnnouncementDone!: () => void;
+  const announcementSettled = new Promise<void>(resolve => {
+    signalAnnouncementDone = resolve;
   });
+
+  let publicError: unknown = null;
+  try {
+    await afterGameAction(async () => {
+      try {
+        const channel = await enigmaChannel(client);
+        if (!channel) {
+          console.warn('[WARN] Énigme clôturée, salon indisponible pour l’annonce.');
+          return;
+        }
+        await channel.send(message);
+        console.log(`[CRON] Énigme terminée à ${closeLabel}, plateau ouvert.`);
+      } finally {
+        signalAnnouncementDone();
+      }
+    });
+  } catch (error) {
+    publicError = error;
+    signalAnnouncementDone();
+  }
+
+  if (notifyPlateauOpenIds.length) {
+    const dmText = `🎲 **Le plateau est ouvert !** L'énigme du jour s'est clôturée à ${closeLabel}, tu peux maintenant jouer ton tour avec \`/jouer\` !`;
+    await afterGameAction(async () => {
+      await announcementSettled;
+      await sendDirectMessages(client, notifyPlateauOpenIds, dmText, {
+        logPrefix: "Alerte d'ouverture du plateau délivrée",
+        warnLabel: "Alerte d'ouverture du plateau",
+      });
+    }, { ordered: false });
+  }
+
+  if (publicError) throw publicError;
 }

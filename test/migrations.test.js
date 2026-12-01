@@ -6,14 +6,16 @@ const { migrate } = require('../src/db/migrations');
 test('migrations bootstrap once and preserve existing player data', async () => {
   const db = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false });
   try {
-    assert.deepEqual(await migrate(db), ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events']);
+    assert.deepEqual(await migrate(db), ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open']);
     await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('test', 42)");
     assert.deepEqual(await migrate(db), []);
-    const [row] = await db.query("SELECT pieces FROM joueurs WHERE discord_id = 'test'", { type: QueryTypes.SELECT });
+    const [row] = await db.query("SELECT pieces, auto_remind_plateau_open FROM joueurs WHERE discord_id = 'test'", { type: QueryTypes.SELECT });
     assert.equal(row.pieces, 42);
+    assert.equal(Boolean(row.auto_remind_plateau_open), false);
     const columns = await db.getQueryInterface().describeTable('joueurs');
     assert.ok(columns.temp_choix_direction);
     assert.ok(columns.action_en_attente);
+    assert.ok(columns.auto_remind_plateau_open);
     const snapCols = await db.getQueryInterface().describeTable('tour_snapshots');
     assert.ok(snapCols.mode_data);
     assert.ok(snapCols.plateau_mode_data);
@@ -55,7 +57,7 @@ test('a valid legacy v1 database is adopted without losing data and newer schema
     await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('legacy', 99)");
     await db.query('DROP TABLE schema_migrations');
     const applied = await migrate(db);
-    assert.deepEqual(applied, ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events']);
+    assert.deepEqual(applied, ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open']);
     const [row] = await db.query("SELECT pieces FROM joueurs WHERE discord_id = 'legacy'", { type: QueryTypes.SELECT });
     assert.equal(row.pieces, 99);
     await db.query("INSERT INTO schema_migrations (name) VALUES ('999-future-schema')");
@@ -71,5 +73,28 @@ test('an incompatible legacy database is rejected without altering its data', as
     const [row] = await db.query('SELECT pieces FROM joueurs', { type: QueryTypes.SELECT });
     assert.equal(row.pieces, 17);
     assert.equal((await db.getQueryInterface().showAllTables()).includes('schema_migrations'), false);
+  } finally { await db.close(); }
+});
+test('incremental migration 010-remind-plateau-open defaults existing players to false and is idempotent', async () => {
+  const db = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false });
+  try {
+    await migrate(db);
+    await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('pre010', 77)");
+    // Roll back to pre-010 state (schema v009)
+    await db.query('ALTER TABLE joueurs DROP COLUMN auto_remind_plateau_open');
+    await db.query("DELETE FROM schema_migrations WHERE name = '010-remind-plateau-open'");
+
+    const applied = await migrate(db);
+    assert.deepEqual(applied, ['010-remind-plateau-open']);
+
+    const [row] = await db.query(
+      "SELECT pieces, auto_remind_plateau_open FROM joueurs WHERE discord_id = 'pre010'",
+      { type: QueryTypes.SELECT },
+    );
+    assert.equal(row.pieces, 77);
+    assert.equal(Boolean(row.auto_remind_plateau_open), false);
+
+    // Re-running migrate is a no-op
+    assert.deepEqual(await migrate(db), []);
   } finally { await db.close(); }
 });

@@ -117,10 +117,10 @@ Le jeu suit l'heure de Paris : énigme publiée à 17h en semaine, indices à 18
 
 | Étape | Cron réel | Effet |
 | :--- | :--- | :--- |
-| `rappel_15h` | Lun-ven 15h | MP de rappel aux joueurs qui n'ont pas joué (`/settings rappel_tour`). |
+| `rappel_15h` | Lun-ven 15h | MP de rappel aux joueurs qui n'ont pas joué (rappel de fin de tour via `/settings`). |
 | `publication_17h` | Lun-ven 17h | Publie l'énigme programmée, verrouille le plateau, tour + 1, fantômes. Sans énigme programmée : le plateau reste ouvert. |
 | `indice_1` / `indice_2` / `indice_3` | Lun-ven 18h / 19h / 20h | Publie l'indice s'il existe et n'a pas déjà été publié. |
-| `cloture_21h` | Lun-ven 21h | Clôt l'énigme, annonce la réponse et les gagnants, rouvre le plateau. |
+| `cloture_21h` | Lun-ven 21h | Clôt l'énigme, annonce la réponse et les gagnants, rouvre le plateau et envoie l'alerte MP aux abonnés (`/settings`). |
 | `rappel_samedi` | Samedi 8h | Rappel avant la fermeture du plateau. |
 | `ouverture_paris` | Samedi 10h | Ferme le plateau et ouvre les paris de la course de Yoshi (boutons). |
 | `resultat_paris` | Samedi 21h | Tire le gagnant, paie les parieurs, commente la course. |

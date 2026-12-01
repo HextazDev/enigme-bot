@@ -4,13 +4,18 @@ import schema from './schema-v1.json';
 type Column = { type: string; primaryKey?: boolean; autoIncrement?: boolean; allowNull?: boolean; defaultValue?: unknown; defaultNow?: boolean };
 const types = { STRING: DataTypes.STRING, TEXT: DataTypes.TEXT, INTEGER: DataTypes.INTEGER, BIGINT: DataTypes.BIGINT, BOOLEAN: DataTypes.BOOLEAN, JSON: DataTypes.JSON, DATE: DataTypes.DATE };
 
+function describeTableSilent(db: Sequelize, table: string, transaction: Transaction) {
+  const qi = db.getQueryInterface();
+  return qi.describeTable(table, { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+}
+
 /** Frozen baseline: never derive historical migrations from the current models. */
 async function baseline(db: Sequelize, transaction: Transaction): Promise<void> {
   const qi = db.getQueryInterface();
   const existing = await qi.showAllTables({ transaction });
   for (const [table, fields] of Object.entries(schema)) {
     if (existing.includes(table)) {
-      const columns = await qi.describeTable(table, { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+      const columns = await describeTableSilent(db, table, transaction);
       const missing = Object.keys(fields).filter(name => !(name in columns));
       if (missing.length) throw new Error(`Schéma ${table} incompatible, colonnes manquantes : ${missing.join(', ')}`);
       continue;
@@ -30,7 +35,7 @@ const migrations = [
   { name: '002-persist-direction', up: async (db: Sequelize, transaction: Transaction) => {
     const qi = db.getQueryInterface();
     for (const table of ['joueurs', 'tour_snapshots']) {
-      const columns = await qi.describeTable(table, { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+      const columns = await describeTableSilent(db, table, transaction);
       if (!columns.temp_choix_direction) await qi.addColumn(table, 'temp_choix_direction', { type: DataTypes.INTEGER, allowNull: true, defaultValue: null }, { transaction });
     }
     await db.query('CREATE INDEX IF NOT EXISTS snapshot_player_time ON tour_snapshots (discord_id, timestamp)', { transaction });
@@ -38,14 +43,14 @@ const migrations = [
   { name: '003-pending-action', up: async (db: Sequelize, transaction: Transaction) => {
     // A pending choice (star, shop, Boo, crossroads, challenge) must survive restarts and reject stale buttons.
     const qi = db.getQueryInterface();
-    const columns = await qi.describeTable('joueurs', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    const columns = await describeTableSilent(db, 'joueurs', transaction);
     if (!columns.action_en_attente) {
       await qi.addColumn('joueurs', 'action_en_attente', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
     }
   } },
   { name: '004-complete-snapshots', up: async (db: Sequelize, transaction: Transaction) => {
     const qi = db.getQueryInterface();
-    const columns = await qi.describeTable('tour_snapshots', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    const columns = await describeTableSilent(db, 'tour_snapshots', transaction);
     const additions: Array<[string, Parameters<typeof qi.addColumn>[2]]> = [
       ['mode_data', { type: DataTypes.JSON, allowNull: true, defaultValue: null }],
       ['boutique_du_jour', { type: DataTypes.JSON, allowNull: true, defaultValue: null }],
@@ -61,14 +66,14 @@ const migrations = [
   } },
   { name: '005-season-config', up: async (db: Sequelize, transaction: Transaction) => {
     const qi = db.getQueryInterface();
-    const columns = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    const columns = await describeTableSilent(db, 'plateau', transaction);
     if (!columns.season_config) {
       await qi.addColumn('plateau', 'season_config', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
     }
   } },
   { name: '006-season-archives', up: async (db: Sequelize, transaction: Transaction) => {
     const qi = db.getQueryInterface();
-    const plateauCols = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    const plateauCols = await describeTableSilent(db, 'plateau', transaction);
     if (!plateauCols.season_started_at) {
       await qi.addColumn('plateau', 'season_started_at', { type: DataTypes.DATE, allowNull: true, defaultValue: null }, { transaction });
     }
@@ -94,14 +99,14 @@ const migrations = [
   } },
   { name: '007-planning', up: async (db: Sequelize, transaction: Transaction) => {
     const qi = db.getQueryInterface();
-    const plateauCols = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    const plateauCols = await describeTableSilent(db, 'plateau', transaction);
     if (!plateauCols.planning) {
       await qi.addColumn('plateau', 'planning', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
     }
   } },
   { name: '008-enigma-bank', up: async (db: Sequelize, transaction: Transaction) => {
     const qi = db.getQueryInterface();
-    const plateauCols = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    const plateauCols = await describeTableSilent(db, 'plateau', transaction);
     if (!plateauCols.active_enigme_id) {
       await qi.addColumn('plateau', 'active_enigme_id', { type: DataTypes.INTEGER, allowNull: true, defaultValue: null }, { transaction });
     }
@@ -124,9 +129,16 @@ const migrations = [
   } },
   { name: '009-saturday-events', up: async (db: Sequelize, transaction: Transaction) => {
     const qi = db.getQueryInterface();
-    const plateauCols = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    const plateauCols = await describeTableSilent(db, 'plateau', transaction);
     if (!plateauCols.saturday_state) {
       await qi.addColumn('plateau', 'saturday_state', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
+    }
+  } },
+  { name: '010-remind-plateau-open', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const joueurCols = await describeTableSilent(db, 'joueurs', transaction);
+    if (!joueurCols.auto_remind_plateau_open) {
+      await qi.addColumn('joueurs', 'auto_remind_plateau_open', { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, { transaction });
     }
   } },
 ];

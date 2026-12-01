@@ -38,6 +38,7 @@ export class Joueur extends Model<InferAttributes<Joueur>, InferCreationAttribut
   declare de_pipe_valeur: CreationOptional<number>;
   declare auto_remind_guess: CreationOptional<boolean>;
   declare auto_remind_turn: CreationOptional<boolean>;
+  declare auto_remind_plateau_open: CreationOptional<boolean>;
   declare boutique_du_jour: CreationOptional<string[]>;
   declare jours_inactifs: CreationOptional<number>;
   declare est_fantome: CreationOptional<boolean>;
@@ -202,6 +203,11 @@ Joueur.init({
   },
   auto_remind_turn: {
     type: DataTypes.BOOLEAN,
+    defaultValue: false,
+  },
+  auto_remind_plateau_open: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
     defaultValue: false,
   },
   boutique_du_jour: {
