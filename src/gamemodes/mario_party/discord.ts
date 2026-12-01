@@ -7,17 +7,19 @@ import { afterGameAction } from '../../game/transaction';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, StringSelectMenuBuilder } from 'discord.js';
 import { Op } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
-import { GameRuleError, Item } from '../../domain/types';
+import { ChestKind, GameRuleError, Item, MarioMinigamePending, MarioPending } from '../../domain/types';
 import { announce, announceWithBoard } from '../../discord/channels';
 import { armPendingTimer, clearPendingTimer } from '../../discord/pending-timers';
 import { GameComponent, ModeInteractions, Prompt } from '../mode-interface';
 import { getActiveBoardCases } from '../registry';
 import { ITEMS, itemByKey } from './items';
+import { ChestResolution, PUSH_STAGE_POTS, PUSH_STAGE_RATES, PushYourLuckResolution } from './minigames';
 import { KEY_ITEM_NAME, MarioStop, findCase } from './rules';
 import * as turn from './turn';
 import config = require('../../config');
 
 const STOP_LABELS: Record<MarioStop, string> = { etoile: 'Étoile', boutique: 'Boutique', boo: 'Boo', intersection: 'Intersection' };
+const CHEST_ICONS: Record<ChestKind, string> = { tresor: '🥇 Trésor', modeste: '🥈 +5p', malus: '💣 Piège' };
 const button = (id: string, label: string, style: ButtonStyle, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 const actorOf = (i: GameComponent): turn.Actor => ({ id: i.user.id, username: i.user.username });
@@ -80,6 +82,102 @@ function crossroadsPrompt(joueur: Joueur, plateau: Plateau): Prompt {
   return { content: '🔀 **Intersection !** Quelle direction veux-tu prendre ?', components: [row] };
 }
 
+function chestsPrompt(): Prompt {
+  return {
+    content:
+      '🎁 **Mini-jeu : Les 3 Coffres !**\n'
+      + 'Choisis un coffre parmi les trois *(60 s, sinon tirage au hasard)* :\n'
+      + '- 🥇 **Trésor** : +15 pièces ou 1 objet aléatoire\n'
+      + '- 🥈 **Modeste** : +5 pièces\n'
+      + '- 💣 **Piège** : perte de 5 pièces (ou 10 si tu as au moins 10 pièces)',
+    components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
+      button(ids.chest.encode(0), '📦 Coffre 1', ButtonStyle.Primary),
+      button(ids.chest.encode(1), '📦 Coffre 2', ButtonStyle.Primary),
+      button(ids.chest.encode(2), '📦 Coffre 3', ButtonStyle.Primary),
+    )],
+  };
+}
+
+function pushYourLuckPrompt(pending: Extract<MarioMinigamePending, { type: 'stop_ou_encore' }>, prefix = ''): Prompt {
+  const nextStage = pending.stage === 1 ? 2 : 3;
+  const nextPot = pending.stage === 1 ? PUSH_STAGE_POTS[2] : PUSH_STAGE_POTS[3];
+  const ratePct = Math.round(PUSH_STAGE_RATES[pending.stage] * 100);
+  return {
+    content:
+      `${prefix}🎲 **Mini-jeu : Stop-ou-Encore !** *(Palier ${pending.stage}/3)*\n`
+      + `Cagnotte actuelle : **${pending.pot} pièces**.\n`
+      + `Sécurise tes **${pending.pot} pièces** maintenant, ou tente le **Palier ${nextStage} (${nextPot} pièces — ${ratePct} % de succès)** au risque de tout perdre (0 pièce) ! *(60 s, sinon sécurisation automatique)*`,
+    components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
+      button(ids.pushStop.encode(pending.stage), `🛑 Sécuriser la cagnotte (+${pending.pot}p)`, ButtonStyle.Success),
+      button(ids.pushContinue.encode(pending.stage), '🎲 Tenter le palier suivant', ButtonStyle.Primary),
+    )],
+  };
+}
+
+function minigamePrompt(pending: MarioMinigamePending): Prompt {
+  return pending.type === 'coffres' ? chestsPrompt() : pushYourLuckPrompt(pending);
+}
+
+function formatChestReveal(chests: ChestResolution['chests']): string {
+  return chests.map((kind, idx) => `Coffre ${idx + 1} : ${CHEST_ICONS[kind]}`).join(' · ');
+}
+
+function formatChestMessages(actor: turn.Actor, outcome: ChestResolution, timedOut: boolean): { privateText: string; publicText: string } {
+  const chestNum = outcome.choice + 1;
+  const reveal = `*(${formatChestReveal(outcome.chests)})*`;
+  let detail: string;
+  if (outcome.kind === 'tresor_item') {
+    detail = `🥇 **Trésor !** Objet remporté : **${outcome.itemName}** ! *(Solde : ${outcome.newCoins} 🪙)*`;
+  } else if (outcome.kind === 'tresor_coins') {
+    const fullNote = outcome.fallbackFromFull ? ' *(inventaire plein, converti en pièces)*' : '';
+    detail = `🥇 **Trésor !** **+${outcome.coinsDelta} pièces**${fullNote} ! *(Total : ${outcome.newCoins} 🪙)*`;
+  } else if (outcome.kind === 'modeste') {
+    detail = `🥈 **Gain modeste !** **+${outcome.coinsDelta} pièces** ! *(Total : ${outcome.newCoins} 🪙)*`;
+  } else {
+    detail = `💣 **Piège !** Perte de **${outcome.loss} pièce(s)** ! *(Reste : ${outcome.newCoins} 🪙)*`;
+  }
+  const prefix = timedOut ? `⏰ Temps écoulé ! Le bot ouvre le **Coffre ${chestNum}** au hasard : ` : `📦 **Coffre ${chestNum} ouvert !** `;
+  const publicPrefix = timedOut
+    ? `⏰ **<@${actor.id}>** n'a pas choisi à temps aux **3 Coffres** ! Ouverture aléatoire du **Coffre ${chestNum}** : `
+    : `🎁 **<@${actor.id}>** ouvre le **Coffre ${chestNum}** aux **3 Coffres** : `;
+  return {
+    privateText: `${prefix}${detail}\n${reveal}`,
+    publicText: `${publicPrefix}${detail}\n${reveal}`,
+  };
+}
+
+function formatPushMessages(
+  actor: turn.Actor,
+  resolution: Exclude<PushYourLuckResolution, { status: 'advanced' }>,
+  newCoins: number,
+  timedOut: boolean,
+): { privateText: string; publicText: string } {
+  if (resolution.status === 'secured') {
+    const privateText = timedOut
+      ? `⏰ Temps écoulé ! Ta cagnotte du Palier ${resolution.stage} est sécurisée automatiquement : **+${resolution.gained} pièces** ! *(Total : ${newCoins} 🪙)*`
+      : `🛑 **Cagnotte sécurisée !** Tu remportes **+${resolution.gained} pièces** au Palier ${resolution.stage} ! *(Total : ${newCoins} 🪙)*`;
+    const publicText = timedOut
+      ? `⏰ **<@${actor.id}>** n'a pas répondu à temps au **Stop-ou-Encore** : sa cagnotte du Palier ${resolution.stage} est sécurisée (**+${resolution.gained} pièces**). *(Total : ${newCoins} 🪙)*`
+      : `🛑 **<@${actor.id}>** sécurise sa cagnotte au **Stop-ou-Encore** (Palier ${resolution.stage}) et remporte **+${resolution.gained} pièces** ! *(Total : ${newCoins} 🪙)*`;
+    return { privateText, publicText };
+  }
+  if (resolution.status === 'jackpot') {
+    return {
+      privateText: `🏆 **JACKPOT (Palier 3/3) !** Tu réussis le dernier palier et remportes **+${resolution.gained} pièces** ! *(Total : ${newCoins} 🪙)*`,
+      publicText: `🏆 **JACKPOT !** <@${actor.id}> réussit le **Palier 3** du **Stop-ou-Encore** et remporte **+${resolution.gained} pièces** ! *(Total : ${newCoins} 🪙)*`,
+    };
+  }
+  return {
+    privateText: `💥 **Perdu !** Le palier suivant échoue : ta cagnotte de ${resolution.lostPot} pièces retombe à **0 pièce**. *(Solde conservé : ${newCoins} 🪙)*`,
+    publicText: `💥 **Perdu !** <@${actor.id}> a tenté sa chance au **Stop-ou-Encore** et perd sa cagnotte de ${resolution.lostPot} pièces (**0 pièce** gagnée). *(Total : ${newCoins} 🪙)*`,
+  };
+}
+
+function promptForPending(pending: MarioPending, joueur: Joueur, plateau: Plateau): Prompt {
+  if (pending.type === 'coffres' || pending.type === 'stop_ou_encore') return minigamePrompt(pending);
+  return promptFor(pending.type, joueur, plateau);
+}
+
 function promptFor(stop: MarioStop, joueur: Joueur, plateau: Plateau): Prompt {
   if (stop === 'etoile') return starPrompt(joueur, plateau);
   if (stop === 'boo') return booPrompt(joueur, plateau);
@@ -103,6 +201,18 @@ async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome
     await armPendingTimer(actor.id, () => expire(client, actor, move.pending.token, target));
     return;
   }
+  if (move.minigame) {
+    const gameLabel = move.minigame.type === 'coffres' ? 'Les 3 Coffres 🎁' : 'Stop-ou-Encore 🎲';
+    await announceWithBoard(
+      client,
+      `${header} et atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !${formatLandingEvents(move.effects)}\n🎮 **Mini-jeu déclenché : ${gameLabel}**\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour jouer !)*`,
+      actor.id,
+    );
+    await editGameReply(target, minigamePrompt(move.minigame));
+    const token = move.minigame.token;
+    await armPendingTimer(actor.id, () => expire(client, actor, token, target));
+    return;
+  }
   clearPendingTimer(actor.id);
   await announceWithBoard(client, `${header} et atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !${formatLandingEvents(move.effects)}`, actor.id);
   let text = `Tu as atterri sur la case ${move.caseArrivee.id} ! Regarde le salon <#${config.boardChannelId}> pour voir le résultat.`;
@@ -122,6 +232,18 @@ async function followUpSafely(target: GameComponent | null, content: string): Pr
 async function expire(client: Client, actor: turn.Actor, token: string, target: GameComponent | null): Promise<void> {
   const expired = await turn.expirePending(actor, token);
   if (!expired) return;
+  if (expired.type === 'coffres') {
+    const text = formatChestMessages(actor, expired.outcome, true);
+    await announce(client, text.publicText);
+    await followUpSafely(target, text.privateText);
+    return;
+  }
+  if (expired.type === 'stop_ou_encore') {
+    const text = formatPushMessages(actor, expired.resolution, expired.joueur.pieces, true);
+    await announce(client, text.publicText);
+    await followUpSafely(target, text.privateText);
+    return;
+  }
   const messages: Record<MarioStop, string> = {
     etoile: `⏰ **<@${actor.id}>** a hésité trop longtemps devant l'Étoile ! Son tour continue automatiquement.`,
     boutique: `⏰ **<@${actor.id}>** a hésité trop longtemps devant la Boutique ! Son tour continue automatiquement.`,
@@ -239,6 +361,33 @@ async function handle(i: GameComponent): Promise<boolean> {
     await useItem(i, actor, key, index, null);
   } else if (i.isStringSelectMenu() && id.startsWith('de_pipe_choix_')) {
     await useItem(i, actor, 'DE_PIPE', ids.pipe.decode(id), numericChoice(selectedValue(i.values)));
+  } else if (id.startsWith('chest_')) {
+    const choice = ids.chest.decode(id);
+    const result = await turn.chooseChest(actor, choice);
+    clearPendingTimer(actor.id);
+    const text = formatChestMessages(actor, result.outcome, false);
+    const extra = result.joueur.a_le_droit_de_jouer
+      ? "\n\n🎯 **Ton déplacement précédent est terminé !** Tu peux maintenant relancer la commande `/jouer` pour effectuer ton action d'aujourd'hui !"
+      : '';
+    await editGameReply(i, { content: `${text.privateText}${extra}`, components: [] });
+    await announce(i.client, text.publicText);
+  } else if (id.startsWith('minigame_stop_') || id.startsWith('minigame_continue_')) {
+    const isStop = id.startsWith('minigame_stop_');
+    const stage = isStop ? ids.pushStop.decode(id) : ids.pushContinue.decode(id);
+    const result = await turn.playPushYourLuck(actor, isStop ? 'stop' : 'continue', stage);
+    if (result.resolution.status === 'advanced' && result.pending) {
+      await editGameReply(i, pushYourLuckPrompt(result.pending, `✅ **Palier 2 atteint !** Ta cagnotte passe à **${result.pending.pot} pièces** !\n\n`));
+      const nextToken = result.pending.token;
+      await armPendingTimer(actor.id, () => expire(i.client, actor, nextToken, i));
+    } else if (result.resolution.status !== 'advanced') {
+      clearPendingTimer(actor.id);
+      const text = formatPushMessages(actor, result.resolution, result.joueur.pieces, false);
+      const extra = result.joueur.a_le_droit_de_jouer
+        ? "\n\n🎯 **Ton déplacement précédent est terminé !** Tu peux maintenant relancer la commande `/jouer` pour effectuer ton action d'aujourd'hui !"
+        : '';
+      await editGameReply(i, { content: `${text.privateText}${extra}`, components: [] });
+      await announce(i.client, text.publicText);
+    }
   } else if (id === 'unblock_fantome') {
     const unblocked = await turn.unblockGhost(actor.id);
     if (!unblocked) {
@@ -272,7 +421,7 @@ export const interactions: ModeInteractions = {
   renderPending(joueur, plateau) {
     const pending = marioPending(joueur.action_en_attente);
     if (!pending || pending.case !== joueur.position) return null;
-    return promptFor(pending.type, joueur, plateau);
+    return promptForPending(pending, joueur, plateau);
   },
   async rearmTimers(client) {
     for (const joueur of await Joueur.findAll({ where: { action_en_attente: { [Op.ne]: null } } })) {

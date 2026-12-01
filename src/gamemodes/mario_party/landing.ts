@@ -8,11 +8,13 @@ import { BoardCase, Random, Trap } from '../../domain/types';
 export interface LandingInput {
   joueur: Joueur; plateau: Plateau; caseArrivee: BoardCase; actor: { id: string; username: string };
   trap: Trap | null; chooseStar: (current: number, transaction: Transaction) => Promise<number>; random: Random;
+  /** When an interactive mini-game replaces the instant case effect, hidden blocks and traps still resolve first. */
+  skipCaseEffect?: boolean;
 }
 
 /** Apply every landing effect inside the caller's transaction and return the public description. */
 export async function applyLanding(input: LandingInput, transaction: Transaction): Promise<LandingEvent[]> {
-    const { joueur, plateau, caseArrivee, actor, chooseStar, random } = input;
+    const { joueur, plateau, caseArrivee, actor, chooseStar, random, skipCaseEffect = false } = input;
     const seasonConfig = resolveSeasonConfig(plateau);
     const piegeDeclenche = input.trap;
     const events: LandingEvent[] = [];
@@ -137,6 +139,14 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
     const inventoryLimit = seasonConfig.economy.inventoryLimit;
     const enabledStandardItems = () => resolveAllItems(seasonConfig)
       .filter(i => i.enabled && !i.sundayOnly && !i.isPack);
+
+    if (skipCaseEffect) {
+        if (caseArrivee.type === 'Chance') {
+            joueur.stat_cases_chance = (joueur.stat_cases_chance || 0) + 1;
+        }
+        await joueur.save({ transaction });
+        return events;
+    }
 
     if (caseArrivee.type === 'Bleue') {
             joueur.pieces += blueGain;

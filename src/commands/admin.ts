@@ -232,7 +232,7 @@ function seasonConfigEmbed(
     },
     {
       name: '🎲 Événements',
-      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Samedi (${formatWeekday(planning.bets.day)} : \`${cfg.saturday.rotation.join(' → ')}\`) · ${flag(cfg.events.sundayBlackMarket)} Marché Noir (${formatWeekday(planning.blackMarket.day)}) · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort`,
+      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Samedi (${formatWeekday(planning.bets.day)} : \`${cfg.saturday.rotation.join(' → ')}\`) · ${flag(cfg.events.sundayBlackMarket)} Marché Noir (${formatWeekday(planning.blackMarket.day)}) · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort · ${flag(cfg.events.miniGames)} Mini-jeux`,
     },
   );
 }

@@ -54,13 +54,18 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 | :--- | :--- |
 | Bleue | +3 pièces (+6 aux tours 26 à 30). |
 | Rouge | -3 pièces (-6 aux tours 26 à 30), jamais sous 0. |
-| Chance | Au hasard : +5/+10/+15 pièces, un objet, vol de 5 pièces à un joueur, ou inventaire rempli. |
+| Verte | Déclenche un **mini-jeu interactif** (Les 3 Coffres ou Stop-ou-Encore, si `events.miniGames` est actif ; sinon neutre). |
+| Chance | 50 % bonus aléatoire (+5/+10/+15 pièces, objet, vol de 5 pièces, sac plein) ou 50 % **mini-jeu interactif** (si `events.miniGames` est actif). |
 | Malchance | Au hasard : -5/-10 pièces, perte d'un objet, dé limité à 3, ou roulette de Bowser. |
 | Bowser | Au hasard : moitié des pièces perdue, -1 étoile, redistribution équitable de toutes les pièces, inventaire détruit, ou don de la moitié des pièces au dernier. |
 | Coup du Sort | Au hasard : échange de position, loterie (+20 à un joueur), l'Étoile se déplace, roulette de vol, duel de dés, don de 20 pièces, échange de pièces ou d'étoiles. |
 | Boo, Boutique, Étoile | Choix décrits ci-dessus. |
 | Blocs cachés | 4 cases secrètes tirées au lancement : 1 Étoile, 20, 10 et 5 pièces, gagnés par le premier qui s'y arrête. |
 | Pièges | Posés par objet : vol de 10 pièces ou d'1 Étoile au prochain joueur qui s'y arrête. |
+
+#### Mini-jeux interactifs de plateau (60 s, persistés et accessibles via `/jouer`)
+- **Les 3 Coffres** : 3 coffres mélangés (🥇 Trésor : +15 pièces ou 1 objet standard aléatoire, repli +15 pièces si inventaire plein ; 🥈 Modeste : +5 pièces ; 💣 Piège : -10 pièces si solde ≥ 10 sinon -5 pièces, plancher à 0). Timeout 60 s : ouverture d'un coffre au hasard.
+- **Stop-ou-Encore (3 paliers max)** : mise offerte de **3 pièces** (Palier 1, 100 %). À chaque palier : sécuriser la cagnotte ou tenter le palier suivant (**Palier 2 : 6 pièces à 70 %**, **Palier 3 : 15 pièces à 40 %** ; échec = 0 pièce). Timeout 60 s : sécurisation automatique du palier actuel.
 
 ### Objets
 

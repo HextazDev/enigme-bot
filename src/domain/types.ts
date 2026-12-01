@@ -10,9 +10,14 @@ export class GameRuleError extends Error {
 
 /** A choice the player must make before the movement resumes. Persisted so stale buttons and restarts are safe. */
 export type MarioStop = 'etoile' | 'boutique' | 'boo' | 'intersection';
+export type ChestKind = 'tresor' | 'modeste' | 'malus';
+export type PushYourLuckStage = 1 | 2;
 export type IleStop = 'intersection' | 'portail' | 'liane' | 'cascade' | 'dragon';
 interface PendingBase { case: number; token: string }
-export type MarioPending = { [Kind in MarioStop]: PendingBase & { type: Kind } }[MarioStop];
+export type MarioMinigamePending =
+  | (PendingBase & { type: 'coffres'; chests: [ChestKind, ChestKind, ChestKind] })
+  | (PendingBase & { type: 'stop_ou_encore'; stage: PushYourLuckStage; pot: number });
+export type MarioPending = { [Kind in MarioStop]: PendingBase & { type: Kind } }[MarioStop] | MarioMinigamePending;
 export type IlePending = { [Kind in Exclude<IleStop, 'portail'>]: PendingBase & { type: Kind } }[Exclude<IleStop, 'portail'>] | PendingBase & { type: 'portail'; target?: number };
 export type PendingAction = MarioPending | IlePending;
 

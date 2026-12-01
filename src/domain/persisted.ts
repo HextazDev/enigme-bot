@@ -1,4 +1,4 @@
-import { IlePending, JsonObject, MarioPending, PendingAction } from './types';
+import { ChestKind, IlePending, JsonObject, MarioPending, PendingAction, PushYourLuckStage, at } from './types';
 
 export function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`Données invalides : ${label}`);
@@ -12,6 +12,24 @@ export function integer(value: unknown, label: string, min = 0): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) throw new TypeError(`Données invalides : ${label}`);
   return value;
 }
+function parseChests(value: unknown): [ChestKind, ChestKind, ChestKind] {
+  if (!Array.isArray(value) || value.length !== 3) throw new TypeError('Coffres du mini-jeu invalides');
+  const seen = new Set<string>();
+  const chests: ChestKind[] = [];
+  for (const item of value) {
+    if (item !== 'tresor' && item !== 'modeste' && item !== 'malus') throw new TypeError('Coffres du mini-jeu invalides');
+    if (seen.has(item)) throw new TypeError('Coffres du mini-jeu invalides');
+    seen.add(item);
+    chests.push(item);
+  }
+  return [at(chests, 0), at(chests, 1), at(chests, 2)];
+}
+function parsePushYourLuck(stage: unknown, pot: unknown): { stage: PushYourLuckStage; pot: number } {
+  if (stage !== 1 && stage !== 2) throw new TypeError('État Stop-ou-Encore invalide');
+  const expectedPot = stage === 1 ? 3 : 6;
+  if (pot !== expectedPot) throw new TypeError('État Stop-ou-Encore invalide');
+  return { stage, pot: expectedPot };
+}
 export function parsePending(value: unknown, mode: string): PendingAction | null {
   if (value === null) return null;
   const data = record(value, 'choix en attente');
@@ -19,7 +37,11 @@ export function parsePending(value: unknown, mode: string): PendingAction | null
   if (typeof base.token !== 'string' || !base.token) throw new TypeError('Jeton du choix en attente invalide');
   const fields = { case: base.case, token: base.token };
   const type = data.type;
-  if (mode === 'mario_party' && (type === 'etoile' || type === 'boutique' || type === 'boo' || type === 'intersection')) return { ...fields, type };
+  if (mode === 'mario_party') {
+    if (type === 'etoile' || type === 'boutique' || type === 'boo' || type === 'intersection') return { ...fields, type };
+    if (type === 'coffres') return { ...fields, type, chests: parseChests(data.chests) };
+    if (type === 'stop_ou_encore') return { ...fields, type, ...parsePushYourLuck(data.stage, data.pot) };
+  }
   if (mode === 'ile_defis') {
     if (type === 'portail') return data.target === undefined ? { ...fields, type }
       : { ...fields, type, target: integer(data.target, 'cible en attente', 1) };
@@ -29,7 +51,15 @@ export function parsePending(value: unknown, mode: string): PendingAction | null
 }
 export function marioPending(value: unknown): MarioPending | null {
   const pending = parsePending(value, 'mario_party');
-  if (pending === null || pending.type === 'etoile' || pending.type === 'boutique' || pending.type === 'boo' || pending.type === 'intersection') return pending;
+  if (
+    pending === null
+    || pending.type === 'etoile'
+    || pending.type === 'boutique'
+    || pending.type === 'boo'
+    || pending.type === 'intersection'
+    || pending.type === 'coffres'
+    || pending.type === 'stop_ou_encore'
+  ) return pending;
   throw new TypeError('Choix Mario incompatible');
 }
 export function islandPending(value: unknown): IlePending | null {
