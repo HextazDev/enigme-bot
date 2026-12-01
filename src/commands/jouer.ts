@@ -1,11 +1,11 @@
 import { afterGameAction } from '../game/transaction';
 import { editGameReply, GameView } from '../discord/game-view';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ButtonInteraction, ChatInputCommandInteraction, SlashCommandBuilder } from 'discord.js';
-import { formatWeekday, resolvePlanning } from '../domain/schedule';
+import { resolvePlanning } from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { PromptRow } from '../gamemodes/mode-interface';
 import { loadGameMenu } from '../services/player';
-import { isSaturdayClosed } from '../services/season';
+import { getSaturdayJouerNotice, isSaturdayClosed } from '../services/saturday';
 import { BOARD_IMAGE_EXTENSION, generateZoomedBoardImage } from '../utils/canvas';
 
 export const data = new SlashCommandBuilder()
@@ -72,7 +72,7 @@ export async function execute(interaction: ChatInputCommandInteraction | ButtonI
   actions.addComponents(button('voir_plateau', '🗺️ Voir le plateau', ButtonStyle.Success));
   if (mode.hasShop && joueur.inventaire.length) actions.addComponents(button('utiliser_objet', '🪄 Utiliser un objet', ButtonStyle.Danger, !canPlay || !!pending));
   components.push(actions);
-  if (saturday) content += `\n\n🎰 *C'est ${formatWeekday(planning.bets.day)} ! Il n'y a pas de lancer de dé aujourd'hui. Place aux paris sur la course de Yoshis !*`;
+  if (saturday) content += `\n\n${getSaturdayJouerNotice(plateau, planning)}`;
   else if (!joueur.a_le_droit_de_jouer && joueur.cases_restantes <= 0 && !pending) content += "\n\n⏳ *Tu as déjà joué aujourd'hui ! Reviens demain après la nouvelle énigme.*";
   await render({ content, components });
 }

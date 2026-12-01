@@ -31,6 +31,7 @@ export const ids = {
   replaceBuy: codec(/^replace_buy_([\w-]+)$/, first, (item: string) => `replace_buy_${item}`),
   direction: numeric('choix_direction_'), pipe: numeric('de_pipe_choix_'), islandDirection: numeric('ile_direction_'),
   bet: numeric('pari_'), betModal: numeric('modal_pari_'),
+  saturdayYoshiPick: numeric('sat_yoshi_pick_'),
   islandChallenge: codec(/^ile_tenter_(portail|cascade|liane|dragon)$/, p => {
     const kind = first(p);
     if (kind !== 'portail' && kind !== 'cascade' && kind !== 'liane' && kind !== 'dragon') throw new GameRuleError('ACTION', 'Action invalide.');

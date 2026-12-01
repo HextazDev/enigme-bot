@@ -388,7 +388,7 @@ test('SCHED-02: rearmCronJobs never duplicates jobs and cron handlers + restart 
 
   // Restart catch-up on custom bet day (Friday 13:00 Paris) opens bets
   messages.length = 0;
-  await Plateau.update({ enigme_status: 'finished', fin_enigme_timestamp: null, mode_data: {} }, { where: { id: 1 } });
+  await Plateau.update({ enigme_status: 'finished', fin_enigme_timestamp: null, mode_data: {}, saturday_state: null }, { where: { id: 1 } });
   const fri1300 = new Date('2026-10-09T11:00:00Z');
   await resumeAfterRestart(mockClient, fri1300);
   assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, true);
@@ -397,7 +397,7 @@ test('SCHED-02: rearmCronJobs never duplicates jobs and cron handlers + restart 
 
   // Explicit bets open text also uses custom day & close hour
   messages.length = 0;
-  await Plateau.update({ mode_data: {} }, { where: { id: 1 } });
+  await Plateau.update({ mode_data: {}, saturday_state: null }, { where: { id: 1 } });
   await handleSaturday10hBets(mockClient, true);
   assert.match(messages.at(-1).msg.content, /LES PARIS DU VENDREDI/);
 });

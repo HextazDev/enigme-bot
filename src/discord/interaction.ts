@@ -20,7 +20,7 @@ export function opensModal(interaction: Interaction): boolean {
 }
 // Slash commands reserved to the MJ, whatever the Discord permissions.
 const MJ_COMMANDS = ['dev', 'admin'];
-const PUBLIC_COMPONENT_PREFIXES = ['pari_', 'plateau_zone_'];
+const PUBLIC_COMPONENT_PREFIXES = ['pari_', 'plateau_zone_', 'sat_'];
 function isPrivileged(interaction: Interaction, customId: string): boolean {
   if (interaction.isChatInputCommand() && MJ_COMMANDS.includes(interaction.commandName)) return true;
   return customId.startsWith('admin_') || customId.startsWith('reponse_') || customId.startsWith('modal_programmer_enigme');

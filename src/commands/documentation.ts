@@ -106,10 +106,10 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     .setDescription(
       `🧩 **Jours d'énigme (${enigmaDaysLabel}) — Énigme**\n`
       + `L'énigme est publiée à **${publishLabel}** avec des indices à **${formatHour(h1)}**, **${formatHour(h2)}** et **${formatHour(h3)}**. Le plateau est verrouillé de ${publishLabel} à ${closeLabel}. À **${closeLabel}**, l'énigme se clôture et le plateau rouvre jusqu'à ${publishLabel} le lendemain. Les récompenses dépendent de l'heure de la bonne réponse (${rewardsSlash} pièces).\n\n`
-      + `🎰 **${betDayCap} (Les Paris : ${betOpenLabel}-${betCloseLabel})**\n`
+      + `🎰 **${betDayCap} (Événement du Samedi : ${betOpenLabel}-${betCloseLabel})**\n`
       + (cfg.events.saturdayBets
-        ? `Le ${betDayLabel}, il n'y a pas d'énigme ni de lancer de dé dès ${betOpenLabel}. À la place, tu peux parier tes pièces sur une course de Yoshis jusqu'à ${betCloseLabel} ! Le système fonctionne comme les prédictions Twitch : tu mises sur un Yoshi, et si ton Yoshi gagne, tu remportes une part du pot total proportionnelle à ta mise. (Mise max : 30 pièces. Un ticket gratuit de 3 pièces est offert à tous !)\n\n`
-        : `*Les paris du ${betDayLabel} sont désactivés pour cette saison.*\n\n`)
+        ? `Le ${betDayLabel}, il n'y a pas d'énigme ni de lancer de dé dès ${betOpenLabel}. À la place, un événement spécial est lancé jusqu'à ${betCloseLabel} (rotation active : \`${cfg.saturday.rotation.join(' → ')}\`). En mode Course de Yoshis, tu peux parier tes pièces sur un Yoshi (système prédictions Twitch) ou participer gratuitement en mode Classement (pièces et/ou Étoile en Super Samedi).\n\n`
+        : `*Les événements du ${betDayLabel} sont désactivés pour cette saison.*\n\n`)
       + `🏴‍☠️ **${bmDayCap} (Marché Noir dès ${bmOpenLabel})**\n`
       + (cfg.events.sundayBlackMarket
         ? `Le ${bmDayLabel}, il n'y a pas d'énigme. La boutique classique est remplacée par le Marché Noir avec des objets exclusifs.`

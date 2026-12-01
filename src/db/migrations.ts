@@ -122,6 +122,13 @@ const migrations = [
     }
     await db.query('CREATE INDEX IF NOT EXISTS enigmes_statut_date ON enigmes (statut, date_programmee)', { transaction });
   } },
+  { name: '009-saturday-events', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const plateauCols = await qi.describeTable('plateau', { transaction, logging: false } as Parameters<typeof qi.describeTable>[1]);
+    if (!plateauCols.saturday_state) {
+      await qi.addColumn('plateau', 'saturday_state', { type: DataTypes.JSON, allowNull: true, defaultValue: null }, { transaction });
+    }
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

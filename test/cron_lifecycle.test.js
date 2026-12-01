@@ -247,6 +247,7 @@ test('Lifecycle & Crons Suite', async (t) => {
       fin_enigme_timestamp: fri2100,
       game_mode: 'mario_party',
       mode_data: {},
+      saturday_state: null,
     });
     await resumeAfterRestart(mockClient, sat1100);
     const afterRestart = await Plateau.findByPk(1);
@@ -272,6 +273,7 @@ test('Lifecycle & Crons Suite', async (t) => {
       enigme_status: 'active',
       fin_enigme_timestamp: sat1100.getTime() + 3_600_000,
       mode_data: {},
+      saturday_state: null,
     }, { where: { id: 1 } });
     try {
       await resumeAfterRestart(mockClient, sat1100);
@@ -287,12 +289,12 @@ test('Lifecycle & Crons Suite', async (t) => {
         fetch: async () => ({ send: async () => { throw new Error('Discord 503'); } })
       }
     };
-    await Plateau.update({ tour: 5, enigme_status: 'finished', fin_enigme_timestamp: null, mode_data: {} }, { where: { id: 1 } });
+    await Plateau.update({ tour: 5, enigme_status: 'finished', fin_enigme_timestamp: null, mode_data: {}, saturday_state: null }, { where: { id: 1 } });
     await assert.doesNotReject(resumeAfterRestart(failingClient, sat1100));
     assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, true);
 
     // 5. ile_defis restart completes without deadlock and never opens bets
-    await Plateau.update({ tour: 5, enigme_status: 'finished', game_mode: 'ile_defis', game_map: 'board_game_island', mode_data: {} }, { where: { id: 1 } });
+    await Plateau.update({ tour: 5, enigme_status: 'finished', game_mode: 'ile_defis', game_map: 'board_game_island', mode_data: {}, saturday_state: null }, { where: { id: 1 } });
     await assert.doesNotReject(resumeAfterRestart(mockClient, sat1100));
     assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, undefined);
     await Joueur.destroy({ where: {} });

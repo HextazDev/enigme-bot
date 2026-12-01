@@ -5,7 +5,7 @@ import { afterGameAction } from '../game/transaction';
 import { AttachmentBuilder, ButtonInteraction, ChatInputCommandInteraction, Collection, Interaction, MessageFlags } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
 import { GameRuleError } from '../domain/types';
-import { handleModalPari, handlePari } from '../game/cron';
+import { handleModalPari, handlePari, handleYoshiPick } from '../game/cron';
 import { getActiveBoardCases, getActiveInteractions } from '../gamemodes/registry';
 import { guessCooldownRemaining, rejectProposal, validateAnswer, diceLabel } from '../services/enigma';
 import { BOARD_IMAGE_EXTENSION, generateBoardImage } from '../utils/canvas';
@@ -131,6 +131,7 @@ export function createDispatcher(commands: CommandRegistry) {
       if (id === 'voir_plateau') return showBoard(interaction);
       if (id === 'inventaire') return showInventory(interaction);
       if (id.startsWith('pari_')) return handlePari(interaction);
+      if (id.startsWith('sat_yoshi_pick_')) return handleYoshiPick(interaction);
       if (id.startsWith('reponse_')) return judgeProposal(interaction);
       if (id.startsWith('rappel_deviner_')) return remindGuess(interaction);
       if (id.startsWith('plateau_zone_')) {
