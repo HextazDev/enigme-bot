@@ -100,9 +100,14 @@ function closeTexte(ctx: EnigmaCloseContext<TexteEnigmaPayload>): string {
     for (const g of ctx.gagnants) {
       const tranche = String(g.tranche);
       const dieRef = typeof g.bonus_de === 'string' ? g.bonus_de : tranche;
-      message += ile
-        ? `• <@${g.discord_id}> — **${ctx.diceLabel(dieRef, ctx.planning)}** (${tranche})\n`
-        : `• <@${g.discord_id}> — **+${g.pieces} pièces** (${tranche})\n`;
+      if (ile) {
+        message += `• <@${g.discord_id}> — **${ctx.diceLabel(dieRef, ctx.planning)}** (${tranche})\n`;
+      } else {
+        const marioDie = g.bonus_de === 'gold' || g.bonus_de === 'silver' || g.bonus_de === 'bronze'
+          ? ` + **${ctx.diceLabel(g.bonus_de, ctx.planning)}**`
+          : '';
+        message += `• <@${g.discord_id}> — **+${g.pieces} pièces**${marioDie} (${tranche})\n`;
+      }
     }
   } else {
     message += "😢 *Personne n'a trouvé la réponse aujourd'hui...*\n";

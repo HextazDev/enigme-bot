@@ -53,6 +53,8 @@ export interface EventRules {
   bowser: boolean;
   coupDuSort: boolean;
   miniGames: boolean;
+  specialDice: boolean;
+  enigmaBonusDice: boolean;
 }
 
 export interface SaturdaySeasonConfig {
@@ -89,7 +91,7 @@ const BUILTIN_PRESETS: readonly BuiltinSeasonPresetId[] = ['standard', 'turbo', 
 const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events', 'saturday']);
 const SEASON_KEYS = new Set(['maxTours', 'ghostAfterDays', 'bonusStarsCount', 'enabledBonusStars']);
 const ECONOMY_KEYS = new Set(['starPrice', 'booStarPrice', 'blueCoins', 'redCoins', 'inventoryLimit', 'enigmaRewards']);
-const EVENT_KEYS = new Set(['hiddenBlocks', 'saturdayBets', 'sundayBlackMarket', 'bowser', 'coupDuSort', 'miniGames']);
+const EVENT_KEYS = new Set(['hiddenBlocks', 'saturdayBets', 'sundayBlackMarket', 'bowser', 'coupDuSort', 'miniGames', 'specialDice', 'enigmaBonusDice']);
 const SATURDAY_KEYS = new Set(['rotation', 'eventConfigs']);
 const ITEM_RULE_KEYS = new Set(['enabled', 'price', 'sundayOnly']);
 
@@ -130,6 +132,8 @@ export const DEFAULT_SEASON_CONFIG: SeasonConfig = {
     bowser: true,
     coupDuSort: true,
     miniGames: true,
+    specialDice: true,
+    enigmaBonusDice: true,
   },
   saturday: defaultSaturdayConfig(),
 };
@@ -165,6 +169,8 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
       bowser: true,
       coupDuSort: true,
       miniGames: true,
+      specialDice: true,
+      enigmaBonusDice: true,
     },
     saturday: defaultSaturdayConfig(),
   },
@@ -200,6 +206,8 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
       bowser: true,
       coupDuSort: true,
       miniGames: true,
+      specialDice: true,
+      enigmaBonusDice: true,
     },
     saturday: defaultSaturdayConfig(),
   },
@@ -292,6 +300,8 @@ function matchesBuiltinPreset(cfg: SeasonConfig, preset: BuiltinSeasonPresetId):
     || cfg.events.bowser !== ref.events.bowser
     || cfg.events.coupDuSort !== ref.events.coupDuSort
     || cfg.events.miniGames !== ref.events.miniGames
+    || cfg.events.specialDice !== ref.events.specialDice
+    || cfg.events.enigmaBonusDice !== ref.events.enigmaBonusDice
   ) return false;
   for (const key of Object.keys(ITEMS)) {
     const a = cfg.items[key];
@@ -398,6 +408,8 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     bowser: eventsRaw.bowser === undefined ? base.events.bowser : bool(eventsRaw.bowser, 'events.bowser'),
     coupDuSort: eventsRaw.coupDuSort === undefined ? base.events.coupDuSort : bool(eventsRaw.coupDuSort, 'events.coupDuSort'),
     miniGames: eventsRaw.miniGames === undefined ? base.events.miniGames : bool(eventsRaw.miniGames, 'events.miniGames'),
+    specialDice: eventsRaw.specialDice === undefined ? base.events.specialDice : bool(eventsRaw.specialDice, 'events.specialDice'),
+    enigmaBonusDice: eventsRaw.enigmaBonusDice === undefined ? base.events.enigmaBonusDice : bool(eventsRaw.enigmaBonusDice, 'events.enigmaBonusDice'),
   };
 
   // Items section
@@ -462,10 +474,10 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     normalized.preset = 'custom';
   }
 
-  // Shop availability invariants
+  // Shop availability invariants (dropOnly special dice are excluded from shops)
   const normalCount = Object.keys(ITEMS).filter(key => {
     const resolved = resolveItemByKey(key, normalized);
-    return resolved.enabled && !resolved.sundayOnly;
+    return resolved.enabled && !resolved.sundayOnly && !resolved.dropOnly;
   }).length;
   if (normalCount < 1) {
     fail('au moins un objet doit être activé dans la boutique normale.');
@@ -473,7 +485,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
   if (events.sundayBlackMarket) {
     const sundayCount = Object.keys(ITEMS).filter(key => {
       const resolved = resolveItemByKey(key, normalized);
-      return resolved.enabled && resolved.sundayOnly;
+      return resolved.enabled && resolved.sundayOnly && !resolved.dropOnly;
     }).length;
     if (sundayCount < 1) {
       fail('au moins un objet doit être activé dans le Marché Noir tant que events.sundayBlackMarket est actif.');
@@ -548,9 +560,14 @@ export function resolveAllItems(cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): Reso
   return Object.keys(ITEMS).map(key => resolveItemByKey(key, cfg));
 }
 
-/** Return enabled standard (non-Sunday, non-pack) items eligible for Chance and mini-game rewards. */
+/** Return enabled standard (non-Sunday, non-pack, non-dropOnly) items eligible for Chance and mini-game rewards. */
 export function resolveEnabledStandardItems(cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ResolvedItem[] {
-  return resolveAllItems(cfg).filter(i => i.enabled && !i.sundayOnly && !i.isPack);
+  return resolveAllItems(cfg).filter(i => i.enabled && !i.sundayOnly && !i.isPack && !i.dropOnly);
+}
+
+/** Return enabled drop-only special dice (MP10) eligible for Blue space drops. */
+export function resolveEnabledSpecialDice(cfg: SeasonConfig = DEFAULT_SEASON_CONFIG): ResolvedItem[] {
+  return resolveAllItems(cfg).filter(i => i.enabled && Boolean(i.dropOnly));
 }
 
 /** Turn number from which Blue/Red case coin gains and losses are doubled (26 for 30 tours). */

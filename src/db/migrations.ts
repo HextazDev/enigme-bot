@@ -141,6 +141,15 @@ const migrations = [
       await qi.addColumn('joueurs', 'auto_remind_plateau_open', { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, { transaction });
     }
   } },
+  { name: '011-enigma-bonus-die', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    for (const table of ['joueurs', 'tour_snapshots']) {
+      const columns = await describeTableSilent(db, table, transaction);
+      if (!columns.de_bonus_enigme) {
+        await qi.addColumn(table, 'de_bonus_enigme', { type: DataTypes.STRING, allowNull: true, defaultValue: null }, { transaction });
+      }
+    }
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

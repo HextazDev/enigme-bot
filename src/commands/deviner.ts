@@ -5,7 +5,7 @@ import { ids } from '../discord/custom-ids';
 import { scheduleGuessReminder } from '../discord/pending-timers';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder, SlashCommandBuilder } from 'discord.js';
 import { Plateau } from '../db/models';
-import { diceLabel, recordGuess, rollbackFailedGuess } from '../services/enigma';
+import { diceLabel, marioBonusDieLabel, recordGuess, rollbackFailedGuess } from '../services/enigma';
 import { gameNow } from '../utils/clock';
 import config = require('../config');
 
@@ -35,7 +35,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   }
   if (guess.autoValidated) {
     const validated = guess.autoValidated;
-    const reward = validated.ileDice ? diceLabel(validated.ileDice) : `+${validated.pieces} pièces`;
+    const reward = validated.ileDice
+      ? diceLabel(validated.ileDice)
+      : `+${validated.pieces} pièces${validated.marioBonusDie ? ` + ${marioBonusDieLabel(validated.marioBonusDie)}` : ''}`;
     await afterGameAction(async () => {
       const channel = await enigmaChannel(interaction.client);
       if (channel) {

@@ -30,7 +30,7 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 ### Énigme (`/deviner`)
 
 - Une proposition toutes les **30 minutes**, envoyée au MJ en MP. Chacune rapporte **1 pièce** de participation (3 maximum par jour).
-- Récompense selon l'heure de la proposition : **10 / 7 / 4 / 2 pièces** (17h-18h, 18h-19h, 19h-20h, 20h-21h). Sur l'île : **Dé d'Or / d'Argent / de Bronze / en Chocolat**.
+- Récompense selon l'heure de la proposition : **10 / 7 / 4 / 2 pièces** (17h-18h, 18h-19h, 19h-20h, 20h-21h). En Mario Party (si `events.enigmaBonusDice` est actif, réglable via `/admin config events`), s'ajoute un **2e dé bonus** pour le tour suivant : **Dé d'Or (1–10)** sur la 1re tranche, **Dé d'Argent (1–6)** sur la 2e, **Dé de Bronze (1–3)** sur la 3e, aucun sur la 4e (expiré à la prochaine transition 17h ou au Marché Noir s'il n'est pas utilisé). Sur l'île : **Dé d'Or / d'Argent / de Bronze / en Chocolat**.
 - Une réponse validée l'est une seule fois. Une réponse non conforme coûte 1 pièce. Le MJ peut valider après 21h (récompense seule, pas de tour supplémentaire).
 
 ---
@@ -40,7 +40,7 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 ### Tour de jeu (`/jouer`)
 
 - Avant de lancer, on peut utiliser **un objet** de l'inventaire (3 maximum).
-- Dé normal : **1 à 10**. Le dé limité (Malchance) plafonne à 3 ; le Champignon ajoute +3 après le plafond.
+- Dé normal : **1 à 10** (ou dé spécial activé). Le dé limité (Malchance) plafonne le dé de base à 3 ; le **Dé bonus d'énigme** (Or 1–10, Argent 1–6, Bronze 1–3) et le **Champignon** (+3) s'additionnent par-dessus (`Dé Base + Dé Bonus + 3`), puis tous les modificateurs sont consommés.
 - Le joueur avance case par case. Le déplacement **se met en pause** pour un choix (60 secondes, sinon choix par défaut ; le choix reste accessible via `/jouer`, même après un redémarrage) :
   - **Étoile** (passage ou arrêt) : achat pour **20 pièces** ; elle réapparaît ensuite sur une case libre de la boucle principale.
   - **Boutique** (passage ou arrêt) : 3 objets proposés, la même offre toute la journée. Fermée au dernier tour (tour 30).
@@ -52,7 +52,7 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 
 | Case | Effet à l'arrivée |
 | :--- | :--- |
-| Bleue | +3 pièces (+6 aux tours 26 à 30). |
+| Bleue | +3 pièces (+6 aux tours 26 à 30) + **15 % de chance** de trouver un **Dé Spécial MP10** (si `events.specialDice` est actif ; si l'inventaire est plein, menu privé 60 s pour choisir lequel des 4 objets supprimer, sinon le dé trouvé reste sur la case). |
 | Rouge | -3 pièces (-6 aux tours 26 à 30), jamais sous 0. |
 | Verte | Déclenche un **mini-jeu interactif** (Les 3 Coffres ou Stop-ou-Encore, si `events.miniGames` est actif ; sinon neutre). |
 | Chance | 50 % bonus aléatoire (+5/+10/+15 pièces, objet, vol de 5 pièces, sac plein) ou 50 % **mini-jeu interactif** (si `events.miniGames` est actif). |
@@ -79,6 +79,11 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 | 🔑 Clé | 5 | Ouvre une zone bonus (utilisée automatiquement à l'intersection). |
 | 🪞 Miroir | 15 | Échange de position avec un joueur non fantôme au hasard. |
 | 🎺 Sifflet | 15 | Déplace l'Étoile. |
+| **Dés Spéciaux (drop 15 % cases Bleues)** | | |
+| 🎯 Dé 0-1-2 | Drop | Prochain lancer parmi `{0, 1, 2}`. |
+| 🎯 Dé 4-5-6 | Drop | Prochain lancer parmi `{4, 5, 6}`. |
+| ⚖️ Dé Pair | Drop | Prochain lancer parmi `{2, 4, 6, 8, 10}`. |
+| ⚡ Dé Impair | Drop | Prochain lancer parmi `{1, 3, 5, 7, 9}`. |
 | **Marché Noir (dimanche)** | | |
 | 🎲🎲🎲 Dé Triple | 20 | Prochain lancer de 3 à 30. |
 | 🏆 Tuyau Doré | 25 | Téléportation juste avant l'Étoile. |

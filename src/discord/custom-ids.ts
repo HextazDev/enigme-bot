@@ -57,6 +57,11 @@ export const ids = {
     },
     (stage: PushYourLuckStage) => `minigame_continue_${stage}`,
   ),
+  dropItem: codec<string>(
+    /^drop_item_choice_([\w-]+)$/,
+    first,
+    (token: string) => `drop_item_choice_${token}`,
+  ),
   bet: numeric('pari_'), betModal: numeric('modal_pari_'),
   saturdayYoshiPick: numeric('sat_yoshi_pick_'),
   islandChallenge: codec(/^ile_tenter_(portail|cascade|liane|dragon)$/, p => {

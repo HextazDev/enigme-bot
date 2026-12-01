@@ -90,6 +90,35 @@ export const ITEMS: ItemCatalog = {
     isPack: true,
     contents: ['DE_PIPE', 'MIROIR'],
   },
+  // Dés Spéciaux Mario Party 10 (trouvables sur cases Bleues)
+  DE_0_1_2: {
+    id: 'de_0_1_2',
+    name: '🎯 Dé 0-1-2',
+    price: 0,
+    description: 'Prochain lancer parmi {0, 1, 2}.',
+    dropOnly: true,
+  },
+  DE_4_5_6: {
+    id: 'de_4_5_6',
+    name: '🎯 Dé 4-5-6',
+    price: 0,
+    description: 'Prochain lancer parmi {4, 5, 6}.',
+    dropOnly: true,
+  },
+  DE_PAIR: {
+    id: 'de_pair',
+    name: '⚖️ Dé Pair',
+    price: 0,
+    description: 'Prochain lancer parmi {2, 4, 6, 8, 10}.',
+    dropOnly: true,
+  },
+  DE_IMPAIR: {
+    id: 'de_impair',
+    name: '⚡ Dé Impair',
+    price: 0,
+    description: 'Prochain lancer parmi {1, 3, 5, 7, 9}.',
+    dropOnly: true,
+  },
 };
 
 export function itemByKey(key: string): Item {

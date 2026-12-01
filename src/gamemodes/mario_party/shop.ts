@@ -30,7 +30,7 @@ function buildNormalTiers(seasonConfig: SeasonConfig): { tiers: Record<1 | 2 | 3
   const knownTierKeys = new Set([...TIERS[1], ...TIERS[2], ...TIERS[3]]);
   const isEnabledNormal = (key: string) => {
     const resolved = resolveItemByKey(key, seasonConfig);
-    return resolved.enabled && !resolved.sundayOnly;
+    return resolved.enabled && !resolved.sundayOnly && !resolved.dropOnly;
   };
   const t1 = TIERS[1].filter(isEnabledNormal);
   const t2 = TIERS[2].filter(isEnabledNormal);
@@ -43,7 +43,7 @@ function buildSundayPool(seasonConfig: SeasonConfig): string[] {
   const knownSunday = new Set(SUNDAY_ITEMS);
   const isEnabledSunday = (key: string) => {
     const resolved = resolveItemByKey(key, seasonConfig);
-    return resolved.enabled && resolved.sundayOnly;
+    return resolved.enabled && resolved.sundayOnly && !resolved.dropOnly;
   };
   const base = SUNDAY_ITEMS.filter(isEnabledSunday);
   const extra = Object.keys(ITEMS).filter(key => !knownSunday.has(key) && isEnabledSunday(key));

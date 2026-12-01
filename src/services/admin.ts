@@ -1,11 +1,13 @@
-import { parsePlayerSnapshots, strings, validatePlayerModeData, record } from '../domain/persisted';
+import { parsePlayerSnapshots, strings, validateMarioBonusDie, validatePlayerModeData, record } from '../domain/persisted';
 import {
   BuiltinSeasonPresetId,
+  EventRules,
   SeasonConfig,
   SeasonConfigInput,
   resolvePresetOrConfig,
   resolveSeasonConfig,
   toPersistedSeasonConfig,
+  validateSeasonConfig,
 } from '../domain/season-config';
 import {
   DEFAULT_PLANNING,
@@ -106,6 +108,24 @@ export async function updateSeasonConfig(input: SeasonConfigInput | BuiltinSeaso
   });
 }
 
+/** Toggle one or more SeasonConfig event flags on the active board atomically under the MJ lock. */
+export async function updateSeasonEvents(patch: Partial<EventRules>): Promise<SeasonConfig> {
+  return run(async transaction => {
+    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'tour', 'enigme_status', 'season_config'], transaction });
+    if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
+    if (plateau.enigme_status === 'season_ended') {
+      throw new GameRuleError('CLOSED', 'Impossible de modifier la configuration : la saison est terminée.');
+    }
+    const current = resolveSeasonConfig(plateau);
+    const next = validateSeasonConfig({
+      ...current,
+      events: { ...current.events, ...patch },
+    });
+    await Plateau.update({ season_config: toPersistedSeasonConfig(next) }, { where: { id: 1 }, transaction });
+    return next;
+  });
+}
+
 /** Validate and persist a new (full or partial) game planning atomically. Refused while an enigma or bets are open. */
 export async function updatePlanning(input: GamePlanningInput): Promise<GamePlanning> {
   return run(async transaction => {
@@ -153,6 +173,7 @@ export async function undoTurn(userId: string): Promise<{ tour: number }> {
     if (snapshot.boutique_du_jour !== null && snapshot.boutique_du_jour !== undefined) strings(snapshot.boutique_du_jour, 'boutique snapshot');
     if (snapshot.mode_data !== null && snapshot.mode_data !== undefined) validatePlayerModeData(snapshot.mode_data);
     if (snapshot.plateau_mode_data !== null && snapshot.plateau_mode_data !== undefined) record(snapshot.plateau_mode_data, 'plateau mode_data snapshot');
+    const restoredBonusDie = validateMarioBonusDie(snapshot.de_bonus_enigme);
     Object.assign(joueur, {
       position: snapshot.position ?? joueur.position, temp_choix_direction: snapshot.temp_choix_direction ?? null,
       pieces: snapshot.pieces ?? joueur.pieces, etoiles: snapshot.etoiles ?? joueur.etoiles, inventaire: snapshot.inventaire ?? [],
@@ -160,6 +181,7 @@ export async function undoTurn(userId: string): Promise<{ tour: number }> {
       jours_inactifs: snapshot.jours_inactifs ?? 0, est_fantome: snapshot.est_fantome ?? false,
       fantome_unblock_used: snapshot.fantome_unblock_used ?? false, bonus_prochain_lancer: snapshot.bonus_prochain_lancer ?? 0,
       de_limite: snapshot.de_limite ?? false, type_de: snapshot.type_de ?? 'normal', de_pipe_valeur: snapshot.de_pipe_valeur ?? 0,
+      de_bonus_enigme: restoredBonusDie,
       mode_data: snapshot.mode_data !== null && snapshot.mode_data !== undefined ? structuredClone(snapshot.mode_data) : joueur.mode_data,
       boutique_du_jour: snapshot.boutique_du_jour !== null && snapshot.boutique_du_jour !== undefined ? [...snapshot.boutique_du_jour] : joueur.boutique_du_jour,
       stat_cases_chance: snapshot.stat_cases_chance ?? joueur.stat_cases_chance,

@@ -1,9 +1,58 @@
 import { ChestKind } from '../../domain/types';
 import { LandingEvent } from './events';
 import type { ChestResolution, PushYourLuckResolution } from './minigames';
-import type { ItemUse } from './turn';
+import { MARIO_BONUS_DIE_META, TurnRollBreakdown } from './rules';
+import type { DropItemResolution, ItemUse } from './turn';
 
 const CHEST_ICONS: Record<ChestKind, string> = { tresor: '🥇 Trésor', modeste: '🥈 +5p', malus: '💣 Piège' };
+
+const SPECIAL_DIE_LABELS: Record<string, string> = {
+  de_0_1_2: '🎯 Dé 0-1-2',
+  de_4_5_6: '🎯 Dé 4-5-6',
+  de_pair: '⚖️ Dé Pair',
+  de_impair: '⚡ Dé Impair',
+};
+
+export function formatRollHeader(actorId: string, roll: TurnRollBreakdown): string {
+  const mention = `**<@${actorId}>**`;
+  if (roll.bonusDie) {
+    const meta = MARIO_BONUS_DIE_META[roll.bonusDie];
+    const baseLabel = SPECIAL_DIE_LABELS[roll.baseDieType]
+      ? `${SPECIAL_DIE_LABELS[roll.baseDieType]} : **${roll.baseRoll}**`
+      : `Lancer de base : **${roll.baseRoll}**`;
+    const mushPart = roll.mushroomBonus > 0 ? ` | 🍄 Champignon : **+${roll.mushroomBonus}**` : '';
+    const unit = roll.total > 1 ? 'cases' : 'case';
+    return `🎲 ${mention} — ${baseLabel} | ${meta.icon} ${meta.label} : **${roll.bonusRoll}**${mushPart} ➔ Déplacement : **${roll.total}** ${unit} !`;
+  }
+  if (SPECIAL_DIE_LABELS[roll.baseDieType]) {
+    const mushPart = roll.mushroomBonus > 0 ? ` (+${roll.mushroomBonus} 🍄)` : '';
+    return `🎲 ${mention} utilise **${SPECIAL_DIE_LABELS[roll.baseDieType]}** et fait un **${roll.total}**${mushPart}`;
+  }
+  return `🎲 ${mention} a fait un **${roll.total}**`;
+}
+
+export function formatDroppedItemMessages(
+  actorId: string,
+  resolution: DropItemResolution,
+  timedOut: boolean,
+): { privateText: string; publicText: string } {
+  if (resolution.keptNew) {
+    return {
+      privateText: `🎒 Tu as jeté **${resolution.discardedName}** et récupéré **${resolution.receivedName}** !`,
+      publicText: `🎁 **<@${actorId}>** a remplacé **${resolution.discardedName}** par **${resolution.receivedName}** !`,
+    };
+  }
+  if (timedOut) {
+    return {
+      privateText: `⏰ Temps écoulé ! Le dé spécial **${resolution.discardedName}** a été laissé sur la case ; ton inventaire reste intact.`,
+      publicText: `⏰ **<@${actorId}>** n'a pas choisi à temps : **${resolution.discardedName}** reste sur le plateau.`,
+    };
+  }
+  return {
+    privateText: `🎒 Tu as laissé **${resolution.discardedName}** sur la case et conservé ton inventaire actuel.`,
+    publicText: `🎒 **<@${actorId}>** a conservé son inventaire et laissé **${resolution.discardedName}** sur la case.`,
+  };
+}
 
 export function formatChestReveal(chests: ChestResolution['chests']): string {
   return chests.map((kind, idx) => `Coffre ${idx + 1} : ${CHEST_ICONS[kind]}`).join(' · ');
@@ -72,8 +121,17 @@ export function formatItemUse(used: ItemUse): { privateText: string; publicText:
   let detail: string;
   let publicText: string | null = null;
   switch (effect.kind) {
-    case 'modifier': detail = effect.modifier === 'champignon' ? 'Ton prochain lancer aura +3 !'
-      : effect.modifier === 'double_de' ? 'Ton prochain lancer sera entre 2 et 20 !' : 'Ton prochain lancer sera entre 3 et 30 !'; break;
+    case 'modifier':
+      switch (effect.modifier) {
+        case 'champignon': detail = 'Ton prochain lancer aura +3 !'; break;
+        case 'double_de': detail = 'Ton prochain lancer sera entre 2 et 20 !'; break;
+        case 'de_triple': detail = 'Ton prochain lancer sera entre 3 et 30 !'; break;
+        case 'de_0_1_2': detail = 'Ton prochain lancer tirera parmi {0, 1, 2} !'; break;
+        case 'de_4_5_6': detail = 'Ton prochain lancer tirera parmi {4, 5, 6} !'; break;
+        case 'de_pair': detail = 'Ton prochain lancer tirera parmi {2, 4, 6, 8, 10} !'; break;
+        case 'de_impair': detail = 'Ton prochain lancer tirera parmi {1, 3, 5, 7, 9} !'; break;
+      }
+      break;
     case 'trap': detail = `Un piège à ${effect.resource === 'pieces' ? 'pièces' : 'Étoile'} a été posé sur la case ${effect.position} !`; break;
     case 'loaded_die': detail = `Ton prochain lancer fera exactement ${effect.value} !`; break;
     case 'teleport':
@@ -100,6 +158,7 @@ export function formatLandingEvent(event: LandingEvent): string {
     case 'star_trap_loss': return `\n💥 **PIÈGE !** **${event.actorName}** tombe sur un piège à Étoile et perd 1 Étoile ! *(Reste: ${event.playerStars} ⭐)*`;
     case 'star_trap_empty': return `\n💥 **PIÈGE !** **${event.actorName}** tombe sur un piège à Étoile mais n'a pas d'Étoile à voler !`;
     case 'blue_coins': return `\n**${event.actorName}** gagne ${event.amount} pièces ! 💰 *(Total: ${event.playerCoins} 🪙)*`;
+    case 'blue_special_die': return `\n🎁 **Dé Spécial trouvé !** **${event.actorName}** récupère **${event.item}** dans son inventaire !`;
     case 'red_coins': return `\n**${event.actorName}** perd ${event.amount} pièces ! 💸 *(Reste: ${event.playerCoins} 🪙)*`;
     case 'chance_coins': return `\n🍀 **Chance !** **${event.actorName}** gagne +${event.amount} pièces ! *(Total: ${event.playerCoins} 🪙)*`;
     case 'chance_item': return `\n🍀 **Chance !** **${event.actorName}** obtient : ${event.item} !`;

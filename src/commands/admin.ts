@@ -19,6 +19,7 @@ import {
 } from '../domain/schedule';
 import {
   BONUS_STAR_LABELS,
+  EventRules,
   SEASON_PRESET_LIST,
   SeasonConfig,
   isBuiltinPreset,
@@ -82,7 +83,16 @@ export const data = new SlashCommandBuilder()
     .addSubcommand(s => s.setName('voir').setDescription('Affiche la configuration active de la saison.'))
     .addSubcommand(s => s.setName('preset').setDescription('Applique un preset de règles sur la saison en cours.')
       .addStringOption(o => o.setName('nom').setDescription('Preset à appliquer').setRequired(true)
-        .addChoices(...SEASON_PRESET_LIST.map(p => ({ name: `${p.name} (${p.id})`, value: p.id }))))))
+        .addChoices(...SEASON_PRESET_LIST.map(p => ({ name: `${p.name} (${p.id})`, value: p.id })))))
+    .addSubcommand(s => s.setName('events').setDescription('Active ou désactive les mécaniques optionnelles de la saison.')
+      .addBooleanOption(o => o.setName('de_bonus_enigme').setDescription("2e dé bonus d'énigme (Or 1-10 / Argent 1-6 / Bronze 1-3)"))
+      .addBooleanOption(o => o.setName('des_speciaux').setDescription('Drop 15 % de Dés Spéciaux MP10 sur cases Bleues'))
+      .addBooleanOption(o => o.setName('mini_jeux').setDescription('Mini-jeux interactifs (3 Coffres / Stop-ou-Encore)'))
+      .addBooleanOption(o => o.setName('blocs_caches').setDescription('Blocs cachés sur le plateau'))
+      .addBooleanOption(o => o.setName('bowser').setDescription('Cases Bowser et TP Bowser'))
+      .addBooleanOption(o => o.setName('coup_du_sort').setDescription('Cases Coup du Sort'))
+      .addBooleanOption(o => o.setName('paris_samedi').setDescription('Événements du samedi'))
+      .addBooleanOption(o => o.setName('marche_noir').setDescription('Marché Noir du dimanche'))))
   .addSubcommandGroup(g => g.setName('banque').setDescription("Gérer la banque d'énigmes (stock, planification, suppression).")
     .addSubcommand(s => s.setName('voir').setDescription("Affiche l'état du stock et les prochaines énigmes de la banque."))
     .addSubcommand(s => s.setName('ajouter').setDescription("Ajoute une énigme texte en stock ou planifiée dans la banque.")
@@ -204,8 +214,9 @@ function seasonConfigEmbed(
   }
 
   const allItems = resolveAllItems(cfg);
-  const normalItems = allItems.filter(i => i.enabled && !i.sundayOnly);
-  const sundayItems = allItems.filter(i => i.enabled && i.sundayOnly);
+  const normalItems = allItems.filter(i => i.enabled && !i.sundayOnly && !i.dropOnly);
+  const sundayItems = allItems.filter(i => i.enabled && i.sundayOnly && !i.dropOnly);
+  const specialDiceItems = allItems.filter(i => i.enabled && i.dropOnly);
   const disabledItems = allItems.filter(i => !i.enabled);
   const flag = (v: boolean) => (v ? '✅' : '❌');
   const bracketStarts = rewardBrackets(planning).map(b => formatHour(b.startHour)).join('/');
@@ -228,11 +239,12 @@ function seasonConfigEmbed(
       name: '🛒 Objets actifs',
       value: `**Boutique normale (${normalItems.length}) :** ${normalItems.map(i => `${i.name} (${i.price}p)`).join(', ') || 'Aucun'}\n`
         + `**Marché Noir (${sundayItems.length}) :** ${sundayItems.map(i => `${i.name} (${i.price}p)`).join(', ') || 'Aucun'}`
+        + (specialDiceItems.length ? `\n**Dés Spéciaux (${specialDiceItems.length}) :** ${specialDiceItems.map(i => i.name).join(', ')}` : '')
         + (disabledItems.length ? `\n**Désactivés (${disabledItems.length}) :** ${disabledItems.map(i => i.name).join(', ')}` : ''),
     },
     {
       name: '🎲 Événements',
-      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Samedi (${formatWeekday(planning.bets.day)} : \`${cfg.saturday.rotation.join(' → ')}\`) · ${flag(cfg.events.sundayBlackMarket)} Marché Noir (${formatWeekday(planning.blackMarket.day)}) · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort · ${flag(cfg.events.miniGames)} Mini-jeux`,
+      value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Samedi (${formatWeekday(planning.bets.day)} : \`${cfg.saturday.rotation.join(' → ')}\`) · ${flag(cfg.events.sundayBlackMarket)} Marché Noir (${formatWeekday(planning.blackMarket.day)}) · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort · ${flag(cfg.events.miniGames)} Mini-jeux · ${flag(cfg.events.specialDice)} Dés spéciaux · ${flag(cfg.events.enigmaBonusDice)} Dé bonus énigme`,
     },
   );
 }
@@ -589,6 +601,36 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       console.log(`[ADMIN] Preset de saison mis à jour (${updated.preset}) par ${interaction.user.id}.`);
       await editReply(interaction, {
         content: `✅ Preset **${updated.preset}** appliqué à la saison en cours.`,
+        embeds: [seasonConfigEmbed(updated, '⚙️ Nouvelle Configuration Active', hasStars, planning)],
+      });
+      return;
+    }
+    if (subcommand === 'events') {
+      const patch: Partial<EventRules> = {};
+      const map: Array<[string, keyof EventRules]> = [
+        ['de_bonus_enigme', 'enigmaBonusDice'],
+        ['des_speciaux', 'specialDice'],
+        ['mini_jeux', 'miniGames'],
+        ['blocs_caches', 'hiddenBlocks'],
+        ['bowser', 'bowser'],
+        ['coup_du_sort', 'coupDuSort'],
+        ['paris_samedi', 'saturdayBets'],
+        ['marche_noir', 'sundayBlackMarket'],
+      ];
+      for (const [opt, key] of map) {
+        const val = interaction.options.getBoolean(opt);
+        if (val !== null) patch[key] = val;
+      }
+      if (!Object.keys(patch).length) {
+        throw new GameRuleError('EMPTY', 'Indique au moins une option booléenne à modifier.');
+      }
+      const updated = await adminService.updateSeasonEvents(patch);
+      const plateau = await Plateau.findByPk(1, { attributes: ['game_mode', 'planning'] });
+      const hasStars = plateau ? getActiveMode(plateau).hasStars : true;
+      const planning = resolvePlanning(plateau);
+      console.log(`[ADMIN] Événements de saison mis à jour (${JSON.stringify(patch)}) par ${interaction.user.id}.`);
+      await editReply(interaction, {
+        content: `✅ Options d'événements mises à jour (preset : **${updated.preset}**).`,
         embeds: [seasonConfigEmbed(updated, '⚙️ Nouvelle Configuration Active', hasStars, planning)],
       });
       return;

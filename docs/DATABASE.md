@@ -91,6 +91,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 | `de_limite` | BOOLEAN | défaut `false` |
 | `type_de` | STRING | défaut `"normal"` |
 | `de_pipe_valeur` | INTEGER | défaut `0` |
+| `de_bonus_enigme` | STRING | nullable (`'gold' \| 'silver' \| 'bronze' \| null`), défaut `null`, migration 011 |
 | `auto_remind_guess` | BOOLEAN | défaut `false` |
 | `auto_remind_turn` | BOOLEAN | défaut `false` |
 | `auto_remind_plateau_open` | BOOLEAN | NOT NULL, défaut `false`, migration 010 |
@@ -182,6 +183,7 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 | `de_limite` | BOOLEAN | — |
 | `type_de` | STRING | — |
 | `de_pipe_valeur` | INTEGER | — |
+| `de_bonus_enigme` | STRING | nullable, défaut `null`, migration 011 |
 | `plateau_position_etoile` | INTEGER | — |
 | `plateau_pieges_actifs` | JSON | — |
 | `plateau_blocs_caches` | JSON | — |
@@ -212,11 +214,11 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 - `boutique_du_jour` : tableau d’identifiants du catalogue, ex. `["champignon", "cle"]`.
 - `pieges_actifs` : objets `{ position, type, poseur }`, où `type` vaut `pieces` ou `etoile` et `poseur` est un identifiant Discord.
 - `blocs_caches` : positions par récompense (`etoile`, `pieces_20`, `pieces_10`, `pieces_5`), `-1` indique une récompense consommée (`{}` si `events.hiddenBlocks` est désactivé).
-- `enigme_gagnants` : entrées contenant `discord_id`, `tranche` et, pour Mario Party, `pieces`.
-- `action_en_attente` : choix bloquant le déplacement ou mini-jeu en cours, `{ type, case, token }` et, selon le type, `target` (Portail), `chests` (permutation de `['tresor', 'modeste', 'malus']` pour `coffres`) ou `stage` / `pot` (`1 → 3`, `2 → 6` pour `stop_ou_encore`). Types Mario Party : `etoile`, `boutique`, `boo`, `intersection`, `coffres`, `stop_ou_encore` ; île : `intersection`, `portail`, `cascade`, `liane`, `dragon`. `null` hors attente. Une résolution exige le même `type` sur la même `case` ; une expiration exige le même `token`.
+- `enigme_gagnants` : entrées contenant `discord_id`, `tranche` et, pour Mario Party, `pieces` (plus `bonus_de` optionnel si `events.enigmaBonusDice` actif).
+- `action_en_attente` : choix bloquant le déplacement, mini-jeu ou remplacement d’objet en cours, `{ type, case, token }` et, selon le type, `target` (Portail), `chests` (permutation de `['tresor', 'modeste', 'malus']` pour `coffres`), `stage` / `pot` (`1 → 3`, `2 → 6` pour `stop_ou_encore`) ou `itemKey` (clé `dropOnly` pour `drop_item`). Types Mario Party : `etoile`, `boutique`, `boo`, `intersection`, `coffres`, `stop_ou_encore`, `drop_item` ; île : `intersection`, `portail`, `cascade`, `liane`, `dragon`. `null` hors attente. Une résolution exige le même `type` sur la même `case` (hors post-atterrissage) ; une expiration exige le même `token`.
 - `joueurs.mode_data` : Mario Party `{}` ; île `{ bonus_de: 'none' | 'gold' | 'silver' | 'bronze' | 'chocolat', double_lancer: boolean }` (`double_lancer` est recalculé à chaque lancer).
 - `plateau.mode_data` : Mario Party `{ paris_ouverts?: boolean }` (paris du samedi) ; île `{ portails_ouverts: number[], cascade_desactivee: boolean, gagnants_dragon: string[] }`. Remis à `{}` par `/admin start`. Lu via `boardData()` côté île, qui ignore les valeurs mal typées.
-- `plateau.season_config` : contrat `SeasonConfig` (`src/domain/season-config.ts`) validé au chargement (`afterFind`) et à l’écriture (`validateSeasonConfig`). Sections : `preset`, `season` (`maxTours`, `ghostAfterDays`, `bonusStarsCount`, `enabledBonusStars`), `economy` (`starPrice`, `booStarPrice`, `blueCoins`, `redCoins`, `inventoryLimit`, `enigmaRewards`), `items` (map `itemKey -> { enabled, price?, sundayOnly? }`), `events` (`hiddenBlocks`, `saturdayBets`, `sundayBlackMarket`, `bowser`, `coupDuSort`, `miniGames`). `null` retombe sur `DEFAULT_SEASON_CONFIG` (`standard`).
+- `plateau.season_config` : contrat `SeasonConfig` (`src/domain/season-config.ts`) validé au chargement (`afterFind`) et à l’écriture (`validateSeasonConfig`). Sections : `preset`, `season` (`maxTours`, `ghostAfterDays`, `bonusStarsCount`, `enabledBonusStars`), `economy` (`starPrice`, `booStarPrice`, `blueCoins`, `redCoins`, `inventoryLimit`, `enigmaRewards`), `items` (map `itemKey -> { enabled, price?, sundayOnly? }`), `events` (`hiddenBlocks`, `saturdayBets`, `sundayBlackMarket`, `bowser`, `coupDuSort`, `miniGames`, `specialDice`, `enigmaBonusDice`). `null` retombe sur `DEFAULT_SEASON_CONFIG` (`standard`).
 - `plateau.planning` : contrat `GamePlanning` (`src/domain/schedule.ts`) validé au chargement (`afterFind`, `TypeError` si corrompu) et à l’écriture (`validatePlanning`). Sections : `enigma` (`days`, `reminderHour`, `publishHour`, `hintOffsets`, `closeHour`), `bets` (`day`, `reminderHour`, `openHour`, `closeHour`), `blackMarket` (`day`, `openHour`). `null` retombe sur `DEFAULT_PLANNING` ; préservé entre les saisons lors de `/admin start`.
 - `enigmes.payload`, `synonymes_acceptes`, `config_override`, `date_programmee`, `statut` : validés par les hooks `beforeCreate` / `beforeUpdate` / `afterFind` et le setter de `date_programmee` (`YYYY-MM-DD` calendaire strict). Pour `type = 'texte'`, `payload` suit `{ enonce: string, indices: [string | null, string | null, string | null], autoValidate: boolean }`. `config_override` n’accepte que les clés connues (`enigmaRewards` : 4 entiers `0..1000`). Préservée entre les saisons lors de `/admin start`.
 - `autres_joueurs_snapshot` : copies partielles des autres joueurs (`discord_id`, pièces, étoiles, inventaire, position). Les statistiques et l’intégralité de `mode_data` ne sont pas restaurées par ce mécanisme historique.
@@ -240,6 +242,7 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `008-enigma-bank` : ajoute `plateau.active_enigme_id` et crée la table `enigmes` (banque polymorphique d’énigmes + index `enigmes_statut_date`).
 - `009-saturday-events` : ajoute `plateau.saturday_state` (état persistant des événements du samedi).
 - `010-remind-plateau-open` : ajoute `joueurs.auto_remind_plateau_open` (préférence d’alerte MP à l’ouverture du plateau).
+- `011-enigma-bonus-die` : ajoute `joueurs.de_bonus_enigme` et `tour_snapshots.de_bonus_enigme` (dé bonus d’énigme Mario Party + restauration snapshot).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).

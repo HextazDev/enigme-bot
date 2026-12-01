@@ -10,6 +10,7 @@ export type LandingEvent =
   | { kind: 'star_trap_loss'; actorName: string; playerStars: number }
   | { kind: 'star_trap_empty'; actorName: string }
   | { kind: 'blue_coins'; actorName: string; amount: number; playerCoins: number }
+  | { kind: 'blue_special_die'; actorName: string; item: string }
   | { kind: 'red_coins'; actorName: string; amount: number; playerCoins: number }
   | { kind: 'chance_coins'; actorName: string; amount: number; playerCoins: number }
   | { kind: 'chance_item'; actorName: string; item: string }

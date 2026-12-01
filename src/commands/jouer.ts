@@ -4,6 +4,7 @@ import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, Button
 import { resolvePlanning } from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { PromptRow } from '../gamemodes/mode-interface';
+import { marioBonusDieLabel } from '../services/enigma';
 import { loadGameMenu } from '../services/player';
 import { getSaturdayJouerNotice, isSaturdayClosed } from '../services/saturday';
 import { BOARD_IMAGE_EXTENSION, generateZoomedBoardImage } from '../utils/canvas';
@@ -14,6 +15,15 @@ export const data = new SlashCommandBuilder()
 
 const button = (id: string, label: string, style: ButtonStyle, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
+
+const ACTIVE_DIE_LABELS: Record<string, string> = {
+  double: '🎲🎲 Double Dé (2-20)',
+  triple: '🎲🎲🎲 Dé Triple (3-30)',
+  de_0_1_2: '🎯 Dé 0-1-2 ({0, 1, 2})',
+  de_4_5_6: '🎯 Dé 4-5-6 ({4, 5, 6})',
+  de_pair: '⚖️ Dé Pair ({2, 4, 6, 8, 10})',
+  de_impair: '⚡ Dé Impair ({1, 3, 5, 7, 9})',
+};
 
 export async function execute(interaction: ChatInputCommandInteraction | ButtonInteraction): Promise<void> {
   const { plateau, mode, joueur, players } = await loadGameMenu(interaction.user.id);
@@ -56,7 +66,16 @@ export async function execute(interaction: ChatInputCommandInteraction | ButtonI
   const statsLine = mode.hasStars
     ? `⭐ Étoiles : **${joueur.etoiles}** | 🪙 Pièces : **${joueur.pieces}** | 🏆 Classement : **${rank}/${players.length}**`
     : `📍 Case : **${joueur.position}** | 🏆 Classement : **${rank}/${players.length}**`;
-  let content = `${header}\n**Tes statistiques :**\n${statsLine}\n\nTu es sur la case **${joueur.position}**. Que veux-tu faire ?`;
+  const activeModifiers: string[] = [];
+  if (mode.hasStars) {
+    if (joueur.de_bonus_enigme) activeModifiers.push(`✨ Dé bonus d'énigme : **${marioBonusDieLabel(joueur.de_bonus_enigme)}**`);
+    if (joueur.type_de === 'pipe') activeModifiers.push(`🎲 Dé pipé : **${joueur.de_pipe_valeur}**`);
+    else if (ACTIVE_DIE_LABELS[joueur.type_de]) activeModifiers.push(`Dé actif : **${ACTIVE_DIE_LABELS[joueur.type_de]}**`);
+    if (joueur.bonus_prochain_lancer > 0) activeModifiers.push(`🍄 Champignon : **+${joueur.bonus_prochain_lancer}**`);
+    if (joueur.de_limite) activeModifiers.push('🌩️ Dé limité à **3**');
+  }
+  const modifiersLine = activeModifiers.length ? `\n${activeModifiers.join(' · ')}` : '';
+  let content = `${header}\n**Tes statistiques :**\n${statsLine}${modifiersLine}\n\nTu es sur la case **${joueur.position}**. Que veux-tu faire ?`;
   const saturday = mode.hasShop && isSaturdayClosed(plateau);
   const locked = plateau.enigme_status === 'active';
   const canPlay = joueur.a_le_droit_de_jouer && !saturday && !locked;

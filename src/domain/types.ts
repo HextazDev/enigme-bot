@@ -2,8 +2,9 @@ export type Json = string | number | boolean | null | Json[] | JsonObject;
 export interface JsonObject { [key: string]: Json }
 export type EnigmaStatus = 'season_ended' | 'programmee' | 'active' | 'finished';
 export interface BoardCase { id: number; x: number; y: number; type: string; name: string; next: number[]; zone?: string; starEligible?: boolean; teleportEligible?: boolean; requiresKey?: boolean; waterLanding?: number }
-export interface Item { id: string; name: string; price: number; description: string; sundayOnly?: boolean; isPack?: boolean; contents?: string[]; passive?: boolean }
+export interface Item { id: string; name: string; price: number; description: string; sundayOnly?: boolean; isPack?: boolean; contents?: string[]; passive?: boolean; dropOnly?: boolean }
 export type ItemCatalog = Record<string, Item>;
+export type MarioBonusDie = 'gold' | 'silver' | 'bronze';
 export class GameRuleError extends Error {
   constructor(public readonly code: string, message: string) { super(message); this.name = 'GameRuleError'; }
 }
@@ -18,7 +19,8 @@ interface PendingBase { case: number; token: string }
 export type MarioMinigamePending =
   | (PendingBase & { type: 'coffres'; chests: [ChestKind, ChestKind, ChestKind] })
   | (PendingBase & { type: 'stop_ou_encore'; stage: PushYourLuckStage; pot: number });
-export type MarioPending = { [Kind in MarioStop]: PendingBase & { type: Kind } }[MarioStop] | MarioMinigamePending;
+export type MarioDropItemPending = PendingBase & { type: 'drop_item'; itemKey: string };
+export type MarioPending = { [Kind in MarioStop]: PendingBase & { type: Kind } }[MarioStop] | MarioMinigamePending | MarioDropItemPending;
 export type IlePending = { [Kind in Exclude<IleStop, 'portail'>]: PendingBase & { type: Kind } }[Exclude<IleStop, 'portail'>] | PendingBase & { type: 'portail'; target?: number };
 export type PendingAction = MarioPending | IlePending;
 

@@ -47,8 +47,13 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const beforePublishLabel = formatMinuteBefore(planning.enigma.publishHour);
 
   const allItems = resolveAllItems(cfg).filter(i => i.enabled);
-  const normalItems = allItems.filter(i => !i.sundayOnly);
-  const sundayItems = allItems.filter(i => i.sundayOnly);
+  const normalItems = allItems.filter(i => !i.sundayOnly && !i.dropOnly);
+  const sundayItems = allItems.filter(i => i.sundayOnly && !i.dropOnly);
+  const specialDiceItems = allItems.filter(i => i.dropOnly);
+
+  const bonusDiceDoc = cfg.events.enigmaBonusDice
+    ? ` En plus des pièces, un **2e dé bonus** est offert pour le tour suivant selon ta rapidité : **Dé d'Or (1–10)** (${brackets[0].tranche}), **Dé d'Argent (1–6)** (${brackets[1].tranche}), **Dé de Bronze (1–3)** (${brackets[2].tranche}), aucun sur la dernière tranche (${brackets[3].tranche}) — expiré à ${publishLabel} s'il n'est pas utilisé.`
+    : '';
 
   const embedRegles = new EmbedBuilder()
     .setTitle(`📖 Concept & Règles de base (Preset : ${cfg.preset})`)
@@ -56,7 +61,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     .setDescription(
       `Le but du jeu est de récolter le plus d'**Étoiles ⭐** (les pièces 🪙 servent à départager en cas d'égalité).\n\n`
       + `**1. L'Énigme du jour (${publishLabel}-${closeLabel})**\n`
-      + `Les jours d'énigme (${enigmaDaysLabel}), l'énigme est publiée à **${publishLabel}** et reste ouverte jusqu'à **${closeLabel}**. Des indices sont publiés automatiquement à **${formatHour(h1)}**, **${formatHour(h2)}** et **${formatHour(h3)}**. Utilise \`/deviner [mot]\` pour proposer une réponse au MJ. Chaque participation rapporte **1 pièce** (max 3/jour), toutes les 30 minutes. Les récompenses sont dégressives : ${rewardsByBracket}. Le plateau est verrouillé pendant l'énigme et rouvre à ${closeLabel} jusqu'à ${publishLabel} le lendemain. Un joueur qui a trouvé ne peut plus deviner.\n\n`
+      + `Les jours d'énigme (${enigmaDaysLabel}), l'énigme est publiée à **${publishLabel}** et reste ouverte jusqu'à **${closeLabel}**. Des indices sont publiés automatiquement à **${formatHour(h1)}**, **${formatHour(h2)}** et **${formatHour(h3)}**. Utilise \`/deviner [mot]\` pour proposer une réponse au MJ. Chaque participation rapporte **1 pièce** (max 3/jour), toutes les 30 minutes. Les récompenses sont dégressives : ${rewardsByBracket}.${bonusDiceDoc} Le plateau est verrouillé pendant l'énigme et rouvre à ${closeLabel} jusqu'à ${publishLabel} le lendemain. Un joueur qui a trouvé ne peut plus deviner.\n\n`
       + `**2. Jouer sur le plateau**\n`
       + `Tu as le droit à **1 lancer de dé par jour**. Le plateau est ouvert de **${closeLabel} à ${beforePublishLabel}** le lendemain. Tu pourras lancer un dé (1 à 10) et avancer sur le plateau. Garde l'œil ouvert, certaines intersections demandent de choisir son chemin !\n\n`
       + `**3. L'Étoile, la Boutique et Boo (Passer devant)**\n`
@@ -71,12 +76,16 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
         : `*Les Blocs Cachés sont désactivés pour cette saison.*`),
     );
 
+  const blueSpecialDoc = cfg.events.specialDice
+    ? ` + **15 % de chance** de trouver un **Dé Spécial** (si ton inventaire est plein, tu choisis lequel des ${cfg.economy.inventoryLimit + 1} objets supprimer).`
+    : '.';
+
   const embedCases = new EmbedBuilder()
     .setTitle('🗺️ Les Cases du Plateau')
     .setColor('#2ecc71')
     .setDescription(
       `🟩 **Verte / Départ** : ${cfg.events.miniGames ? 'La case **Verte** déclenche un **mini-jeu interactif** (Les 3 Coffres ou Stop-ou-Encore) ; Départ est neutre.' : 'Case neutre.'}\n`
-      + `🟦 **Bleue** : +${cfg.economy.blueCoins} pièces (passe à **+${cfg.economy.blueCoins * 2} pièces** dès le tour ${threshold}).\n`
+      + `🟦 **Bleue** : +${cfg.economy.blueCoins} pièces (passe à **+${cfg.economy.blueCoins * 2} pièces** dès le tour ${threshold})${blueSpecialDoc}\n`
       + `🟥 **Rouge** : -${cfg.economy.redCoins} pièces (passe à **-${cfg.economy.redCoins * 2} pièces** dès le tour ${threshold}).\n`
       + `🍀 **Chance** : ${cfg.events.miniGames ? '50 % bonus aléatoire (pièces, objet, vol, sac plein) ou 50 % **mini-jeu interactif** (🎁 3 Coffres ou 🎲 Stop-ou-Encore, 60 s).' : 'Bonus aléatoire (pièces, objet, vol, sac plein).'}\n`
       + `🌩️ **Malchance** : Malus aléatoire (perte de pièces, objet, dé limité${cfg.events.bowser ? ', TP Bowser' : ''}).\n`
@@ -88,6 +97,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
 
   const normalLines = normalItems.map(i => `${i.name} (**${i.price}p**) : ${i.description}`).join('\n') || '*Aucun objet en boutique normale.*';
   const sundayLines = sundayItems.map(i => `${i.name} (**${i.price}p**) : ${i.description}`).join('\n') || '*Aucun objet au Marché Noir.*';
+  const specialDiceLines = specialDiceItems.map(i => `${i.name} : ${i.description}`).join('\n');
 
   const embedObjets = new EmbedBuilder()
     .setTitle('🎒 Les Objets actifs')
@@ -95,6 +105,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     .setDescription(
       `Tu peux avoir maximum **${cfg.economy.inventoryLimit} objet(s)** dans ton inventaire. Tu peux en utiliser un avant de lancer ton dé.\n\n`
       + `${normalLines}\n\n`
+      + (cfg.events.specialDice && specialDiceLines
+        ? `*Dés Spéciaux (drop 15 % sur cases Bleues) :*\n${specialDiceLines}\n\n`
+        : '')
       + (cfg.events.sundayBlackMarket
         ? `*Objets exclusifs du Marché Noir (${bmDayCap}) :*\n${sundayLines}`
         : '*Le Marché Noir est désactivé pour cette saison.*'),

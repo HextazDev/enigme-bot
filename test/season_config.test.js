@@ -121,7 +121,7 @@ test('SeasonConfig drives maxTours, ghostAfterDays, starPrice, booStarPrice, blu
     preset: 'custom',
     season: { maxTours: 12, ghostAfterDays: 2, bonusStarsCount: 1, enabledBonusStars: ['genie'] },
     economy: { starPrice: 12, booStarPrice: 25, blueCoins: 6, redCoins: 4, inventoryLimit: 2, enigmaRewards: [20, 15, 8, 5] },
-    events: { hiddenBlocks: false, saturdayBets: false, sundayBlackMarket: false, bowser: false, coupDuSort: false },
+    events: { hiddenBlocks: false, saturdayBets: false, sundayBlackMarket: false, bowser: false, coupDuSort: false, specialDice: false },
   });
 
   const plateau = await Plateau.findByPk(1);
