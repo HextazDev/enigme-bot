@@ -13,19 +13,21 @@ import {
   cronExpressions,
   formatHour,
   formatHoursDelta,
+  formatWeekday,
   hintHours,
   resolvePlanning,
 } from '../domain/schedule';
 import { GameRuleError } from '../domain/types';
 import { requireEnigmaFormat } from '../enigmas/registry';
 import { getActiveInteractions } from '../gamemodes/registry';
+import { resolveSaturdayState } from '../saturday/event-interface';
 import { YOSHI_RUNNERS, minBetAmount, stopYoshiCommentaryTimers } from '../saturday/events/yoshi-race';
 import { requireSaturdayEvent } from '../saturday/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
 import { afterGameAction, withGameLock, withScheduledLock } from './transaction';
 import { gameNow } from '../utils/clock';
-import { parisClock } from '../utils/time';
+import { parisClock, parisDateKey } from '../utils/time';
 import config = require('../config');
 
 export { getChannel };
@@ -97,9 +99,10 @@ export async function handle15hReminder(client: ChannelHost): Promise<void> {
 export async function handleSaturday8hReminder(client: ChannelHost): Promise<void> {
   const plateau = await Plateau.findByPk(1);
   if (!saturday.canOpenSaturdayEvent(plateau) || saturday.isSaturdayEventOpen(plateau)) return;
+  if (resolveSaturdayState(plateau).lastCompletedDate === parisDateKey(gameNow())) return;
   const planning = resolvePlanning(plateau);
   const delta = planning.bets.openHour - planning.bets.reminderHour;
-  await remindPlayers(client, `⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans ${formatHoursDelta(delta)} ! N'oublie pas de faire \`/jouer\` ! (Les paris commencent à ${formatHour(planning.bets.openHour, true)})`);
+  await remindPlayers(client, `⏰ **Rappel automatique** : Le tour en cours sur le plateau se termine dans ${formatHoursDelta(delta)} ! N'oublie pas de faire \`/jouer\` ! (L'événement du ${formatWeekday(planning.bets.day)} commence à ${formatHour(planning.bets.openHour, true)})`);
 }
 
 async function notifyLowStock(client: ChannelHost, lowStock: season.LowStockAlert | null): Promise<void> {
@@ -193,14 +196,15 @@ export async function handleSaturday10hBets(client: ChannelHost, manual = false,
   if (!result.opened || !result.eventId || !result.config || !result.state) return false;
   await announceGhosts(client, result.ghosts, result.ghostAfterDays);
   const event = requireSaturdayEvent(result.eventId);
-  await event.announceOpen(client, {
+  const openCtx = {
     config: result.config,
     state: result.state,
     planning: result.planning,
     manual,
     rolePing: rolePing(),
     saturdayKey: result.saturdayKey,
-  });
+  };
+  await afterGameAction(() => event.announceOpen(client, openCtx));
   return true;
 }
 
@@ -216,13 +220,14 @@ export async function handleSaturday21hBetsResult(client: ChannelHost, pauseMs =
   const result = await saturday.closeSaturdayEvent({ now });
   if (!result) return;
   const event = requireSaturdayEvent(result.eventId);
-  await event.announceClose(client, {
+  const closeCtx = {
     config: result.config,
     summary: result.summary,
     planning: result.planning,
     rolePing: rolePing(),
     pauseMs,
-  });
+  };
+  await afterGameAction(() => event.announceClose(client, closeCtx));
 }
 
 /** Black market day (or MJ): no enigma, the board opens with the black market. */

@@ -30,9 +30,8 @@ import { MAX_TEXTE_ENONCE_LENGTH } from '../enigmas/formats/texte';
 import { endSeason } from '../game/endgame';
 import { applyPlanningUpdate, handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
-import { formatSaturdayReward, SaturdayReward } from '../saturday/event-interface';
-import { DEFAULT_YOSHI_RACE_CONFIG } from '../saturday/events/yoshi-race';
-import { listSaturdayEvents } from '../saturday/registry';
+import { validateYoshiRaceConfig } from '../saturday/events/yoshi-race';
+import { getSaturdayEvent, listSaturdayEvents } from '../saturday/registry';
 import * as adminService from '../services/admin';
 import * as enigmaService from '../services/enigma';
 import * as saturdayService from '../services/saturday';
@@ -428,16 +427,27 @@ function parseTop3CoinsInput(raw: string): [number, number, number] {
 }
 
 function describeSaturdayConfig(eventId: string, cfg: JsonObject): string {
-  if (eventId === 'yoshi_race') {
-    const mode = cfg.mode === 'event_ranking' ? 'Classement gratuit (`event_ranking`)' : 'Paris classiques (`bets`)';
-    if (cfg.mode === 'event_ranking' && Array.isArray(cfg.rankingRewards)) {
-      const rewards = cfg.rankingRewards as unknown as SaturdayReward[];
-      const podium = rewards.map((r, i) => `${i + 1}e: ${formatSaturdayReward(r)}`).join(' · ');
-      return `${mode} — ${podium}`;
-    }
-    return `${mode} — Ticket offert : **${String(cfg.freeBet ?? 3)}p**, Max : **${String(cfg.maxBet ?? 30)}p**`;
-  }
+  const event = getSaturdayEvent(eventId);
+  if (event?.formatConfigSummary) return event.formatConfigSummary(event.validateConfig(cfg));
   return JSON.stringify(cfg);
+}
+
+async function openSaturdayManual(interaction: ChatInputCommandInteraction, legacyLabel: boolean): Promise<void> {
+  const planning = resolvePlanning(await Plateau.findByPk(1));
+  if (!isSaturdayBeforeBetsEnd(gameNow(), planning)) {
+    throw new GameRuleError('NOT_SATURDAY', `Cette commande ne peut être utilisée que le ${formatWeekday(planning.bets.day)} avant ${formatHour(planning.bets.closeHour)} !`);
+  }
+  if (!await handleSaturday10hBets(interaction.client, true)) {
+    throw new GameRuleError('CLOSED', "L'événement du samedi n'est pas disponible (déjà ouvert ou déjà clôturé aujourd'hui, énigme en cours, saison inactive, mode sans boutique ou désactivé par la configuration).");
+  }
+  const day = formatWeekday(planning.bets.day);
+  console.log(`[ADMIN] Événement du samedi ouvert manuellement par ${interaction.user.id}.`);
+  await editReply(
+    interaction,
+    legacyLabel
+      ? `✅ Les paris du ${day} ont été ouverts manuellement avec succès.`
+      : `✅ L'événement du ${day} a été ouvert manuellement avec succès.`,
+  );
 }
 
 async function handleSaturdayCommand(interaction: ChatInputCommandInteraction, subcommand: string): Promise<void> {
@@ -496,21 +506,36 @@ async function handleSaturdayCommand(interaction: ChatInputCommandInteraction, s
     const maxBet = interaction.options.getInteger('mise_max');
     const piecesTop3 = interaction.options.getString('pieces_top3');
     const etoile1er = interaction.options.getBoolean('etoile_1er');
+    const hasYoshiOptions = mode !== null || freeBet !== null || maxBet !== null || piecesTop3 !== null || etoile1er !== null;
 
     const patch: JsonObject = {};
-    if (eventId === 'yoshi_race') {
+    if (eventId !== 'yoshi_race') {
+      if (hasYoshiOptions) {
+        throw new GameRuleError('CONFIG', `Les options de Course de Yoshis ne s'appliquent pas à l'événement "${eventId}".`);
+      }
+    } else {
+      const hasRankingOptions = piecesTop3 !== null || etoile1er !== null;
+      const hasBetOptions = freeBet !== null || maxBet !== null;
+      if (mode === 'bets' && hasRankingOptions) {
+        throw new GameRuleError('CONFIG', 'pieces_top3 et etoile_1er ne sont utilisables qu\'en mode classement (`event_ranking`).');
+      }
+      if (mode === 'event_ranking' && hasBetOptions) {
+        throw new GameRuleError('CONFIG', 'mise_gratuite et mise_max ne sont utilisables qu\'en mode paris (`bets`).');
+      }
       if (mode !== null) patch.mode = mode;
       if (freeBet !== null) patch.freeBet = freeBet;
       if (maxBet !== null) patch.maxBet = maxBet;
-      if (piecesTop3 !== null || etoile1er !== null) {
-        const defaults = DEFAULT_YOSHI_RACE_CONFIG.rankingRewards;
+      if (hasRankingOptions) {
+        const plateau = await Plateau.findByPk(1, { attributes: ['id', 'season_config'] });
+        const currentYoshi = validateYoshiRaceConfig(saturdayService.resolveEffectiveEventConfig(plateau, 'yoshi_race'));
+        const existingRewards = currentYoshi.rankingRewards;
         const coins = piecesTop3 !== null
           ? parseTop3CoinsInput(piecesTop3)
-          : [defaults[0].pieces, defaults[1].pieces, defaults[2].pieces] as [number, number, number];
+          : [existingRewards[0].pieces, existingRewards[1].pieces, existingRewards[2].pieces] as [number, number, number];
         patch.rankingRewards = [
-          { pieces: coins[0], etoiles: etoile1er ? 1 : 0 },
-          { pieces: coins[1], etoiles: 0 },
-          { pieces: coins[2], etoiles: 0 },
+          { pieces: coins[0], etoiles: etoile1er !== null ? (etoile1er ? 1 : 0) : existingRewards[0].etoiles },
+          { pieces: coins[1], etoiles: existingRewards[1].etoiles },
+          { pieces: coins[2], etoiles: existingRewards[2].etoiles },
         ];
         if (mode === null) patch.mode = 'event_ranking';
       }
@@ -533,16 +558,7 @@ async function handleSaturdayCommand(interaction: ChatInputCommandInteraction, s
   }
 
   if (subcommand === 'ouvrir') {
-    const planning = resolvePlanning(await Plateau.findByPk(1));
-    if (!isSaturdayBeforeBetsEnd(gameNow(), planning)) {
-      throw new GameRuleError('NOT_SATURDAY', `Cette commande ne peut être utilisée que le ${formatWeekday(planning.bets.day)} avant ${formatHour(planning.bets.closeHour)} !`);
-    }
-    if (!await handleSaturday10hBets(interaction.client, true)) {
-      throw new GameRuleError('CLOSED', "L'événement du samedi n'est pas disponible (déjà ouvert ou déjà clôturé aujourd'hui, énigme en cours, saison inactive, mode sans boutique ou désactivé par la configuration).");
-    }
-    console.log(`[ADMIN] Événement du samedi ouvert manuellement par ${interaction.user.id}.`);
-    await editReply(interaction, `✅ L'événement du ${formatWeekday(planning.bets.day)} a été ouvert manuellement avec succès.`);
-    return;
+    return openSaturdayManual(interaction, false);
   }
 
   throw new GameRuleError('UNKNOWN', `Sous-commande inconnue : saturday ${subcommand}`);
@@ -649,18 +665,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       await editReply(interaction, '✅ Le Marché Noir a été ouvert manuellement avec succès et tous les joueurs ont été débloqués.');
       return;
     }
-    case 'open_bets': {
-      const planning = resolvePlanning(await Plateau.findByPk(1));
-      if (!isSaturdayBeforeBetsEnd(gameNow(), planning)) {
-        throw new GameRuleError('NOT_SATURDAY', `Cette commande ne peut être utilisée que le ${formatWeekday(planning.bets.day)} avant ${formatHour(planning.bets.closeHour)} !`);
-      }
-      if (!await handleSaturday10hBets(interaction.client, true)) {
-        throw new GameRuleError('CLOSED', 'Les paris ne sont pas disponibles (déjà ouverts, énigme en cours, saison inactive, mode sans boutique ou désactivés par la configuration de saison).');
-      }
-      console.log(`[ADMIN] Paris ouverts manuellement par ${interaction.user.id}.`);
-      await editReply(interaction, `✅ Les paris du ${formatWeekday(planning.bets.day)} ont été ouverts manuellement avec succès.`);
-      return;
-    }
+    case 'open_bets':
+      return openSaturdayManual(interaction, true);
     case 'annuler_tour': {
       const userId = target().id;
       const { tour } = await adminService.undoTurn(userId);

@@ -14,13 +14,13 @@ import { EnigmaConfigOverride } from '../enigmas/format-interface';
 import { requireEnigmaFormat } from '../enigmas/registry';
 import { applyGhostRules } from '../game/ghosts';
 import { withGameLock } from '../game/transaction';
-import { getActiveMode } from '../gamemodes/registry';
-import { YOSHI_RUNNERS, YoshiBetsCloseSummary } from '../saturday/events/yoshi-race';
+import { YOSHI_RUNNERS, isYoshiBetsCloseSummary } from '../saturday/events/yoshi-race';
 import {
   canOpenSaturdayEvent,
   closeSaturdayEvent,
   isSaturdayClosed as isSaturdayClosedImpl,
   isSaturdayEventOpen,
+  modeSupportsSaturdayEvents,
   openSaturdayEvent,
   placeYoshiBet,
 } from './saturday';
@@ -40,7 +40,7 @@ export function isSeasonActive(plateau: (Pick<Plateau, 'tour' | 'enigme_status'>
 }
 /** Bet day board closes once bets open (`planning.bets.openHour` Paris) or explicitly via an open Saturday event. */
 export function isSaturdayClosed(
-  plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown; planning?: unknown; saturday_state?: unknown },
+  plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown; planning?: unknown; saturday_state?: unknown; enigme_status?: string },
   now: Date = gameNow(),
 ): boolean {
   return isSaturdayClosedImpl(plateau, now);
@@ -52,9 +52,6 @@ export function isSaturdayBeforeBetsEnd(now: Date = gameNow(), planning: GamePla
 /** Bet day `[openHour, closeHour)` Paris: window during which missed bets should be opened automatically. */
 export function isSaturdayBetsWindow(now: Date = gameNow(), planning: GamePlanning = DEFAULT_PLANNING): boolean {
   return isBetsWindow(now, planning);
-}
-function hasBets(plateau: Plateau): boolean {
-  return getActiveMode(plateau).hasShop && plateau.game_mode !== 'ile_defis';
 }
 /** Bets can open once a season has been started (including tour 0 after /admin start), unless an enigma is active or the season is over. */
 export function canOpenBets(plateau: Plateau | null | undefined): plateau is Plateau {
@@ -280,7 +277,7 @@ export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: 
   const today = parisDateKey(now);
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
-    if (!plateau || !isSeasonActive(plateau) || !hasBets(plateau)) return { opened: false, tour: plateau?.tour ?? 0, seasonOver: false };
+    if (!plateau || !isSeasonActive(plateau) || !modeSupportsSaturdayEvents(plateau)) return { opened: false, tour: plateau?.tour ?? 0, seasonOver: false };
     const cfg = resolveSeasonConfig(plateau);
     if (!cfg.events.sundayBlackMarket) return { opened: false, tour: plateau.tour, seasonOver: false };
     if (plateau.mode_data.marche_noir_date === today) return { opened: false, tour: plateau.tour, seasonOver: false };
@@ -318,12 +315,8 @@ export interface BetResult { winner: string; pot: number; payouts: { discord_id:
 export async function settleBets(random: Random = Math.random): Promise<BetResult | null> {
   const closed = await closeSaturdayEvent({ random });
   if (!closed) return null;
-  if (closed.eventId === 'yoshi_race') {
-    const summary = closed.summary as YoshiBetsCloseSummary | { mode: string };
-    if (summary.mode === 'bets') {
-      const betSummary = summary as YoshiBetsCloseSummary;
-      return { winner: betSummary.winner, pot: betSummary.pot, payouts: betSummary.payouts };
-    }
+  if (closed.eventId === 'yoshi_race' && isYoshiBetsCloseSummary(closed.summary)) {
+    return { winner: closed.summary.winner, pot: closed.summary.pot, payouts: closed.summary.payouts };
   }
   return null;
 }

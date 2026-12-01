@@ -115,7 +115,7 @@ export async function updatePlanning(input: GamePlanningInput): Promise<GamePlan
       throw new GameRuleError('ACTIVE', "Impossible de modifier le planning pendant qu'une énigme est en cours. Attends sa clôture.");
     }
     if (isSaturdayEventOpen(plateau)) {
-      throw new GameRuleError('BETS_OPEN', 'Impossible de modifier le planning pendant que les paris sont ouverts. Attends le résultat de la course.');
+      throw new GameRuleError('BETS_OPEN', "Impossible de modifier le planning pendant qu'un événement du samedi est ouvert. Attends sa clôture.");
     }
     const current = resolvePlanning(plateau);
     const next = validatePlanning(input, current);
@@ -133,7 +133,7 @@ export async function resetPlanning(): Promise<GamePlanning> {
       throw new GameRuleError('ACTIVE', "Impossible de réinitialiser le planning pendant qu'une énigme est en cours. Attends sa clôture.");
     }
     if (isSaturdayEventOpen(plateau)) {
-      throw new GameRuleError('BETS_OPEN', 'Impossible de réinitialiser le planning pendant que les paris sont ouverts. Attends le résultat de la course.');
+      throw new GameRuleError('BETS_OPEN', "Impossible de réinitialiser le planning pendant qu'un événement du samedi est ouvert. Attends sa clôture.");
     }
     const next = structuredClone(DEFAULT_PLANNING) as GamePlanning;
     await Plateau.update({ planning: toPersistedPlanning(next) }, { where: { id: 1 }, transaction });

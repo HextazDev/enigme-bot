@@ -1,4 +1,8 @@
 import { GameRuleError, JsonObject } from '../domain/types';
+import {
+  registerSaturdayConfigValidator,
+  unregisterSaturdayConfigValidator,
+} from './config-registry';
 import { isSaturdayUiMode, SaturdayEventDefinition } from './event-interface';
 import { yoshiRaceEvent } from './events/yoshi-race';
 
@@ -31,6 +35,9 @@ function assertValidSaturdayEvent(
   }
   if (candidate.jouerNotice !== undefined && typeof candidate.jouerNotice !== 'function') {
     throw new TypeError(`L'événement "${candidate.id}" : jouerNotice doit être une fonction.`);
+  }
+  if (candidate.formatConfigSummary !== undefined && typeof candidate.formatConfigSummary !== 'function') {
+    throw new TypeError(`L'événement "${candidate.id}" : formatConfigSummary doit être une fonction.`);
   }
 }
 
@@ -70,6 +77,7 @@ export class SaturdayEventRegistry {
 
 const defaultRegistry = new SaturdayEventRegistry();
 defaultRegistry.register(yoshiRaceEvent);
+registerSaturdayConfigValidator(yoshiRaceEvent.id, raw => yoshiRaceEvent.validateConfig(raw));
 console.log(
   `[REGISTRY] ${defaultRegistry.list().length} événement(s) du samedi enregistré(s) : ${defaultRegistry.list().map(e => e.id).join(', ')}`,
 );
@@ -78,9 +86,11 @@ export function registerSaturdayEvent<TConfig extends JsonObject, TState extends
   event: SaturdayEventDefinition<TConfig, TState, TSummary>,
 ): void {
   defaultRegistry.register(event);
+  registerSaturdayConfigValidator(event.id, raw => event.validateConfig(raw));
 }
 
 export function unregisterSaturdayEvent(eventId: string): boolean {
+  unregisterSaturdayConfigValidator(eventId);
   return defaultRegistry.unregister(eventId);
 }
 

@@ -5,6 +5,8 @@ import { AnnounceOptions } from '../gamemodes/mode-interface';
 import { getActiveMode } from '../gamemodes/registry';
 import { clearAllPendingTimers } from '../discord/pending-timers';
 import { archiveSeasonInTransaction } from '../services/history';
+import { resolveSaturdayState } from '../saturday/event-interface';
+import { isSaturdayEventOpen } from '../services/saturday';
 import { invalidateBoardCache } from '../utils/canvas';
 import { gameNow } from '../utils/clock';
 import { afterGameAction, withGameLock } from './transaction';
@@ -79,11 +81,21 @@ export async function endSeason(
         await activeEnigme.save({ transaction });
       }
     }
+    if (isSaturdayEventOpen(plateau)) {
+      const satState = resolveSaturdayState(plateau);
+      if (satState.active) {
+        plateau.saturday_state = { ...satState, active: null };
+      }
+      plateau.mode_data = { ...plateau.mode_data, paris_ouverts: false };
+    }
     plateau.active_enigme_id = null;
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'season_ended';
     await plateau.save({ transaction });
-    await Joueur.update({ a_le_droit_de_jouer: false, action_en_attente: null, cases_restantes: 0 }, { where: {}, transaction });
+    await Joueur.update(
+      { a_le_droit_de_jouer: false, action_en_attente: null, cases_restantes: 0, pari_coureurId: null, pari_montant: 0 },
+      { where: {}, transaction },
+    );
     return {
       success: true,
       alreadyEnded: false,

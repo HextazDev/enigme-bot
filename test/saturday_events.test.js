@@ -15,15 +15,23 @@ const {
   unregisterSaturdayEvent,
   listSaturdayEvents,
 } = require('../src/saturday/registry');
-const { YOSHI_RUNNERS, yoshiRaceEvent } = require('../src/saturday/events/yoshi-race');
+const {
+  YOSHI_RUNNERS,
+  splitDiscordMessage,
+  yoshiRaceEvent,
+} = require('../src/saturday/events/yoshi-race');
+const { validatePersistedSaturdayState } = require('../src/saturday/event-interface');
 const saturday = require('../src/services/saturday');
 const admin = require('../src/services/admin');
 const {
+  handleSaturday10hBets,
   handleSaturday21hBetsResult,
   catchUpSaturdayBets,
   resumeAfterRestart,
   stopCronJobs,
 } = require('../src/game/cron');
+const { endSeason } = require('../src/game/endgame');
+const { getLockedUser, withScheduledLock } = require('../src/game/transaction');
 const { handleInteraction, opensModal } = require('../src/discord/interaction');
 const { createDispatcher } = require('../src/discord/router');
 const { ids } = require('../src/discord/custom-ids');
@@ -565,6 +573,258 @@ test('SAT-03: Discord flow — /admin saturday MJ-only + override/rotation/ouvri
   assert.equal((await saturday.openSaturdayEvent({ now: new Date('2026-10-24T08:00:00Z') })).opened, false);
 
   stopCronJobs();
+});
+
+test('SAT-03: endSeason closes active Saturday event and blocks post-season bets, picks and settlement', async () => {
+  await setupBoard();
+  await Joueur.bulkCreate([
+    { discord_id: 'alice', pieces: 30, etoiles: 1 },
+    { discord_id: 'bob', pieces: 20, etoiles: 0 },
+  ]);
+  const sat10 = new Date('2026-10-10T08:00:00Z');
+  const sat22 = new Date('2026-10-10T20:00:00Z');
+
+  assert.equal((await saturday.openSaturdayEvent({ now: sat10 })).opened, true);
+  await saturday.placeYoshiBet('alice', 0, 15);
+
+  const client = makeClient();
+  const closing = await endSeason(client, () => 0, { now: sat10, wait: async () => {}, renderPodium: async () => Buffer.from('png') });
+  assert.equal(closing.alreadyEnded, false);
+
+  const endedBoard = await Plateau.findByPk(1);
+  assert.equal(endedBoard.enigme_status, 'season_ended');
+  assert.equal(endedBoard.saturday_state.active, null);
+  assert.equal(endedBoard.mode_data.paris_ouverts, false);
+  assert.equal((await Joueur.findByPk('alice')).pari_coureurId, null);
+  assert.equal(saturday.isSaturdayEventOpen(endedBoard), false);
+  assert.equal(saturday.isSaturdayEventOverdue(endedBoard, sat22), false);
+
+  await assert.rejects(saturday.placeYoshiBet('bob', 1, 10), code('CLOSED'));
+  await assert.rejects(saturday.pickYoshiRunner('bob', 1), code('CLOSED'));
+  assert.equal(await saturday.closeSaturdayEvent({ now: sat22 }), null);
+
+  // Even a legacy DB row stuck with paris_ouverts=true on an ended season cannot be settled or bet on
+  await Plateau.update({ mode_data: { paris_ouverts: true } }, { where: { id: 1 } });
+  const staleEnded = await Plateau.findByPk(1);
+  assert.equal(saturday.isSaturdayEventOpen(staleEnded), false);
+  assert.equal(saturday.isSaturdayEventOverdue(staleEnded, sat22), false);
+  assert.equal(await saturday.closeSaturdayEvent({ now: sat22 }), null);
+});
+
+test('SAT-03: legacy paris_ouverts=true without saturday_state is caught up on restart after closeHour or next day', async () => {
+  await setupBoard({ mode_data: { paris_ouverts: true }, saturday_state: null });
+  await Joueur.create({ discord_id: 'alice', pieces: 10, pari_coureurId: 0, pari_montant: 10 });
+
+  const sat14 = new Date('2026-10-10T12:00:00Z'); // Sat 14:00 CEST (within window)
+  const sat2130 = new Date('2026-10-10T19:30:00Z'); // Sat 21:30 CEST (past closeHour)
+  const sun10 = new Date('2026-10-11T08:00:00Z'); // Sun 10:00 CEST (next day)
+
+  const legacyBoard = await Plateau.findByPk(1);
+  assert.equal(saturday.isSaturdayEventOverdue(legacyBoard, sat14), false);
+  assert.equal(saturday.isSaturdayEventOverdue(legacyBoard, sat2130), true);
+  assert.equal(saturday.isSaturdayEventOverdue(legacyBoard, sun10), true);
+
+  const client = makeClient();
+  await resumeAfterRestart(client, sat2130);
+  const after = await Plateau.findByPk(1);
+  assert.equal(after.mode_data.paris_ouverts, false);
+  assert.equal(after.saturday_state.active, null);
+  assert.equal((await Joueur.findByPk('alice')).pari_coureurId, null);
+  stopCronJobs();
+});
+
+test('DISC-04 & LOCK: only sat_yoshi_pick_* is public (other sat_* stay fail-closed) and plugin announcements run outside game lock', async () => {
+  const lockSnapshots = [];
+  const plugin = {
+    ...makeMockPlugin('lock_check_event'),
+    async announceOpen(client, ctx) {
+      lockSnapshots.push(['open', getLockedUser()]);
+      const ch = await client.channels.fetch(config.boardChannelId);
+      await ch.send({ content: `open ${ctx.config.rounds}` });
+    },
+    async announceClose(client, ctx) {
+      lockSnapshots.push(['close', getLockedUser()]);
+      const ch = await client.channels.fetch(config.boardChannelId);
+      await ch.send({ content: `close ${ctx.summary.rounds}` });
+    },
+  };
+  registerSaturdayEvent(plugin);
+  try {
+    await setupBoard();
+    await Joueur.create({ discord_id: 'alice', pieces: 20 });
+    await saturday.setSaturdayOverride('lock_check_event', { rounds: 4 });
+
+    const client = makeClient();
+    await withScheduledLock('cron-test', () => handleSaturday10hBets(client, false, new Date('2026-10-10T08:00:00Z')));
+    await withScheduledLock('cron-test', () => handleSaturday21hBetsResult(client, 0, new Date('2026-10-10T19:00:00Z')));
+    assert.deepEqual(lockSnapshots, [['open', null], ['close', null]]);
+
+    // Non-public sat_* customId without owner metadata must be rejected (fail-closed)
+    const dispatch = createDispatcher(new Collection([['admin', adminCmd]]));
+    const privateSatBtn = {
+      calls: [],
+      customId: 'sat_private_duel_accept',
+      client,
+      deferred: false,
+      replied: false,
+      user: { id: 'alice', username: 'Alice' },
+      message: { interactionMetadata: null, interaction: null },
+      isRepliable: () => true,
+      isMessageComponent: () => true,
+      isChatInputCommand: () => false,
+      isButton: () => true,
+      isStringSelectMenu: () => false,
+      isModalSubmit: () => false,
+      deferUpdate: async function () { this.calls.push(['deferUpdate']); this.deferred = true; },
+      reply: async function (p) { this.calls.push(['reply', p]); this.replied = true; },
+      editReply: async function (p) { this.calls.push(['edit', p]); this.replied = true; },
+      followUp: async function (p) { this.calls.push(['follow', p]); },
+    };
+    await handleInteraction(privateSatBtn, dispatch);
+    assert.equal(privateSatBtn.calls[0][0], 'reply');
+    assert.match(privateSatBtn.calls[0][1].content, /pas pour toi/i);
+  } finally {
+    unregisterSaturdayEvent('lock_check_event');
+  }
+});
+
+test('SAT-02: partial /admin saturday override preserves season rankingRewards, rejects mismatched options, handleModalPari enforces custom bounds, ghost-at-close gets no award, and long close messages chunk safely', async () => {
+  const plugin = makeMockPlugin('other_event');
+  registerSaturdayEvent(plugin);
+  try {
+    await setupBoard();
+    await Joueur.bulkCreate([
+      { discord_id: 'alice', pieces: 40, etoiles: 0 },
+      { discord_id: 'ghost_late', pieces: 10, etoiles: 0 },
+    ]);
+
+    // Configure custom season ranking rewards [30, 20, 10] with 1 star on 1st
+    await saturday.setSaturdayRotation(['yoshi_race'], {
+      yoshi_race: {
+        mode: 'event_ranking',
+        rankingRewards: [
+          { pieces: 30, etoiles: 1 },
+          { pieces: 20, etoiles: 0 },
+          { pieces: 10, etoiles: 0 },
+        ],
+      },
+    });
+
+    const client = makeClient();
+    const dispatch = createDispatcher(new Collection([['admin', adminCmd]]));
+    const makeOverride = opts => {
+      const calls = [];
+      return {
+        calls,
+        commandName: 'admin',
+        client,
+        deferred: false,
+        replied: false,
+        user: { id: config.mjUserId, username: 'MJ' },
+        options: {
+          getSubcommandGroup: () => 'saturday',
+          getSubcommand: () => 'override',
+          getString: name => (Object.hasOwn(opts, name) ? opts[name] : null),
+          getInteger: name => (Object.hasOwn(opts, name) ? opts[name] : null),
+          getBoolean: name => (Object.hasOwn(opts, name) ? opts[name] : null),
+        },
+        isRepliable: () => true,
+        isMessageComponent: () => false,
+        isChatInputCommand: () => true,
+        isButton: () => false,
+        isStringSelectMenu: () => false,
+        isModalSubmit: () => false,
+        deferReply: async function (o) { calls.push(['defer', o]); this.deferred = true; },
+        reply: async function (p) { calls.push(['reply', p]); this.replied = true; },
+        editReply: async function (p) { calls.push(['edit', p]); this.replied = true; },
+        followUp: async p => { calls.push(['follow', p]); },
+      };
+    };
+
+    // Partial override setting only pieces_top3 preserves existing etoiles=1 on 1st place
+    await handleInteraction(makeOverride({ evenement: 'yoshi_race', pieces_top3: '25,15,5' }), dispatch);
+    let ov = (await Plateau.findByPk(1)).saturday_state.nextOverride.config;
+    assert.deepEqual(ov.rankingRewards, [
+      { pieces: 25, etoiles: 1 },
+      { pieces: 15, etoiles: 0 },
+      { pieces: 5, etoiles: 0 },
+    ]);
+
+    // Partial override toggling only etoile_1er preserves season coins [30, 20, 10]
+    await handleInteraction(makeOverride({ evenement: 'yoshi_race', etoile_1er: false }), dispatch);
+    ov = (await Plateau.findByPk(1)).saturday_state.nextOverride.config;
+    assert.deepEqual(ov.rankingRewards, [
+      { pieces: 30, etoiles: 0 },
+      { pieces: 20, etoiles: 0 },
+      { pieces: 10, etoiles: 0 },
+    ]);
+
+    // Mismatched options rejected cleanly with CONFIG
+    await assert.rejects(dispatch(makeOverride({ evenement: 'yoshi_race', mode: 'bets', etoile_1er: true })), code('CONFIG'));
+    await assert.rejects(dispatch(makeOverride({ evenement: 'yoshi_race', mode: 'event_ranking', mise_max: 50 })), code('CONFIG'));
+    await assert.rejects(dispatch(makeOverride({ evenement: 'other_event', mode: 'bets' })), code('CONFIG'));
+
+    // Ghost-at-close in event_ranking: picks while active, becomes ghost before close -> receives no reward, pick cleared
+    await saturday.openSaturdayEvent({ now: new Date('2026-10-10T08:00:00Z') });
+    await saturday.pickYoshiRunner('ghost_late', 0);
+    await Joueur.update({ est_fantome: true }, { where: { discord_id: 'ghost_late' } });
+    const closedRank = await saturday.closeSaturdayEvent({ now: new Date('2026-10-10T19:00:00Z'), random: () => 0.9999 });
+    assert.equal(closedRank.summary.winners.length, 0);
+    const ghostRow = await Joueur.findByPk('ghost_late');
+    assert.deepEqual([ghostRow.pieces, ghostRow.etoiles, ghostRow.pari_coureurId], [10, 0, null]);
+
+    // E2E handleModalPari with custom freeBet=5, maxBet=40
+    await saturday.setSaturdayOverride('yoshi_race', { mode: 'bets', freeBet: 5, maxBet: 40 });
+    await saturday.openSaturdayEvent({ now: new Date('2026-10-17T08:00:00Z') });
+    const modal = {
+      calls: [],
+      customId: ids.betModal.encode(0),
+      client,
+      deferred: false,
+      replied: false,
+      user: { id: 'alice', username: 'Alice' },
+      fields: { getTextInputValue: () => '35' },
+      isRepliable: () => true,
+      isMessageComponent: () => false,
+      isChatInputCommand: () => false,
+      isButton: () => false,
+      isStringSelectMenu: () => false,
+      isModalSubmit: () => true,
+      deferReply: async function (o) { this.calls.push(['defer', o]); this.deferred = true; },
+      reply: async function (p) { this.calls.push(['reply', p]); this.replied = true; },
+      editReply: async function (p) { this.calls.push(['edit', p]); this.replied = true; },
+      followUp: async function (p) { this.calls.push(['follow', p]); },
+    };
+    await handleInteraction(modal, dispatch);
+    assert.equal((await Joueur.findByPk('alice')).pieces, 10); // 40 - (35 - 5)
+    assert.equal((await Joueur.findByPk('alice')).pari_montant, 35);
+
+    // Invalid openedAt ISO string rejected by persisted state validator
+    assert.throws(() => validatePersistedSaturdayState({
+      rotationIndex: 0,
+      nextOverride: null,
+      active: {
+        eventId: 'yoshi_race',
+        status: 'open',
+        saturdayKey: '2026-10-10',
+        openedAt: 'not-an-iso-date',
+        fromOverride: false,
+        configSnapshot: {},
+        state: {},
+      },
+      lastCompletedDate: null,
+    }, true), TypeError);
+
+    // Long close announcement splits cleanly under Discord's 2000-char limit
+    const bigText = Array.from({ length: 40 }, (_, i) => `🥇 <@1000000000000000${i}> (Yoshi Vert) remporte **15 pièces** + **1 Étoile ⭐** ! *(Total: 1 ⭐ · 55 🪙)*`).join('\n');
+    assert.ok(bigText.length > 2000);
+    const chunks = splitDiscordMessage(bigText);
+    assert.ok(chunks.length >= 2);
+    assert.ok(chunks.every(c => c.length <= 1950));
+    assert.equal(chunks.join('\n'), bigText);
+  } finally {
+    unregisterSaturdayEvent('other_event');
+  }
 });
 
 test.after(() => sequelize.close());

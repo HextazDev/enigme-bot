@@ -1,6 +1,6 @@
 import { ITEMS } from './items';
 import { GameRuleError, Item, JsonObject } from './types';
-import { getSaturdayEvent } from '../saturday/registry';
+import { getSaturdayConfigValidator } from '../saturday/config-registry';
 
 export type BuiltinSeasonPresetId = 'standard' | 'turbo' | 'chaos';
 export type SeasonPresetId = BuiltinSeasonPresetId | 'custom';
@@ -293,10 +293,14 @@ function matchesBuiltinPreset(cfg: SeasonConfig, preset: BuiltinSeasonPresetId):
     const b = ref.items[key];
     if (a?.enabled !== b?.enabled || a?.price !== b?.price || a?.sundayOnly !== b?.sundayOnly) return false;
   }
+  const cfgEventKeys = Object.keys(cfg.saturday.eventConfigs).sort();
+  const refEventKeys = Object.keys(ref.saturday.eventConfigs).sort();
   if (
     cfg.saturday.rotation.length !== ref.saturday.rotation.length
     || cfg.saturday.rotation.some((id, idx) => id !== ref.saturday.rotation[idx])
-    || Object.keys(cfg.saturday.eventConfigs).length !== Object.keys(ref.saturday.eventConfigs).length
+    || cfgEventKeys.length !== refEventKeys.length
+    || cfgEventKeys.some((key, idx) => key !== refEventKeys[idx]
+      || JSON.stringify(cfg.saturday.eventConfigs[key]) !== JSON.stringify(ref.saturday.eventConfigs[key]))
   ) return false;
   return true;
 }
@@ -422,7 +426,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
         fail('saturday.rotation doit contenir des identifiants valides.');
       }
       const trimmed = entry.trim();
-      if (!getSaturdayEvent(trimmed)) {
+      if (!getSaturdayConfigValidator(trimmed)) {
         fail(`événement du samedi inconnu "${trimmed}" dans saturday.rotation.`);
       }
       parsedRotation.push(trimmed);
@@ -434,9 +438,9 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
   if (saturdayRaw.eventConfigs !== undefined) {
     const configsObj = asObject(saturdayRaw.eventConfigs, 'saturday.eventConfigs');
     for (const [eventId, rawEventCfg] of Object.entries(configsObj)) {
-      const def = getSaturdayEvent(eventId);
-      if (!def) fail(`événement du samedi inconnu "${eventId}" dans saturday.eventConfigs.`);
-      eventConfigs[eventId] = def.validateConfig(rawEventCfg);
+      const validate = getSaturdayConfigValidator(eventId);
+      if (!validate) fail(`événement du samedi inconnu "${eventId}" dans saturday.eventConfigs.`);
+      eventConfigs[eventId] = validate(rawEventCfg);
     }
   }
 

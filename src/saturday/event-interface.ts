@@ -95,11 +95,22 @@ export interface SaturdayEventDefinition<
   readonly description: string;
   readonly defaultConfig: TConfig;
   validateConfig(raw: unknown): TConfig;
+  /**
+   * Initialize event state inside the opening transaction (ghost & turn-lock updates are already saved).
+   * Any player mutations performed by the plugin must be persisted using `{ transaction }`.
+   */
   open(ctx: SaturdayOpenContext<TConfig>): Promise<{ state: TState }>;
+  /**
+   * Settle event state and awards inside the closing transaction.
+   * Any player mutations performed by the plugin must be persisted using `{ transaction }`.
+   */
   close(ctx: SaturdayCloseContext<TConfig, TState>): Promise<{ summary: TCloseSummary }>;
+  /** Post-commit Discord announcement (invoked outside the global game lock via afterGameAction). */
   announceOpen(client: ChannelHost, ctx: SaturdayAnnounceOpenContext<TConfig, TState>): Promise<void>;
+  /** Post-commit Discord closing announcement (invoked outside the global game lock via afterGameAction). */
   announceClose(client: ChannelHost, ctx: SaturdayAnnounceCloseContext<TConfig, TCloseSummary>): Promise<void>;
   jouerNotice?(config: TConfig, planning: GamePlanning): string;
+  formatConfigSummary?(config: TConfig): string;
 }
 
 const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -198,7 +209,7 @@ export function validatePersistedSaturdayState(raw: unknown, strict = false): Pe
       throw makeError('saturday_state.active.status doit valoir "open".', strict);
     }
     const saturdayKey = validateDateKey(act.saturdayKey, 'saturday_state.active.saturdayKey', strict);
-    if (typeof act.openedAt !== 'string' || !act.openedAt.trim()) {
+    if (typeof act.openedAt !== 'string' || !act.openedAt.trim() || !Number.isFinite(Date.parse(act.openedAt))) {
       throw makeError('saturday_state.active.openedAt doit être une date ISO.', strict);
     }
     if (typeof act.fromOverride !== 'boolean') {

@@ -42,34 +42,40 @@ function runMj<T>(action: (transaction: Transaction) => Promise<T>): Promise<T> 
   return withGameLock('mj', () => sequelize.transaction(action));
 }
 
-function modeSupportsSaturdayEvents(plateau: Plateau): boolean {
+export function modeSupportsSaturdayEvents(plateau: Plateau): boolean {
   return getActiveMode(plateau).hasShop && plateau.game_mode !== 'ile_defis';
 }
 
-/** True when a Saturday event is currently open (via saturday_state.active or legacy mode_data.paris_ouverts). */
+/** True when a Saturday event is currently open (via saturday_state.active or legacy mode_data.paris_ouverts) on a non-ended season. */
 export function isSaturdayEventOpen(
-  plateau: (Pick<Plateau, 'mode_data'> & { saturday_state?: unknown }) | null | undefined,
+  plateau: (Pick<Plateau, 'mode_data'> & { saturday_state?: unknown; enigme_status?: string }) | null | undefined,
 ): boolean {
-  if (!plateau) return false;
+  if (!plateau || plateau.enigme_status === 'season_ended') return false;
   const state = resolveSaturdayState(plateau);
   if (state.active?.status === 'open') return true;
   return plateau.mode_data?.paris_ouverts === true;
 }
 
-/** True when a tracked Saturday event has passed its closing hour (or calendar day) without being closed yet. */
+/** True when a Saturday event (tracked or legacy paris_ouverts) has passed its closing hour (or day) without being closed yet. */
 export function isSaturdayEventOverdue(
-  plateau: (Pick<Plateau, 'mode_data'> & { saturday_state?: unknown; planning?: unknown }) | null | undefined,
+  plateau: (Pick<Plateau, 'mode_data'> & { saturday_state?: unknown; planning?: unknown; enigme_status?: string }) | null | undefined,
   now: Date = gameNow(),
   planning?: GamePlanning,
 ): boolean {
-  if (!plateau) return false;
-  const state = resolveSaturdayState(plateau);
-  if (state.active?.status !== 'open') return false;
+  if (!plateau || plateau.enigme_status === 'season_ended') return false;
   const effectivePlanning = planning ?? resolvePlanning(plateau);
-  const todayKey = parisDateKey(now);
-  if (todayKey > state.active.saturdayKey) return true;
-  if (todayKey < state.active.saturdayKey) return false;
-  return parisClock(now).hour >= effectivePlanning.bets.closeHour;
+  const state = resolveSaturdayState(plateau);
+  if (state.active?.status === 'open') {
+    const todayKey = parisDateKey(now);
+    if (todayKey > state.active.saturdayKey) return true;
+    if (todayKey < state.active.saturdayKey) return false;
+    return parisClock(now).hour >= effectivePlanning.bets.closeHour;
+  }
+  if (plateau.mode_data?.paris_ouverts === true) {
+    const clock = parisClock(now);
+    return clock.weekday !== effectivePlanning.bets.day || clock.hour >= effectivePlanning.bets.closeHour;
+  }
+  return false;
 }
 
 /** Saturday events can open once a season has started (including tour 0), unless an enigma is active or the season ended. */
@@ -82,12 +88,26 @@ export function canOpenSaturdayEvent(plateau: Plateau | null | undefined): plate
 
 /** Board closes on Saturday event day at openHour Paris or whenever a Saturday event is actively open. */
 export function isSaturdayClosed(
-  plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown; planning?: unknown; saturday_state?: unknown },
+  plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown; planning?: unknown; saturday_state?: unknown; enigme_status?: string },
   now: Date = gameNow(),
 ): boolean {
+  if (plateau.enigme_status === 'season_ended') return false;
   if (isSaturdayEventOpen(plateau)) return true;
   if (!resolveSeasonConfig(plateau).events.saturdayBets) return false;
   return isBetBoardClosedAt(now, resolvePlanning(plateau));
+}
+
+/** Resolve the effective validated config for a registered Saturday event (defaultConfig merged with season_config.saturday.eventConfigs). */
+export function resolveEffectiveEventConfig(
+  plateau: { season_config?: unknown } | null | undefined,
+  eventId: string,
+): JsonObject {
+  const event = requireSaturdayEvent(eventId);
+  const cfg = resolveSeasonConfig(plateau);
+  return event.validateConfig({
+    ...event.defaultConfig,
+    ...(cfg.saturday.eventConfigs[event.id] ?? {}),
+  });
 }
 
 export interface NextSaturdayPlan {
@@ -129,11 +149,7 @@ export function getNextSaturdayPlan(
 
   const eventId = at(rotation, state.rotationIndex % rotation.length);
   const event = requireSaturdayEvent(eventId);
-  const merged = {
-    ...event.defaultConfig,
-    ...(cfg.saturday.eventConfigs[event.id] ?? {}),
-  };
-  const config = event.validateConfig(merged);
+  const config = resolveEffectiveEventConfig(plateau, eventId);
   return {
     source: 'rotation',
     event,
@@ -147,9 +163,9 @@ export function getNextSaturdayPlan(
 
 /** Resolve active yoshi_race config (from frozen configSnapshot, or legacy defaultConfig if only paris_ouverts=true). */
 export function getActiveYoshiConfig(
-  plateau: (Pick<Plateau, 'mode_data'> & { saturday_state?: unknown }) | null | undefined,
+  plateau: (Pick<Plateau, 'mode_data'> & { saturday_state?: unknown; enigme_status?: string }) | null | undefined,
 ): YoshiRaceConfig | null {
-  if (!plateau) return null;
+  if (!plateau || plateau.enigme_status === 'season_ended') return null;
   const state = resolveSaturdayState(plateau);
   if (state.active?.status === 'open') {
     if (state.active.eventId !== 'yoshi_race') return null;
@@ -163,20 +179,30 @@ export function getActiveYoshiConfig(
 
 /** Notice displayed in `/jouer` when the board is closed for the Saturday event. */
 export function getSaturdayJouerNotice(
-  plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown; saturday_state?: unknown },
+  plateau: Pick<Plateau, 'mode_data'> & { season_config?: unknown; saturday_state?: unknown; enigme_status?: string },
   planning: GamePlanning = DEFAULT_PLANNING,
 ): string {
   const state = resolveSaturdayState(plateau);
   if (state.active?.status === 'open') {
     const event = getSaturdayEvent(state.active.eventId);
-    if (event?.jouerNotice) return event.jouerNotice(state.active.configSnapshot, planning);
-    if (event) return `${event.emoji} *C'est ${formatWeekday(planning.bets.day)} ! Événement en cours : **${event.name}**.*`;
+    if (event) {
+      if (event.jouerNotice) {
+        try {
+          const validated = event.validateConfig(state.active.configSnapshot);
+          return event.jouerNotice(validated, planning);
+        } catch (error) {
+          console.warn('[WARN] Notice événement samedi actif indisponible :', error);
+        }
+      }
+      return `${event.emoji} *C'est ${formatWeekday(planning.bets.day)} ! Événement en cours : **${event.name}**.*`;
+    }
   }
   try {
     const next = getNextSaturdayPlan(plateau);
     if (next.event.jouerNotice) return next.event.jouerNotice(next.config, planning);
     return `${next.event.emoji} *C'est ${formatWeekday(planning.bets.day)} ! Place à l'événement **${next.event.name}**.*`;
-  } catch {
+  } catch (error) {
+    console.warn('[WARN] Notice prochain événement du samedi indisponible, repli par défaut :', error);
     return `🎰 *C'est ${formatWeekday(planning.bets.day)} ! Il n'y a pas de lancer de dé aujourd'hui. Place aux paris sur la course de Yoshis !*`;
   }
 }
@@ -223,22 +249,19 @@ export async function openSaturdayEvent(
     const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
     for (const j of players) {
       j.a_le_droit_de_jouer = false;
+      await j.save({ transaction });
     }
 
     const openResult = await plan.event.open({
       plateau,
       players,
-      config: configSnapshot,
+      config: structuredClone(configSnapshot),
       transaction,
       random,
       now,
       planning,
       saturdayKey,
     });
-
-    for (const j of players) {
-      await j.save({ transaction });
-    }
 
     const nextSatState: PersistedSaturdayState = {
       rotationIndex: plan.source === 'override' ? satState.rotationIndex : satState.rotationIndex + 1,
