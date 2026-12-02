@@ -1,5 +1,5 @@
 import { editReply } from './replies';
-import { ids, selectedValue } from './custom-ids';
+import { ids, parseStartForce, selectedValue, withStartForce } from './custom-ids';
 import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, StringSelectMenuBuilder, StringSelectMenuInteraction } from 'discord.js';
 import { SEASON_PRESET_LIST, getSeasonPreset, isBuiltinPreset } from '../domain/season-config';
 import { GameRuleError } from '../domain/types';
@@ -27,21 +27,13 @@ export async function handleProgrammerEnigmeModal(interaction: ModalSubmitIntera
     + `🤖 **Auto-validation :** ${autoValidate ? 'activée' : 'manuelle (MJ)'}\n\n📣 L'énigme sera publiée automatiquement **${nextPublicationLabel}** dans le salon énigme.` });
 }
 
-const START_FORCE_SUFFIX = '::force';
-const withStartForce = (customId: string, force: boolean) => (force ? `${customId}${START_FORCE_SUFFIX}` : customId);
-
 async function startWizard(i: StringSelectMenuInteraction | ButtonInteraction): Promise<void> {
-  const rawId = i.customId;
-  const wantsForce = rawId.endsWith(START_FORCE_SUFFIX);
-  if (wantsForce && !config.devMode) {
-    throw new GameRuleError('DEV_ONLY', "Le forçage de `/admin start` n'est disponible qu'en mode développement (`DEV_MODE=1`).");
-  }
-  const id = wantsForce ? rawId.slice(0, -START_FORCE_SUFFIX.length) : rawId;
+  const { id, wantsForce } = parseStartForce(i.customId);
+  const force = adminService.assertStartForceAllowed(wantsForce);
   if (id === 'admin_start_cancel') {
     await editReply(i, { content: "❌ **Initialisation annulée.** Le plateau actuel n'a pas été modifié.", embeds: [], components: [] });
     return;
   }
-  const force = config.devMode && wantsForce;
   if (!force && !id.startsWith('admin_start_confirm::')) {
     await adminService.assertCanStartSeason();
   }

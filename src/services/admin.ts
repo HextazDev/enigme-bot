@@ -54,14 +54,24 @@ async function checkNoActiveSeason(transaction?: Transaction): Promise<void> {
   );
 }
 
-/** Read-only guard used before opening or advancing the /admin start Discord wizard. */
-export async function assertCanStartSeason(): Promise<void> {
-  await checkNoActiveSeason();
-}
-
 export interface StartSeasonOptions {
   /** Dev-only bypass allowing a reset while a season is active (requires DEV_MODE=1). */
   force?: boolean;
+}
+
+/** Validate the dev-only `force` flag against `config.devMode` (single source of truth for `DEV_ONLY`). */
+export function assertStartForceAllowed(force: boolean): boolean {
+  if (force && !config.devMode) {
+    throw new GameRuleError('DEV_ONLY', "Le forçage de `/admin start` n'est disponible qu'en mode développement (`DEV_MODE=1`).");
+  }
+  return config.devMode && force;
+}
+
+/** Read-only guard used before opening or advancing the /admin start Discord wizard. */
+export async function assertCanStartSeason(options: StartSeasonOptions = {}): Promise<boolean> {
+  const force = assertStartForceAllowed(options.force === true);
+  if (!force) await run(transaction => checkNoActiveSeason(transaction));
+  return force;
 }
 
 /** Full reset: players, snapshots and every per-season board field, in one transaction. Preserves SeasonArchive. */
@@ -74,10 +84,7 @@ export async function startSeason(
   now: Date = gameNow(),
   options: StartSeasonOptions = {},
 ): Promise<{ star: number; seasonConfig: SeasonConfig }> {
-  const force = options.force === true;
-  if (force && !config.devMode) {
-    throw new GameRuleError('DEV_ONLY', "Le forçage de `/admin start` n'est disponible qu'en mode développement (`DEV_MODE=1`).");
-  }
+  const force = assertStartForceAllowed(options.force === true);
   const mode = getMode(modeId);
   if (!mode || !mode.variants[variantId] || !mode.maps[mapId]) throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
   const seasonConfig = resolvePresetOrConfig(seasonConfigInput);

@@ -23,6 +23,16 @@ export function numericChoice(value: string): number {
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new GameRuleError('ACTION', 'Action invalide.');
   return Number(value);
 }
+const START_FORCE_SUFFIX = '::force';
+export function withStartForce(customId: string, force: boolean): string {
+  const id = force ? `${customId}${START_FORCE_SUFFIX}` : customId;
+  if (id.length > 100) throw new TypeError('customId invalide');
+  return id;
+}
+export function parseStartForce(rawId: string): { id: string; wantsForce: boolean } {
+  if (!rawId.endsWith(START_FORCE_SUFFIX)) return { id: rawId, wantsForce: false };
+  return { id: rawId.slice(0, -START_FORCE_SUFFIX.length), wantsForce: true };
+}
 const first = (p: string[]) => at(p, 0);
 const numeric = (prefix: string) => codec(new RegExp(`^${prefix}(\\d+)$`), p => numericChoice(first(p)), (n: number) => `${prefix}${n}`);
 export const ids = {

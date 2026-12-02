@@ -2,12 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Collection, MessageFlags } = require('discord.js');
 const config = require('../src/config');
-const { Joueur, Plateau, TourSnapshot, sequelize } = require('../src/db/models');
+const { Joueur, Plateau, SeasonArchive, TourSnapshot, sequelize } = require('../src/db/models');
 const admin = require('../src/services/admin');
 const adminCmd = require('../src/commands/admin');
 const { handleInteraction } = require('../src/discord/interaction');
+const { parseStartForce, withStartForce } = require('../src/discord/custom-ids');
 const { createDispatcher } = require('../src/discord/router');
 const { endSeason } = require('../src/game/endgame');
+const { GameBusyError } = require('../src/game/transaction');
 const { SEASON_PRESETS } = require('../src/domain/season-config');
 
 const code = expected => error => error.code === expected;
@@ -170,9 +172,10 @@ test('ADM-06: Discord /admin start blocks opening & stale confirm during active 
   console.error = (...args) => { errors.push(args); };
   t.after(() => { console.error = origError; });
 
-  // 1. /admin start during active season -> ephemeral refusal, wizard does not open, zero [ERROR]
+  // 1. /admin start during active season -> ephemeral defer + ephemeral refusal, wizard does not open, zero [ERROR]
   const openCmd = makeSlashStart(client);
   await handleInteraction(openCmd, dispatch);
+  assert.deepEqual(openCmd.calls[0], ['defer', { flags: MessageFlags.Ephemeral }], '/admin start must defer ephemerally so Discord honors ephemeral refusals');
   assert.equal(openCmd.calls.some(([kind]) => kind === 'edit'), false, 'wizard must not open');
   const follow = openCmd.calls.find(([kind]) => kind === 'follow');
   assert.ok(follow, 'refusal sent via ephemeral followUp');
@@ -206,6 +209,7 @@ test('ADM-06: Discord /admin start blocks opening & stale confirm during active 
   // 4. Forged force option or forged ::force customIds outside DEV_MODE -> refused with DEV_ONLY
   const forgedSlash = makeSlashStart(client, { force: true });
   await handleInteraction(forgedSlash, dispatch);
+  assert.deepEqual(forgedSlash.calls[0], ['defer', { flags: MessageFlags.Ephemeral }]);
   assert.equal(forgedSlash.calls.some(([kind]) => kind === 'edit'), false);
   assert.equal(forgedSlash.calls.find(([kind]) => kind === 'follow')[1].flags, MessageFlags.Ephemeral);
   assert.match(forgedSlash.calls.find(([kind]) => kind === 'follow')[1].content, /DEV_MODE/);
@@ -217,8 +221,9 @@ test('ADM-06: Discord /admin start blocks opening & stale confirm during active 
     'admin_start_preset::mario_party::standard::night_sky::force',
     'admin_start_confirm::mario_party::standard::night_sky::standard::force',
     'admin_start_confirm::mario_party::standard::night_sky::force',
+    'admin_start_cancel::force',
   ]) {
-    const isSelect = !forgedId.startsWith('admin_start_confirm');
+    const isSelect = !forgedId.startsWith('admin_start_confirm') && !forgedId.startsWith('admin_start_cancel');
     const forged = makeComponent(client, forgedId, { values: isSelect ? ['mario_party'] : null });
     await handleInteraction(forged, dispatch);
     assert.equal(forged.calls.some(([kind]) => kind === 'edit'), false, `forged ${forgedId} must be refused`);
@@ -245,6 +250,7 @@ test('ADM-06: Discord /admin start blocks opening & stale confirm during active 
   // 6. In DEV_MODE, MJ full forced wizard works end-to-end despite active season
   const devOpen = makeSlashStart(client, { force: true });
   await handleInteraction(devOpen, dispatch);
+  assert.deepEqual(devOpen.calls[0], ['defer', { flags: MessageFlags.Ephemeral }]);
   const step1 = devOpen.calls.find(([kind]) => kind === 'edit')[1];
   assert.equal(step1.components[0].toJSON().components[0].custom_id, 'admin_start_mode::force');
 
@@ -273,20 +279,53 @@ test('ADM-06: Discord /admin start blocks opening & stale confirm during active 
   assert.equal(errors.length, 0);
 });
 
-test('ADM-06: race with endSeason — once endSeason finishes, /admin start succeeds cleanly', async t => {
+test('ADM-06: custom-ids force helpers enforce Discord 100-char limit and round-trip cleanly', () => {
+  assert.equal(withStartForce('admin_start_mode', false), 'admin_start_mode');
+  assert.equal(withStartForce('admin_start_mode', true), 'admin_start_mode::force');
+  assert.deepEqual(parseStartForce('admin_start_mode'), { id: 'admin_start_mode', wantsForce: false });
+  assert.deepEqual(parseStartForce('admin_start_mode::force'), { id: 'admin_start_mode', wantsForce: true });
+  assert.throws(() => withStartForce('a'.repeat(94), true), TypeError);
+  assert.doesNotThrow(() => withStartForce('a'.repeat(93), true));
+});
+
+test('ADM-06: concurrent race with endSeason — lock rejects overlapping startSeason/assertCanStartSeason, then startSeason succeeds after commit', async t => {
   withDevMode(t, false);
   await sequelize.sync({ force: true });
   await Plateau.create({ id: 1, tour: 30, enigme_status: 'finished' });
   await Joueur.create({ discord_id: 'winner', etoiles: 4, pieces: 10 });
   const client = makeClient();
 
-  await endSeason(client, () => 0, { wait: async () => {} });
-  assert.equal((await Plateau.findByPk(1)).enigme_status, 'season_ended');
+  let markInTx;
+  const inEndSeasonTx = new Promise(resolve => { markInTx = resolve; });
+  let releaseEndSeason;
+  const holdEndSeason = new Promise(resolve => { releaseEndSeason = resolve; });
 
+  Plateau.addHook('beforeUpdate', 'hold-end-season', async () => {
+    markInTx();
+    await holdEndSeason;
+  });
+  t.after(() => { Plateau.removeHook('beforeUpdate', 'hold-end-season'); });
+
+  const closingPromise = endSeason(client, () => 0, { wait: async () => {} });
+  await inEndSeasonTx;
+
+  // While endSeason holds the global game lock inside its transaction, both startSeason and assertCanStartSeason fail fast.
+  await assert.rejects(admin.startSeason('mario_party', 'standard', 'night_sky', () => 0), GameBusyError);
+  await assert.rejects(admin.assertCanStartSeason(), GameBusyError);
+
+  Plateau.removeHook('beforeUpdate', 'hold-end-season');
+  releaseEndSeason();
+  await closingPromise;
+
+  assert.equal((await Plateau.findByPk(1)).enigme_status, 'season_ended');
+  assert.equal(await SeasonArchive.count(), 1, 'Hall of Fame archive must be preserved');
+
+  // Once endSeason commits and releases the lock, startSeason succeeds cleanly and keeps the archive intact.
   const started = await admin.startSeason('mario_party', 'standard', 'night_sky', () => 0);
   assert.ok(started.star > 0);
   assert.equal((await Plateau.findByPk(1)).tour, 0);
   assert.equal((await Plateau.findByPk(1)).enigme_status, 'finished');
+  assert.equal(await SeasonArchive.count(), 1);
 });
 
 test.after(() => sequelize.close());
