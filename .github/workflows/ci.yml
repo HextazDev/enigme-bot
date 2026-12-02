@@ -19,3 +19,20 @@ jobs:
       - run: npm run check
       - run: npm audit --omit=dev --audit-level=high
       - run: docker build -t enigme-bot:ci .
+
+  verify-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci --include=dev
+      - run: npm --prefix web run typecheck
+      - run: npm --prefix web run lint
+      - run: npm --prefix web run build
+      # Next.js 15 bundles postcss <=8.5.22 (high advisory on build-time CSS stringify); enforce critical until Next 16 upgrade.
+      - run: npm --prefix web audit --omit=dev --audit-level=critical
+      - run: docker build -t enigme-bot-web:ci ./web
