@@ -102,12 +102,19 @@ test('MJ controls (/admin, admin_*, reponse_*, modal_programmer_enigme) are reje
     assert.deepEqual(i.calls, ['reply']);
   }
 
-  const mjAdmin = command({ user: { id: config.mjUserId }, commandName: 'admin', options: { getSubcommand: () => 'start' } });
-  assert.equal(isPublicReply(mjAdmin), true);
+  const mjAdminPublic = command({ user: { id: config.mjUserId }, commandName: 'admin', options: { getSubcommand: () => 'stop' } });
+  assert.equal(isPublicReply(mjAdminPublic), true);
   let ran = false;
-  await handleInteraction(mjAdmin, async () => { ran = true; });
+  await handleInteraction(mjAdminPublic, async () => { ran = true; });
   assert.equal(ran, true);
-  assert.deepEqual(mjAdmin.calls, ['ack-public']);
+  assert.deepEqual(mjAdminPublic.calls, ['ack-public']);
+
+  const mjAdminStart = command({ user: { id: config.mjUserId }, commandName: 'admin', options: { getSubcommand: () => 'start' } });
+  assert.equal(isPublicReply(mjAdminStart), false);
+  let startRan = false;
+  await handleInteraction(mjAdminStart, async () => { startRan = true; });
+  assert.equal(startRan, true);
+  assert.deepEqual(mjAdminStart.calls, ['ack-ephemeral']);
 
   const mjModal = command({ user: { id: config.mjUserId }, commandName: 'admin', options: { getSubcommand: () => 'programmer_enigme' } });
   assert.equal(opensModal(mjModal), true);

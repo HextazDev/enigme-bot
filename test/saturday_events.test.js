@@ -387,8 +387,8 @@ test('SAT-03: same-day idempotence prevents reopening after close, restart catch
   assert.equal(afterUndo.saturday_state.nextOverride.config.mode, 'event_ranking');
   assert.equal(afterUndo.saturday_state.lastCompletedDate, '2026-10-10');
 
-  // Corrupted saturday_state JSON throws TypeError in afterFind, startSeason self-heals
-  await sequelize.query(`UPDATE plateau SET saturday_state = '{"rotationIndex": "bad"}' WHERE id = 1`);
+  // Corrupted saturday_state JSON throws TypeError in afterFind, startSeason self-heals after season end
+  await sequelize.query(`UPDATE plateau SET enigme_status = 'season_ended', saturday_state = '{"rotationIndex": "bad"}' WHERE id = 1`);
   await assert.rejects(Plateau.findByPk(1), TypeError);
   await admin.startSeason('mario_party', 'standard', 'night_sky');
   const healed = await Plateau.findByPk(1);

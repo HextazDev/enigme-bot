@@ -692,8 +692,14 @@ test('ENIG-08 (regression): startSeason closes active enigma, skipEnigma unsched
   assert.equal((await Enigme.findByPk(stock1.id)).statut, 'active');
   assert.equal((await Enigme.findByPk(stock2.id)).statut, 'en_stock');
 
-  // startSeason while an enigma is active transitions it to terminee so it is never stuck active
-  await adminService.startSeason('mario_party', 'standard', 'night_sky', () => 0);
+  // Forced dev startSeason while an enigma is active transitions it to terminee so it is never stuck active
+  const previousDevMode = config.devMode;
+  config.devMode = true;
+  try {
+    await adminService.startSeason('mario_party', 'standard', 'night_sky', () => 0, undefined, undefined, { force: true });
+  } finally {
+    config.devMode = previousDevMode;
+  }
   assert.equal((await Enigme.findByPk(stock1.id)).statut, 'terminee');
   assert.equal((await Plateau.findByPk(1)).active_enigme_id, null);
   await enigmaService.deleteEnigmaFromBank(stock1.id);

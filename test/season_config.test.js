@@ -344,8 +344,8 @@ test('CFG-01: corrupted season_config throws TypeError on findByPk while /admin 
   assert.equal(repaired.preset, 'turbo');
   assert.equal(resolveSeasonConfig(await Plateau.findByPk(1)).season.maxTours, 15);
 
-  // MJ can also reset via startSeason even when stored season_config is corrupted
-  await sequelize.query("UPDATE plateau SET season_config = '{\"unknownRoot\":true}' WHERE id = 1");
+  // MJ can also reset via startSeason after season end even when stored season_config is corrupted
+  await sequelize.query("UPDATE plateau SET enigme_status = 'season_ended', season_config = '{\"unknownRoot\":true}' WHERE id = 1");
   const restarted = await admin.startSeason('mario_party', 'standard', 'night_sky', () => 0.1, 'chaos');
   assert.equal(restarted.seasonConfig.preset, 'chaos');
   assert.equal(resolveSeasonConfig(await Plateau.findByPk(1)).preset, 'chaos');
@@ -452,6 +452,7 @@ test('CFG-01: /admin start preset step, legacy 3-segment customId, /admin config
     };
   };
 
+  await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
   const mapStep = mjComponent('admin_start_map::mario_party::standard', ['night_sky']);
   await handleInteraction(mapStep, dispatch);
   const presetMenu = mapStep.calls.find(([k]) => k === 'edit')[1];
@@ -470,11 +471,13 @@ test('CFG-01: /admin start preset step, legacy 3-segment customId, /admin config
   assert.deepEqual(ids.adminConfirm.decode('admin_start_confirm::mario_party::standard::night_sky'), {
     modeId: 'mario_party', variantId: 'standard', mapId: 'night_sky', presetId: 'standard',
   });
+  await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
   const legacyConfirm = mjComponent('admin_start_confirm::mario_party::standard::night_sky');
   await handleInteraction(legacyConfirm, dispatch);
   assert.equal(resolveSeasonConfig(await Plateau.findByPk(1)).preset, 'standard');
 
   // ile_defis mode-aware /admin config voir hides Mario-only economy/items sections
+  await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
   await admin.startSeason('ile_defis', 'standard', 'board_game_island', () => 0.1, 'turbo');
   const viewIle = makeCmd('admin', 'voir', 'config', null);
   await handleInteraction(viewIle, dispatch);

@@ -3,7 +3,7 @@ import { GameBusyError, PresentationError, withGameLock } from '../game/transact
 import { GameRuleError } from '../domain/types';
 import config = require('../config');
 
-const PUBLIC_ADMIN_SUBCOMMANDS = ['start', 'lancer_enigme', 'stop', 'tour', 'give', 'remove', 'set_position'];
+const PUBLIC_ADMIN_SUBCOMMANDS = ['lancer_enigme', 'stop', 'tour', 'give', 'remove', 'set_position'];
 
 /** Replies visible by the whole channel; everything else is private to the user. */
 export function isPublicReply(interaction: Interaction): boolean {

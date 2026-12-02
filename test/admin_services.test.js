@@ -26,7 +26,7 @@ test('starting a season resets every player and every per-season board field, in
 
 test('a season start that fails half-way changes nothing', async () => {
   await sequelize.sync({ force: true });
-  await Plateau.create({ id: 1, tour: 12, enigme_status: 'finished' });
+  await Plateau.create({ id: 1, tour: 12, enigme_status: 'season_ended' });
   await Joueur.create({ discord_id: 'keep', etoiles: 3 });
   Plateau.addHook('beforeUpdate', 'fail-start', () => { throw new Error('Injected start failure'); });
   try { await assert.rejects(admin.startSeason('mario_party', 'standard', 'night_sky'), /Injected/); }
@@ -77,6 +77,7 @@ test('ADM-05: startSeason never spawns the star or hidden blocks in Night Sky ke
   await sequelize.sync({ force: true });
   await Plateau.create({ id: 1, tour: 0, enigme_status: 'season_ended' });
   for (const r of [0, 0.25, 0.5, 0.75, 0.999]) {
+    await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
     const { star } = await admin.startSeason('mario_party', 'standard', 'night_sky', () => r);
     const plateau = await Plateau.findByPk(1);
     const all = [star, ...Object.values(plateau.blocs_caches)];
