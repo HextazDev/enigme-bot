@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Duel de Quiz — fin de manche</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+
+  <header style="padding: 14px 18px; border-bottom: 1px solid #1A202C; display: flex; align-items: center; justify-content: space-between">
+    <div><div class="d" style="font-size: 20px; font-weight: 700; line-height: 1">DUEL DE QUIZ</div><div style="font-size: 11px; color: #8A94A8">Samedi 12 déc. · verdict à 21:00</div></div>
+    <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(61,214,140,.12); color: #3DD68C; font-size: 12px; font-weight: 600">Manche jouée</span>
+  </header>
+
+  <section style="padding: 24px 18px 18px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+      <span style="width: 64px; height: 64px; border-radius: 50%; background: #3B2F5C; border: 2px solid #45C8FF; display: grid; place-items: center; font-size: 18px; font-weight: 700">LU</span>
+      <div style="font-weight: 600">Lumen</div>
+      <div class="d" style="font-size: 52px; font-weight: 700; line-height: .9">4<span style="font-size: 24px; color: #8A94A8">/5</span></div>
+      <div class="m" style="font-size: 13px; color: #45C8FF">38,2 s</div>
+    </div>
+    <span class="d" style="font-size: 26px; font-weight: 700; color: #4A5468">VS</span>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+      <span style="width: 64px; height: 64px; border-radius: 50%; background: #1E3550; display: grid; place-items: center; font-size: 18px; font-weight: 700">NO</span>
+      <div style="font-weight: 600">Nox</div>
+      <div style="width: 84px; height: 46px; border-radius: 10px; border: 1px dashed #2E3849; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A94A8" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></div>
+      <div style="font-size: 12px; color: #8A94A8">score caché</div>
+    </div>
+  </section>
+
+  <section style="padding: 0 18px; display: flex; flex-direction: column; gap: 10px">
+    <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 4px 14px">
+      <sc-for list="{{ recap }}" as="r" hint-placeholder-count="5">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #1A202C">
+          <span style="{{ r.dot }}"></span>
+          <span style="flex: 1; font-size: 13px; color: #C9D0DC; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.q }}</span>
+          <span class="m" style="font-size: 12px; color: #8A94A8">{{ r.t }}</span>
+        </div>
+      </sc-for>
+    </div>
+    <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 14px; font-size: 13px; line-height: 1.55; color: #A3ADBF">
+      Le meilleur score gagne, puis le temps total le plus court. Si Nox ne joue pas avant 21:00, tu gagnes par forfait.
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: center; border-radius: 14px; border: 1px solid #4A3B1A; background: #16130C; padding: 14px">
+      <span style="font-size: 13px; color: #A3ADBF">En jeu pour le vainqueur</span>
+      <span class="d" style="font-size: 28px; font-weight: 700; color: #F4C152">10 PIÈCES</span>
+    </div>
+  </section>
+
+  <div style="margin-top: auto; padding: 18px 18px 26px; display: flex; flex-direction: column; gap: 10px">
+    <a href="#" style="height: 48px; border-radius: 12px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; text-decoration: none">Retourner sur Discord</a>
+    <p style="margin: 0; font-size: 12px; color: #8A94A8; text-align: center">Le verdict tombe sur Discord à 21:00.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dot = ok => 'width: 10px; height: 10px; flex: none; border-radius: 50%; background: ' + (ok ? '#3DD68C' : '#FF6B6B');
+    return {
+      recap: [
+        { q: 'Capitale de l’Australie', t: '6,5 s', dot: dot(true) },
+        { q: 'Fleuve de Budapest', t: '4,1 s', dot: dot(true) },
+        { q: 'Cases d’un échiquier', t: '3,2 s', dot: dot(true) },
+        { q: 'Plus grand océan', t: '9,5 s', dot: dot(false) },
+        { q: 'Premiers pas sur la Lune', t: '14,9 s', dot: dot(true) }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

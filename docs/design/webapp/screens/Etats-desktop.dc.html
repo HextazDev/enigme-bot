@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>États du portail (desktop)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; min-height: 900px; display: flex; flex-direction: column">
+  <header style="border-bottom: 1px solid #1A202C">
+    <div style="max-width: 1280px; margin: 0 auto; padding: 16px 32px; display: flex; align-items: center; gap: 32px; flex-wrap: wrap">
+      <a href="Portail-desktop.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #E8ECF4"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg><span class="d" style="font-size: 24px; font-weight: 700; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></span></a>
+      <nav aria-label="Navigation principale" style="display: flex; gap: 6px; flex: 1; flex-wrap: wrap">
+        <a href="Portail-desktop.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600">Saison en cours</a>
+        <a href="HallOfFame-desktop.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600">Hall of Fame</a>
+        <a href="#" style="padding: 10px 14px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600">Règles</a>
+      </nav>
+      <a href="#" style="height: 44px; padding: 0 18px; border-radius: 10px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; text-decoration: none">Jouer sur Discord</a>
+    </div>
+  </header>
+  <sc-if value="{{ isOff }}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="background: #17130B; border-bottom: 1px solid #5A4318"><div style="max-width: 1280px; margin: 0 auto; padding: 10px 32px; display: flex; align-items: center; gap: 10px; font-size: 13px; color: #C9D0DC"><span style="width: 8px; height: 8px; border-radius: 50%; background: #FFB547"></span>Données figées à 14:32 · le bot ne répond plus pour l'instant</div></div>
+  </sc-if>
+  <main style="flex: 1; max-width: 1280px; width: 100%; margin: 0 auto; padding: 48px 32px; display: flex; gap: 48px; flex-wrap: wrap; align-items: center">
+    <sc-if value="{{ isSans }}" hint-placeholder-val="{{ true }}">
+      <section style="flex: 3 1 520px; display: flex; flex-direction: column; gap: 22px">
+        <div class="lbl">Entre deux saisons</div>
+        <h1 class="d" style="margin: 0; font-size: 104px; font-weight: 700; line-height: .86">LE PLATEAU<br>SE REPOSE.</h1>
+        <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #A3ADBF; max-width: 520px">La saison 4 est terminée. Le MJ prépare la suivante : l'annonce tombera sur Discord.</p>
+        <div style="display: flex; gap: 12px"><a href="HallOfFame-desktop.dc.html" style="height: 52px; padding: 0 22px; border-radius: 12px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; text-decoration: none">Voir le Hall of Fame</a><a href="#" style="height: 52px; padding: 0 22px; border-radius: 12px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; text-decoration: none">Rejoindre le Discord</a></div>
+      </section>
+      <aside style="flex: 2 1 380px; border-radius: 18px; border: 1px solid #232B3A; background: #11161F; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+        <div style="display: flex; justify-content: space-between"><span class="lbl">Podium de la saison 4</span><span style="font-size: 12px; color: #8A94A8">Mario Party</span></div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end"><div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="width: 48px; height: 48px; border-radius: 50%; background: #4A2A2A; display: grid; place-items: center; font-size: 14px; font-weight: 700;">KA</span><span style="font-size: 14px; font-weight: 600">Kaïto</span><span style="width: 100%; height: 70px; border-radius: 10px 10px 0 0; background: #1A202C; display: grid; place-items: center"><span class="d" style="font-size: 30px; font-weight: 700; color: #D5DBE6">2</span></span></div><div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="width: 60px; height: 60px; border-radius: 50%; background: #3B2F5C; display: grid; place-items: center; font-size: 14px; font-weight: 700; border: 2px solid #F4C152;">LU</span><span style="font-size: 14px; font-weight: 600">Lumen</span><span style="width: 100%; height: 100px; border-radius: 10px 10px 0 0; background: rgba(244,193,82,.16); display: grid; place-items: center"><span class="d" style="font-size: 30px; font-weight: 700; color: #F4C152">1</span></span></div><div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="width: 48px; height: 48px; border-radius: 50%; background: #1E3550; display: grid; place-items: center; font-size: 14px; font-weight: 700;">NO</span><span style="font-size: 14px; font-weight: 600">Nox</span><span style="width: 100%; height: 50px; border-radius: 10px 10px 0 0; background: #1A202C; display: grid; place-items: center"><span class="d" style="font-size: 30px; font-weight: 700; color: #E0A273">3</span></span></div></div>
+      </aside>
+    </sc-if>
+    <sc-if value="{{ isOff }}" hint-placeholder-val="{{ false }}">
+      <section style="flex: 3 1 520px; display: flex; flex-direction: column; gap: 22px">
+        <div style="width: 96px; height: 96px; border-radius: 26px; border: 1px dashed #6A4A1A; display: grid; place-items: center"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#FFB547" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"></path><path d="M12 19h0"></path><path d="M3 3l18 18" stroke="#FF8A8A"></path></svg></div>
+        <h1 class="d" style="margin: 0; font-size: 104px; font-weight: 700; line-height: .86">LE BOT FAIT<br>UNE PAUSE.</h1>
+        <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #A3ADBF; max-width: 540px">Le classement affiché date de 14:32. Rien n'est perdu : la partie reprend toute seule dès que le bot revient.</p>
+        <div><button type="button" style="height: 52px; padding: 0 22px; border-radius: 12px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font: 600 15px Inter, sans-serif">Réessayer</button></div>
+      </section>
+      <aside style="flex: 2 1 340px; border-radius: 18px; border: 1px solid #232B3A; background: #11161F; padding: 22px; display: flex; flex-direction: column; gap: 10px; opacity: .6">
+        <span class="lbl">Dernier classement connu · 14:32</span>
+        <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #1A202C; font-size: 14px"><span>1. Lumen</span><span class="d" style="font-size: 20px; font-weight: 700; color: #F4C152">7 ★</span></div>
+        <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #1A202C; font-size: 14px"><span>2. Brindille</span><span class="d" style="font-size: 20px; font-weight: 700; color: #F4C152">6 ★</span></div>
+        <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #1A202C; font-size: 14px"><span>3. Kaïto</span><span class="d" style="font-size: 20px; font-weight: 700; color: #F4C152">6 ★</span></div>
+      </aside>
+    </sc-if>
+    <sc-if value="{{ is404 }}" hint-placeholder-val="{{ false }}">
+      <section style="flex: 1 1 600px; display: flex; align-items: center; gap: 48px; flex-wrap: wrap">
+        <div class="d" style="font-size: 240px; font-weight: 700; line-height: .8; color: #1E2533">404</div>
+        <div style="flex: 1 1 380px; display: flex; flex-direction: column; gap: 20px">
+          <h1 class="d" style="margin: 0; font-size: 88px; font-weight: 700; line-height: .88">CETTE CASE<br>N'EXISTE PAS.</h1>
+          <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #A3ADBF">Le lien est peut-être faux, ou la page a changé de place.</p>
+          <div><a href="Portail-desktop.dc.html" style="height: 52px; padding: 0 22px; border-radius: 12px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; text-decoration: none">Retour à la saison</a></div>
+        </div>
+      </section>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"etat":{"editor":"enum","options":["sans_saison","hors_ligne","introuvable"],"default":"sans_saison"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const etat = this.props.etat ?? 'sans_saison';
+    return { isSans: etat === 'sans_saison', isOff: etat === 'hors_ligne', is404: etat === 'introuvable' };
+  }
+}
+</script>
+</body>
+</html>

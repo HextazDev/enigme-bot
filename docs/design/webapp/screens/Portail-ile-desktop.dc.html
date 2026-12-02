@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Portail — variante Île aux défis (desktop)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; min-height: 1500px">
+
+  <header style="border-bottom: 1px solid #1A202C">
+    <div style="max-width: 1280px; margin: 0 auto; padding: 16px 32px; display: flex; align-items: center; gap: 32px; flex-wrap: wrap">
+      <a href="#" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #E8ECF4">
+        <svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+        <span class="d" style="font-size: 24px; font-weight: 700; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></span>
+      </a>
+      <nav aria-label="Navigation principale" style="display: flex; gap: 6px; flex: 1; flex-wrap: wrap">
+        <a href="#" aria-current="page" style="padding: 10px 14px; border-radius: 8px; background: #171D29; color: #E8ECF4; text-decoration: none; font-size: 14px; font-weight: 600">Saison en cours</a>
+        <a href="HallOfFame-desktop.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600">Hall of Fame</a>
+        <a href="#regles" style="padding: 10px 14px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600">Règles</a>
+      </nav>
+      <a href="#" style="height: 44px; padding: 0 18px; border-radius: 10px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; text-decoration: none">Jouer sur Discord</a>
+    </div>
+  </header>
+
+  <main style="max-width: 1280px; margin: 0 auto; padding: 40px 32px 64px; display: flex; flex-direction: column; gap: 24px">
+
+    <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px">
+      <div style="border-radius: 18px; border: 1px solid #1F4A40; background: #0D1A17; padding: 28px; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <span style="display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid #2E3849; font-size: 12px; font-weight: 600"><span style="width: 8px; height: 8px; border-radius: 2px; background: #4FE0B0"></span>Île aux défis · Board Game Island</span>
+          <span style="display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: #171D29; font-size: 12px; font-weight: 600; color: #A3ADBF">Saison 5</span>
+        </div>
+        <div>
+          <div class="lbl">Distance du Dragon</div>
+          <div style="display: flex; align-items: flex-end; gap: 14px; margin-top: 6px">
+            <span class="d" style="font-size: 112px; font-weight: 700; line-height: .82; color: #4FE0B0">29</span>
+            <span style="font-size: 14px; line-height: 1.4; color: #A3ADBF; padding-bottom: 8px">cases pour Kaïto,<br>en tête en case 44</span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid #1F4A40; font-size: 12px; color: #A3ADBF">
+          <span><span style="font-weight: 600; color: #E8ECF4">Tour 11</span> · arrêt au tour 30 si le Dragon tient encore</span>
+          <span class="m" style="white-space: nowrap; color: #8A94A8">19 restants</span>
+        </div>
+      </div>
+
+      <div style="border-radius: 18px; border: 1px solid #232B3A; background: #11161F; padding: 28px; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(61,214,140,.12); color: #3DD68C; font-size: 12px; font-weight: 600"><span style="width: 7px; height: 7px; border-radius: 50%; background: #3DD68C"></span>Plateau ouvert</span>
+          <span style="font-size: 12px; color: #8A94A8">Ferme à 17:00</span>
+        </div>
+        <div>
+          <div style="font-size: 14px; color: #A3ADBF">Prochaine énigme dans</div>
+          <div class="m" style="font-size: 56px; font-weight: 700; color: #45C8FF; line-height: 1.05">06:45:12</div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+          <div style="border-radius: 10px; border: 1px solid #4A3B1A; background: #16130C; padding: 10px 0; text-align: center"><div style="font-size: 11px; font-weight: 700; color: #F4C152">OR</div><div class="m" style="font-size: 13px; font-weight: 700">1–8</div><div style="font-size: 10px; color: #8A94A8">17h–18h</div></div>
+          <div style="border-radius: 10px; border: 1px solid #2E3849; padding: 10px 0; text-align: center"><div style="font-size: 11px; font-weight: 700; color: #D5DBE6">ARGENT</div><div class="m" style="font-size: 13px; font-weight: 700">1–3</div><div style="font-size: 10px; color: #8A94A8">18h–19h</div></div>
+          <div style="border-radius: 10px; border: 1px solid #2E3849; padding: 10px 0; text-align: center"><div style="font-size: 11px; font-weight: 700; color: #E0A273">BRONZE</div><div class="m" style="font-size: 13px; font-weight: 700">1–2</div><div style="font-size: 10px; color: #8A94A8">19h–20h</div></div>
+          <div style="border-radius: 10px; border: 1px solid #2E3849; padding: 10px 0; text-align: center"><div style="font-size: 11px; font-weight: 700; color: #B98B6A">CHOCOLAT</div><div class="m" style="font-size: 13px; font-weight: 700">1–2</div><div style="font-size: 10px; color: #8A94A8">20h–21h</div></div>
+        </div>
+        <div style="font-size: 13px; color: #A3ADBF">Le dé bonus s'ajoute à ton 1d6. S'il fait le même score : double, et un lancer gratuit.</div>
+      </div>
+
+      <div style="border-radius: 18px; border: 1px solid #232B3A; background: #11161F; padding: 22px 24px; display: flex; flex-direction: column; gap: 2px">
+        <div class="lbl" style="margin-bottom: 8px">Obstacles</div>
+        <sc-for list="{{ obstacles }}" as="o" hint-placeholder-count="4">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #1A202C">
+            <span class="m" style="width: 26px; font-size: 12px; font-weight: 700; color: #8A94A8">{{ o.cell }}</span>
+            <div style="flex: 1; min-width: 0"><div style="font-size: 14px; font-weight: 600">{{ o.name }}</div><div style="font-size: 12px; color: #8A94A8">{{ o.detail }}</div></div>
+            <span style="{{ o.chip }}">{{ o.state }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <section style="border-radius: 18px; border: 1px solid #232B3A; background: #11161F; padding: 24px 28px; display: flex; flex-direction: column; gap: 16px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px">
+        <h2 class="d" style="margin: 0; font-size: 32px; font-weight: 700; letter-spacing: .02em">LA COURSE</h2>
+        <div style="display: flex; gap: 16px; font-size: 12px; color: #A3ADBF; flex-wrap: wrap">
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #4FE0B0"></span>Ouvert pour tous</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #FFB547"></span>À ouvrir</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #5A6478"></span>Liane, intersection</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #FF6B6B"></span>Dragon</span>
+        </div>
+      </div>
+      <div style="overflow-x: auto">
+        <div style="min-width: 1000px; display: flex; flex-direction: column; gap: 6px" role="img" aria-label="Parcours de 73 cases avec la position des 8 joueurs">
+          <div style="display: grid; grid-template-columns: repeat(73, minmax(0, 1fr)); height: 34px; align-items: end">
+            <sc-for list="{{ avatars }}" as="a" hint-placeholder-count="8"><span style="{{ a.style }}" title="{{ a.name }}">{{ a.initials }}</span></sc-for>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(73, minmax(0, 1fr)); gap: 2px">
+            <sc-for list="{{ cells }}" as="c" hint-placeholder-count="73"><div style="{{ c }}"></div></sc-for>
+          </div>
+          <div style="display: grid; grid-template-columns: 30fr 20fr 23fr; gap: 2px; margin-top: 4px">
+            <div style="border-top: 2px solid #2B5560; padding-top: 6px; display: flex; justify-content: space-between"><span class="d" style="font-size: 18px; font-weight: 700; color: #7FD1E6">PLAGE</span><span class="m" style="font-size: 11px; color: #8A94A8">1–30</span></div>
+            <div style="border-top: 2px solid #6A3A26; padding-top: 6px; display: flex; justify-content: space-between"><span class="d" style="font-size: 18px; font-weight: 700; color: #FF9A6B">VOLCAN</span><span class="m" style="font-size: 11px; color: #8A94A8">31–50</span></div>
+            <div style="border-top: 2px solid #3A4250; padding-top: 6px; display: flex; justify-content: space-between"><span class="d" style="font-size: 18px; font-weight: 700; color: #C9D0DC">SOMMET</span><span class="m" style="font-size: 11px; color: #8A94A8">51–73</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start">
+      <div style="flex: 999 1 560px; min-width: 0; border-radius: 18px; border: 1px solid #232B3A; background: #11161F; overflow: hidden">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 20px 24px; border-bottom: 1px solid #232B3A">
+          <h2 class="d" style="margin: 0; font-size: 32px; font-weight: 700; letter-spacing: .02em">CLASSEMENT</h2>
+          <span style="font-size: 12px; color: #8A94A8">Par position sur le parcours</span>
+        </div>
+        <div style="overflow-x: auto">
+          <table style="width: 100%; min-width: 620px; border-collapse: collapse">
+            <thead><tr style="text-align: left"><th class="lbl" style="padding: 12px 24px; font-weight: 600">#</th><th class="lbl" style="padding: 12px 8px; font-weight: 600">Joueur</th><th class="lbl" style="padding: 12px 8px; font-weight: 600">Aujourd'hui</th><th class="lbl" style="padding: 12px 8px; font-weight: 600">Dé bonus</th><th class="lbl" style="padding: 12px 8px; font-weight: 600">Zone</th><th class="lbl" style="padding: 12px 24px 12px 8px; font-weight: 600; text-align: right">Case</th></tr></thead>
+            <tbody>
+              <sc-for list="{{ rows }}" as="r" hint-placeholder-count="8">
+                <tr style="{{ r.trStyle }}">
+                  <td class="d" style="{{ r.rankStyle }}">{{ r.rank }}</td>
+                  <td style="padding: 12px 8px"><div style="display: flex; align-items: center; gap: 12px"><span style="{{ r.avatar }}">{{ r.initials }}</span><span style="font-weight: 600; font-size: 15px">{{ r.name }}</span></div></td>
+                  <td style="padding: 12px 8px">
+                    <sc-if value="{{ r.played }}" hint-placeholder-val="{{ true }}"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; background: rgba(61,214,140,.12); color: #3DD68C; font-size: 12px; font-weight: 600">A joué</span></sc-if>
+                    <sc-if value="{{ r.toPlay }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; background: rgba(69,200,255,.12); color: #45C8FF; font-size: 12px; font-weight: 600">À jouer</span></sc-if>
+                  </td>
+                  <td style="padding: 12px 8px; font-size: 13px; font-weight: 600; color: #F4C152">{{ r.die }}</td>
+                  <td style="padding: 12px 8px; font-size: 13px; font-weight: 600"><span style="{{ r.zoneStyle }}">{{ r.zone }}</span></td>
+                  <td style="padding: 12px 24px 12px 8px; text-align: right"><span class="d" style="font-size: 30px; font-weight: 700; color: #4FE0B0; line-height: 1">{{ r.cell }}</span><span style="font-size: 13px; color: #8A94A8"> /73</span></td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <aside style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+        <div style="border-radius: 18px; border: 1px solid #232B3A; background: #11161F; padding: 20px; display: flex; flex-direction: column; gap: 4px">
+          <div class="lbl" style="margin-bottom: 8px">Sur l'île aujourd'hui</div>
+          <sc-for list="{{ feed }}" as="f" hint-placeholder-count="4">
+            <div style="display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid #1A202C">
+              <span class="m" style="font-size: 12px; color: #8A94A8; width: 42px; flex: none; padding-top: 2px">{{ f.time }}</span>
+              <span style="font-size: 14px; line-height: 1.45; color: #C9D0DC">{{ f.text }}</span>
+            </div>
+          </sc-for>
+        </div>
+        <div id="regles" style="border-radius: 18px; border: 1px solid #232B3A; background: #11161F; padding: 20px; display: flex; flex-direction: column; gap: 10px">
+          <div class="lbl">Cases d'arrivée</div>
+          <div style="display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0; border-bottom: 1px solid #1A202C"><span style="font-weight: 600">Élan</span><span style="color: #A3ADBF">+2 ou +3 cases</span></div>
+          <div style="display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0; border-bottom: 1px solid #1A202C"><span style="font-weight: 600">Glissade</span><span style="color: #A3ADBF">−2 ou −3 cases</span></div>
+          <div style="display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0; border-bottom: 1px solid #1A202C"><span style="font-weight: 600">Rocher</span><span style="color: #A3ADBF">toute la zone recule de 5</span></div>
+          <div style="display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0"><span style="font-weight: 600">Échange</span><span style="color: #A3ADBF">1d6 : échange avec un joueur</span></div>
+        </div>
+      </aside>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const players = [
+      { name: 'Kaïto', cell: 44, bg: '#4A2A2A', played: true, die: '—' },
+      { name: 'Lumen', cell: 41, bg: '#3B2F5C', played: false, die: 'Or' },
+      { name: 'Sora', cell: 33, bg: '#2D2550', played: true, die: '—' },
+      { name: 'Nox', cell: 29, bg: '#1E3550', played: true, die: 'Argent' },
+      { name: 'Brindille', cell: 22, bg: '#1F4A3A', played: false, die: '—' },
+      { name: 'Pépin', cell: 17, bg: '#4A3F1E', played: true, die: '—' },
+      { name: 'Tako', cell: 9, bg: '#23404A', played: true, die: 'Bronze' },
+      { name: 'Mirabelle', cell: 6, bg: '#4A2340', played: false, die: '—' }
+    ];
+    const special = { 12: '#5A6478', 14: '#5A6478', 20: '#4FE0B0', 38: '#4FE0B0', 44: '#5A6478', 48: '#FFB547', 52: '#5A6478', 73: '#FF6B6B' };
+    const zoneBase = c => c <= 30 ? '#1C2E33' : c <= 50 ? '#33221C' : '#232833';
+    const cells = [];
+    for (let c = 1; c <= 73; c++) {
+      const reached = c <= 44;
+      cells.push('height: ' + (special[c] ? 22 : 14) + 'px; align-self: end; border-radius: 3px; background: ' + (special[c] || zoneBase(c)) + (reached || special[c] ? '' : '; opacity: .55'));
+    }
+    const avatars = players.map((p, i) => ({
+      name: p.name + ', case ' + p.cell,
+      initials: p.name.slice(0, 2).toUpperCase(),
+      style: 'grid-column: ' + p.cell + '; grid-row: 1; justify-self: center; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; background: ' + p.bg + '; border: 2px solid ' + (i === 0 ? '#4FE0B0' : '#11161F')
+    }));
+    const zoneOf = c => c <= 30 ? 'Plage' : c <= 50 ? 'Volcan' : 'Sommet';
+    const zc = { Plage: '#7FD1E6', Volcan: '#FF9A6B', Sommet: '#C9D0DC' };
+    const rows = players.map((p, i) => ({
+      rank: i + 1, name: p.name, initials: p.name.slice(0, 2).toUpperCase(), cell: p.cell,
+      played: p.played, toPlay: !p.played,
+      die: p.die, zone: zoneOf(p.cell), zoneStyle: 'color: ' + zc[zoneOf(p.cell)],
+      trStyle: 'border-top: 1px solid #1A202C;' + (i === 0 ? ' background: linear-gradient(90deg, rgba(79,224,176,.10), rgba(79,224,176,0) 50%);' : ''),
+      rankStyle: 'padding: 12px 24px; width: 64px; font-weight: 700; line-height: 1; font-size: ' + (i < 3 ? '34px' : '26px') + '; color: ' + (i === 0 ? '#4FE0B0' : i < 3 ? '#D5DBE6' : '#8A94A8'),
+      avatar: 'width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: ' + p.bg
+    }));
+    const chip = k => 'height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; white-space: nowrap; ' + (k === 'ok' ? 'background: rgba(79,224,176,.12); color: #4FE0B0' : k === 'warn' ? 'background: rgba(255,181,71,.14); color: #FFB547' : 'background: rgba(255,107,107,.14); color: #FF8A8A');
+    return {
+      cells, avatars, rows,
+      obstacles: [
+        { cell: '20', name: 'Portail de la Plage', detail: 'Ouvert par Nox au tour 6', state: 'Ouvert', chip: chip('ok') },
+        { cell: '38', name: 'Cascade', detail: 'Désactivée par Kaïto au tour 9', state: 'Désactivée', chip: chip('ok') },
+        { cell: '48', name: 'Portail du Volcan', detail: '4+ sur 1d6 pour l’ouvrir', state: 'Fermé', chip: chip('warn') },
+        { cell: '73', name: 'Dragon', detail: '1d6 + dé bonus ≥ 6', state: 'Invaincu', chip: chip('bad') }
+      ],
+      feed: [
+        { time: '14:10', text: 'Kaïto arrive à l’intersection 44 et choisit le chemin de gauche.' },
+        { time: '12:37', text: 'Sora tombe sur un Rocher : toute la zone Volcan recule de 5.' },
+        { time: '10:05', text: 'Pépin fait un double (3 + 3) et relance gratuitement.' },
+        { time: '09:20', text: 'Tako glisse de 3 cases en case 9.' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

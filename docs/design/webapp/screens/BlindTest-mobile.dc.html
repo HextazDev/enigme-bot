@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Blind Test — paliers 1 s / 3 s / 5 s</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #1A202C">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+      <div>
+        <div class="d" style="font-size: 22px; font-weight: 700; line-height: 1; letter-spacing: .03em">BLIND TEST</div>
+        <div style="font-size: 11px; color: #8A94A8">Énigme du lundi 7 déc.</div>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 4px; border-radius: 999px; background: #11161F; border: 1px solid #232B3A">
+      <span style="width: 26px; height: 26px; border-radius: 50%; background: #3B2F5C; display: grid; place-items: center; font-size: 10px; font-weight: 700">LU</span>
+      <span style="font-size: 13px; font-weight: 600">Lumen</span>
+    </div>
+  </header>
+
+  <div role="list" aria-label="Paliers" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 18px 18px 0">
+    <sc-for list="{{ tiers }}" as="t" hint-placeholder-count="3">
+      <div role="listitem" style="{{ t.style }}">
+        <div class="m" style="font-size: 18px; font-weight: 700">{{ t.len }}</div>
+        <div style="font-size: 11px; font-weight: 600">{{ t.reward }}</div>
+        <div style="font-size: 10px; margin-top: 2px">{{ t.state }}</div>
+      </div>
+    </sc-for>
+  </div>
+
+  <section style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 0 18px">
+    <button type="button" onClick="{{ play }}" aria-label="{{ playLabel }}" style="{{ playStyle }}">
+      <sc-if value="{{ notPlaying }}" hint-placeholder-val="{{ true }}"><svg width="44" height="44" viewBox="0 0 24 24" fill="#0A0D14" aria-hidden="true"><path d="M8 5l12 7-12 7z"></path></svg></sc-if>
+      <sc-if value="{{ playing }}" hint-placeholder-val="{{ false }}"><svg width="40" height="40" viewBox="0 0 24 24" fill="#0A0D14" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg></sc-if>
+    </button>
+    <div style="display: flex; align-items: center; gap: 3px; height: 44px; width: 100%" aria-hidden="true">
+      <sc-for list="{{ wave }}" as="w" hint-placeholder-count="40"><span style="{{ w }}"></span></sc-for>
+    </div>
+    <div style="font-size: 13px; color: #A3ADBF; text-align: center">{{ hint }}</div>
+  </section>
+
+  <sc-if value="{{ hasFeedback }}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="{{ feedbackStyle }}">{{ feedback }}</div>
+  </sc-if>
+
+  <sc-if value="{{ open }}" hint-placeholder-val="{{ true }}">
+    <div style="padding: 0 18px 12px; display: flex; flex-direction: column; gap: 10px">
+      <label for="bt-answer" style="font-size: 13px; font-weight: 600; color: #A3ADBF">Titre de l'œuvre</label>
+      <div style="display: flex; gap: 8px">
+        <input id="bt-answer" value="{{ answer }}" onChange="{{ type }}" placeholder="Ta réponse" autocomplete="off" style="flex: 1; min-width: 0; height: 52px; border-radius: 12px; border: 1px solid #2E3849; background: #11161F; color: #E8ECF4; padding: 0 14px; font: 500 16px Inter, sans-serif">
+        <button type="button" onClick="{{ submit }}" style="height: 52px; padding: 0 18px; border-radius: 12px; border: 0; background: #45C8FF; color: #04121A; font: 600 15px Inter, sans-serif; cursor: pointer">Valider</button>
+      </div>
+      <sc-if value="{{ canSkip }}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{ skip }}" style="height: 44px; border-radius: 12px; border: 1px solid #2E3849; background: transparent; color: #E8ECF4; font: 600 14px Inter, sans-serif; cursor: pointer">{{ skipLabel }}</button>
+      </sc-if>
+    </div>
+  </sc-if>
+  <sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
+    <div style="padding: 0 18px 12px">
+      <a href="BlindTest-resultat.dc.html" style="height: 52px; border-radius: 12px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; text-decoration: none">Voir mon résultat</a>
+    </div>
+  </sc-if>
+
+  <div style="padding: 6px 18px 22px; font-size: 11px; color: #8A94A8; text-align: center">Chaque erreur débloque le palier suivant · réponse vérifiée par le bot</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { stage: 0, playing: false, answer: '', feedback: '', won: false, lost: false, heard: false };
+  }
+  componentWillUnmount() { clearTimeout(this.t); }
+  norm(s) { return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
+  renderVals() {
+    const st = this.state;
+    const T = [{ len: '1 s', sec: 1, reward: '10 pièces' }, { len: '3 s', sec: 3, reward: '7 pièces' }, { len: '5 s', sec: 5, reward: '4 pièces' }];
+    const over = st.won || st.lost;
+    const tiers = T.map((t, i) => {
+      const cur = i === st.stage && !over;
+      const passed = i < st.stage || (over && i <= st.stage);
+      const won = st.won && i === st.stage;
+      let state = i > st.stage ? 'verrouillé' : cur ? 'en cours' : won ? 'trouvé' : 'raté';
+      const style = 'border-radius: 12px; padding: 10px 0; text-align: center; ' + (won ? 'background: rgba(61,214,140,.14); color: #3DD68C; box-shadow: inset 0 0 0 1px #1E5A3E' : cur ? 'background: rgba(180,140,255,.14); color: #C9AEFF; box-shadow: inset 0 0 0 1px #B48CFF' : passed ? 'background: #11161F; color: #6B7488' : 'border: 1px dashed #2E3849; color: #6B7488');
+      return { len: t.len, reward: t.reward, state, style };
+    });
+    const sec = T[st.stage].sec;
+    const wave = [];
+    const lit = Math.round((sec / 5) * 40);
+    for (let i = 0; i < 40; i++) {
+      const h = 8 + Math.round(Math.abs(Math.sin(i * 0.6) * 22 + Math.cos(i * 1.7) * 8));
+      wave.push('flex: 1; border-radius: 2px; height: ' + h + 'px; background: ' + (i < lit ? (st.playing ? '#B48CFF' : '#6E5A9E') : '#1E2533'));
+    }
+    const play = () => {
+      if (st.playing || over) return;
+      this.setState({ playing: true, heard: true });
+      clearTimeout(this.t);
+      this.t = setTimeout(() => this.setState({ playing: false }), sec * 1000);
+    };
+    const next = (msg) => {
+      if (st.stage < 2) this.setState({ stage: st.stage + 1, answer: '', feedback: msg, heard: false });
+      else this.setState({ lost: true, feedback: 'Raté pour aujourd’hui. La réponse tombe à 21:00.' });
+    };
+    const submit = () => {
+      const a = this.norm(st.answer);
+      if (!a) return;
+      if (a === 'nuitetoilee' || a === 'lanuitetoilee') this.setState({ won: true, feedback: 'Trouvé au palier ' + T[st.stage].len + ' : +' + T[st.stage].reward + '.' });
+      else next('Pas ça. Le palier ' + (T[st.stage + 1] ? T[st.stage + 1].len : '') + ' est débloqué.');
+    };
+    return {
+      tiers, wave,
+      playing: st.playing, notPlaying: !st.playing,
+      play,
+      playLabel: 'Écouter l’extrait de ' + T[st.stage].len,
+      playStyle: 'width: 112px; height: 112px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; background: ' + (over ? '#2E3849' : '#B48CFF') + '; box-shadow: 0 0 0 10px rgba(180,140,255,' + (st.playing ? '.22' : '.08') + ')',
+      hint: over ? 'Partie terminée.' : st.playing ? 'Écoute…' : (st.heard ? 'Réécoute autant que tu veux.' : 'Appuie pour écouter ' + T[st.stage].len + ' d’extrait.'),
+      open: !over, done: over,
+      answer: st.answer,
+      type: (e) => this.setState({ answer: e.target.value }),
+      submit,
+      canSkip: st.stage < 2,
+      skip: () => next('Palier ' + T[st.stage + 1].len + ' débloqué.'),
+      skipLabel: st.stage < 2 ? 'Je sèche : écouter ' + T[st.stage + 1].len + ' (' + T[st.stage + 1].reward + ')' : '',
+      hasFeedback: !!st.feedback,
+      feedback: st.feedback,
+      feedbackStyle: 'margin: 0 18px 12px; border-radius: 12px; padding: 10px 14px; font-size: 13px; font-weight: 600; text-align: center; ' + (st.won ? 'background: rgba(61,214,140,.12); color: #3DD68C' : 'background: #171D29; color: #FFB547')
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Back-office — Banque d'énigmes (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+.card{border-radius:14px;border:1px solid #232B3A;background:#11161F}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; overflow: hidden; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+  <header style="flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #1A202C; background: #0D1119">
+    <svg width="26" height="26" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+    <div style="flex: 1; min-width: 0"><div style="font-size: 11px; color: #8A94A8">Back-office</div><div style="font-size: 14px; font-weight: 600">Banque d'énigmes</div></div>
+    <span style="width: 34px; height: 34px; border-radius: 50%; background: #1E3550; display: grid; place-items: center; font-size: 11px; font-weight: 700">MJ</span>
+  </header>
+  <main style="flex: 1; min-height: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <h1 class="d" style="margin: 0; font-size: 30px; font-weight: 700; line-height: 1">ÉNIGMES</h1>
+      <a href="BO-EnigmeEditeur-mobile.dc.html" style="height: 40px; padding: 0 14px; border-radius: 10px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouvelle</a>
+    </div>
+    <div style="border-radius: 12px; border: 1px solid #5A4318; background: #17130B; padding: 10px 12px; display: flex; align-items: center; gap: 12px">
+      <span class="d" style="font-size: 36px; font-weight: 700; line-height: .9">4</span>
+      <div style="flex: 1"><div style="font-size: 12px; color: #A3ADBF">énigmes prêtes · 1re date vide <span style="color: #E8ECF4; font-weight: 600">mar. 8 déc.</span></div><div style="display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; margin-top: 6px" aria-hidden="true"><div style="height: 6px; border-radius: 2px; background: #FFB547"></div><div style="height: 6px; border-radius: 2px; background: #FFB547"></div><div style="height: 6px; border-radius: 2px; background: #FFB547"></div><div style="height: 6px; border-radius: 2px; background: #FFB547"></div><div style="height: 6px; border-radius: 2px; background: #2E2614"></div><div style="height: 6px; border-radius: 2px; background: #2E2614"></div><div style="height: 6px; border-radius: 2px; background: #1C2A20"></div><div style="height: 6px; border-radius: 2px; background: #1C2A20"></div><div style="height: 6px; border-radius: 2px; background: #1C2A20"></div><div style="height: 6px; border-radius: 2px; background: #1C2A20"></div></div></div>
+    </div>
+    <div role="tablist" aria-label="Vue" style="display: flex; padding: 3px; border-radius: 10px; background: #11161F; border: 1px solid #232B3A">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4"><button type="button" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="{{ t.style }}">{{ t.label }}</button></sc-for>
+    </div>
+
+    <sc-if value="{{ isAgenda }}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 4px">
+          <sc-for list="{{ days }}" as="d" hint-placeholder-count="8">
+            <button type="button" onClick="{{ d.pick }}" aria-pressed="{{ d.on }}" style="{{ d.style }}">
+              <span class="m" style="font-size: 11px; font-weight: 700; color: #A3ADBF">{{ d.dow }}</span>
+              <span class="d" style="font-size: 28px; font-weight: 700; line-height: 1">{{ d.n }}</span>
+              <span style="{{ d.dot }}"></span>
+            </button>
+          </sc-for>
+        </div>
+        <div style="{{ detail.box }}">
+          <div style="display: flex; justify-content: space-between; align-items: center"><span class="lbl">{{ detail.date }}</span><span style="{{ detail.chip }}">{{ detail.status }}</span></div>
+          <div style="font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: {{ detail.color }}">{{ detail.type }}</div>
+          <div class="d" style="font-size: 26px; font-weight: 700; line-height: 1.05">{{ detail.title }}</div>
+          <div style="font-size: 13px; color: #A3ADBF; line-height: 1.45">{{ detail.note }}</div>
+          <a href="BO-EnigmeEditeur-mobile.dc.html" style="margin-top: 4px; height: 44px; border-radius: 10px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; text-decoration: none">{{ detail.action }}</a>
+        </div>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isList }}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{ listItems }}" as="it" hint-placeholder-count="2">
+          <div class="card" style="padding: 12px 14px; display: flex; flex-direction: column; gap: 6px">
+            <div style="display: flex; justify-content: space-between"><span style="font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: {{ it.color }}">{{ it.type }}</span><span style="font-size: 11px; color: #8A94A8">{{ it.meta }}</span></div>
+            <div style="font-size: 15px; font-weight: 600">{{ it.title }}</div>
+            <div style="display: flex; gap: 8px"><a href="BO-EnigmeEditeur-mobile.dc.html" style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #2E3849; color: #E8ECF4; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; text-decoration: none">Ouvrir</a><button type="button" style="height: 36px; padding: 0 12px; border-radius: 8px; border: 0; background: rgba(61,214,140,.14); color: #3DD68C; font: 600 12px Inter, sans-serif">{{ it.cta }}</button></div>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+  </main>
+  <nav aria-label="Back-office" style="margin-top: auto; display: flex; border-top: 1px solid #1A202C; background: #0D1119; padding: 2px 4px 10px; flex: none">
+    <a href="BO-Accueil-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Supervision</a>
+    <a href="BO-Enigmes-mobile.dc.html" aria-current="page" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #45C8FF; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>Énigmes</a>
+    <a href="BO-SeasonConfig-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>Saison</a>
+    <a href="BO-Samedi-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 21V4h11l-1 4h6v9h-9l1-4H4"></path></svg>Samedi</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'agenda', day: 1 };
+  }
+  renderVals() {
+    const st = this.state;
+    const col = { Texte: '#A3ADBF', Motus: '#45C8FF', 'Blind Test': '#B48CFF', Quiz: '#4FE0B0' };
+    const D = [
+      { dow: 'MAR', n: 1, type: 'Texte', title: 'La clé sans serrure', status: 'Terminée', k: 'done', note: 'Trouvée par 9 joueurs.' },
+      { dow: 'MER', n: 2, type: 'Motus', title: '6 lettres', status: 'En cours', k: 'active', note: '5 joueurs ont trouvé · indice 2 à 19:00.' },
+      { dow: 'JEU', n: 3, type: 'Texte', title: 'Quatre images, un mot', status: 'Programmée', k: 'plan', note: 'Révélation progressive : une image par indice.' },
+      { dow: 'VEN', n: 4, type: 'Texte', title: 'Le gardien de la côte', status: 'Programmée', k: 'plan', note: 'Énoncé + 3 indices.' },
+      { dow: 'SAM', n: 5, type: '', title: 'Événement du samedi', status: 'Pas d’énigme', k: 'we', note: 'Course de Yoshis, mode paris.' },
+      { dow: 'DIM', n: 6, type: '', title: 'Marché Noir', status: 'Pas d’énigme', k: 'we', note: 'Plateau ouvert, tour +1 à 11:00.' },
+      { dow: 'LUN', n: 7, type: 'Blind Test', title: 'Génériques des années 90', status: 'Programmée', k: 'plan', note: 'Paliers 1 s, 3 s et 5 s.' },
+      { dow: 'MAR', n: 8, type: '', title: 'Rien de prévu', status: 'À programmer', k: 'empty', note: 'Sans énigme, le bot pioche dans le stock (1 dispo).' },
+      { dow: 'MER', n: 9, type: '', title: 'Rien de prévu', status: 'À programmer', k: 'empty', note: 'Le stock sera vide.' }
+    ];
+    const dotC = { done: '#4A5468', active: '#45C8FF', plan: '#3DD68C', we: 'transparent', empty: '#FF6B6B' };
+    const days = D.map((d, i) => {
+      const on = i === st.day;
+      return {
+        dow: d.dow, n: d.n, on,
+        pick: () => this.setState({ day: i }),
+        dot: 'width: 8px; height: 8px; border-radius: 50%; background: ' + dotC[d.k],
+        style: 'flex: none; width: 58px; height: 86px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; color: #E8ECF4; font-family: Inter, sans-serif; ' + (on ? 'background: rgba(69,200,255,.10); border: 1px solid #45C8FF' : d.k === 'we' ? 'background: #0D1119; border: 1px solid #1A202C' : d.k === 'empty' ? 'background: transparent; border: 1px dashed #6A3030' : 'background: #11161F; border: 1px solid #232B3A')
+      };
+    });
+    const d = D[st.day];
+    const chipC = { done: 'background: #171D29; color: #8A94A8', active: 'background: rgba(69,200,255,.12); color: #45C8FF', plan: 'background: rgba(61,214,140,.12); color: #3DD68C', we: 'background: #171D29; color: #8A94A8', empty: 'background: rgba(255,107,107,.12); color: #FF8A8A' };
+    const detail = {
+      date: d.dow + '. ' + d.n + ' déc.', status: d.status, type: d.type || ' ', color: col[d.type] || '#8A94A8', title: d.title, note: d.note,
+      chip: 'height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; ' + chipC[d.k],
+      action: d.k === 'empty' ? 'Programmer une énigme' : d.k === 'we' ? 'Voir les samedis' : 'Ouvrir',
+      box: 'border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; ' + (d.k === 'empty' ? 'border: 1px dashed #6A3030; background: #140E10' : 'border: 1px solid #232B3A; background: #11161F')
+    };
+    const T = [['agenda', 'Agenda'], ['relire', 'À relire 2'], ['stock', 'Stock 1'], ['quiz', 'Quiz 38']];
+    const tabs = T.map(([id, label]) => ({ label, on: st.tab === id, pick: () => this.setState({ tab: id }), style: 'flex: 1; height: 34px; border-radius: 7px; border: 0; font: 600 12px Inter, sans-serif; cursor: pointer; ' + (st.tab === id ? 'background: #E8ECF4; color: #0A0D14' : 'background: transparent; color: #A3ADBF') }));
+    const L = {
+      relire: [{ type: 'Motus', title: '7 lettres · thème mer', meta: 'par Sel', cta: 'Mettre en stock' }, { type: 'Texte', title: 'Trois portes, un gardien', meta: 'par Brume', cta: 'Mettre en stock' }],
+      stock: [{ type: 'Texte', title: 'Le miroir menteur', meta: 'par Sel', cta: 'Au 8 déc.' }],
+      quiz: [{ type: 'Quiz', title: 'Géographie · 14 questions', meta: 'samedi', cta: 'Ajouter' }, { type: 'Quiz', title: 'Cinéma · 9 questions', meta: 'samedi', cta: 'Ajouter' }, { type: 'Quiz', title: 'Sciences · 15 questions', meta: 'samedi', cta: 'Ajouter' }]
+    };
+    const listItems = (L[st.tab] || []).map(it => Object.assign({ color: col[it.type] }, it));
+    return { tabs, days, detail, isAgenda: st.tab === 'agenda', isList: st.tab !== 'agenda', listItems };
+  }
+}
+</script>
+</body>
+</html>

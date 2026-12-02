@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Back-office — Nouvelle saison (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+.card{border-radius:14px;border:1px solid #232B3A;background:#11161F}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; overflow: hidden; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+  <header style="flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #1A202C; background: #0D1119">
+    <a href="BO-Accueil-mobile.dc.html" aria-label="Retour à la supervision" style="width: 40px; height: 40px; border-radius: 10px; border: 1px solid #232B3A; display: grid; place-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E8ECF4" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></a>
+    <div style="flex: 1"><div style="font-size: 11px; color: #8A94A8">Back-office</div><div style="font-size: 14px; font-weight: 600">Nouvelle saison</div></div>
+  </header>
+  <main style="flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px">
+      <sc-for list="{{ steps }}" as="s" hint-placeholder-count="4"><button type="button" onClick="{{ s.pick }}" aria-current="{{ s.current }}" style="{{ s.style }}"><span class="m" style="font-size: 10px">{{ s.num }}</span>{{ s.label }}</button></sc-for>
+    </div>
+    <sc-if value="{{ locked }}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: #17130B; border: 1px solid #5A4318; font-size: 12px; color: #C9D0DC"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFB547" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Saison 4 en cours : lancement verrouillé.</div>
+    </sc-if>
+
+    <sc-if value="{{ isMode }}" hint-placeholder-val="{{ true }}">
+      <div role="radiogroup" aria-label="Mode de jeu" style="display: flex; flex-direction: column; gap: 10px">
+        <sc-for list="{{ modes }}" as="m" hint-placeholder-count="2">
+          <button type="button" role="radio" aria-checked="{{ m.on }}" onClick="{{ m.pick }}" style="{{ m.style }}">
+            <span style="display: flex; justify-content: space-between; align-items: center; width: 100%"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="{{ m.dot }}"></span><span class="d" style="font-size: 26px; font-weight: 700; color: #E8ECF4">{{ m.name }}</span></span><span style="{{ m.radio }}"></span></span>
+            <span style="font-size: 13px; line-height: 1.45; color: #A3ADBF; text-align: left">{{ m.desc }}</span>
+          </button>
+        </sc-for>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isMap }}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 4px">
+          <div style="flex: none; width: 300px; border-radius: 14px; border: 1px solid #45C8FF; background: rgba(69,200,255,.06); padding: 12px; display: flex; flex-direction: column; gap: 8px">
+            <sc-if value="{{ mapImage }}" hint-placeholder-val="{{ true }}"><img src="/_blob/e2e8cf060ac55990d4556557d4cb9fb5" alt="Aperçu de la map Night Sky" style="display: block; width: 100%; height: 150px; object-fit: cover; border-radius: 10px"></sc-if>
+            <sc-if value="{{ mapIsland }}" hint-placeholder-val="{{ false }}"><span style="display: flex; flex-direction: column; justify-content: center; gap: 8px; height: 150px; border-radius: 10px; background: #0D1A17; padding: 14px" aria-hidden="true"><span style="display: flex; gap: 3px; height: 14px"><span style="flex: 30; border-radius: 4px; background: #2B5560"></span><span style="flex: 20; border-radius: 4px; background: #6A3A26"></span><span style="flex: 23; border-radius: 4px; background: #3A4250"></span><span style="width: 14px; border-radius: 4px; background: #FF6B6B"></span></span><span style="font-size: 11px; color: #8A94A8">Plage · Volcan · Sommet · Dragon</span></span></sc-if>
+            <span class="d" style="font-size: 22px; font-weight: 700">{{ mapName }}</span>
+            <span style="font-size: 12px; color: #A3ADBF">{{ mapFacts }}</span>
+          </div>
+          <div style="flex: none; width: 200px; border-radius: 14px; border: 1px dashed #2E3849; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 14px; text-align: center; font-size: 12px; color: #8A94A8">Autres maps<br>dès qu'elles sont ajoutées au code</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px"><span style="font-size: 13px; font-weight: 600">Variante</span><span style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #45C8FF; background: rgba(69,200,255,.08); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center">Standard</span><span style="font-size: 11px; color: #8A94A8">seule disponible</span></div>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isRules }}" hint-placeholder-val="{{ false }}">
+      <div role="radiogroup" aria-label="Preset" style="display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{ presets }}" as="p" hint-placeholder-count="3">
+          <button type="button" role="radio" aria-checked="{{ p.on }}" onClick="{{ p.pick }}" style="{{ p.style }}">
+            <span style="display: flex; justify-content: space-between; align-items: center; width: 100%"><span class="d" style="font-size: 24px; font-weight: 700; color: #E8ECF4">{{ p.name }}</span><span style="{{ p.radio }}"></span></span>
+            <span style="font-size: 12px; color: #A3ADBF; text-align: left">{{ p.line }}</span>
+          </button>
+        </sc-for>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isLaunch }}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div class="card" style="padding: 2px 14px">
+          <sc-for list="{{ recap }}" as="r" hint-placeholder-count="4"><div style="display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #1A202C; font-size: 14px"><span style="color: #A3ADBF">{{ r.k }}</span><span style="font-weight: 600">{{ r.v }}</span></div></sc-for>
+        </div>
+        <sc-if value="{{ locked }}" hint-placeholder-val="{{ true }}">
+          <div style="border-radius: 14px; border: 1px solid #5A4318; background: #17130B; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+            <span style="font-size: 14px; font-weight: 600">Lancement verrouillé</span>
+            <span style="font-size: 13px; line-height: 1.5; color: #A3ADBF">On ne change ni de mode ni de map pendant une saison. Ta préparation est gardée jusqu'à la fin de la saison 4.</span>
+          </div>
+        </sc-if>
+        <sc-if value="{{ ready }}" hint-placeholder-val="{{ false }}">
+          <div style="border-radius: 14px; border: 1px solid #1E5A3E; background: #0E1A14; padding: 14px; font-size: 13px; line-height: 1.5; color: #C9D0DC">Aucune saison en cours. Les joueurs repartent de zéro.</div>
+        </sc-if>
+      </div>
+    </sc-if>
+  </main>
+  <div style="flex: none; display: flex; gap: 8px; padding: 10px 16px 16px; border-top: 1px solid #1A202C; background: #0D1119">
+    <button type="button" onClick="{{ back }}" style="flex: 1; height: 50px; border-radius: 12px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font: 600 14px Inter, sans-serif">Retour</button>
+    <button type="button" onClick="{{ next }}" style="{{ nextStyle }}">{{ nextLabel }}</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"saisonEnCours":{"editor":"boolean","default":true},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: 0, mode: 'mario_party', preset: 'standard' };
+  }
+  renderVals() {
+    const st = this.state;
+    const locked = this.props.saisonEnCours ?? true;
+    const M = {
+      mario_party: { name: 'Mario Party', color: '#B48CFF', desc: 'Dés, boutique, Étoiles. 58 cases.', map: 'Night Sky', facts: '58 cases · 2 zones bonus à clé', img: true },
+      ile_defis: { name: 'L’Île aux défis', color: '#4FE0B0', desc: 'Course de 73 cases jusqu’au Dragon.', map: 'Board Game Island', facts: '73 cases · Plage, Volcan, Sommet', img: false }
+    };
+    const P = { standard: ['Standard', '30 tours', 'Étoile 20 pièces'], turbo: ['Turbo', '15 tours', 'Étoile 15 pièces'], chaos: ['Chaos', '25 tours', '3 étoiles bonus'] };
+    const radio = on => 'width: 20px; height: 20px; flex: none; border-radius: 50%; ' + (on ? 'border: 6px solid #45C8FF; background: #0A0D14' : 'border: 2px solid #4A5468');
+    const card = on => 'display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border-radius: 14px; cursor: pointer; font-family: Inter, sans-serif; ' + (on ? 'background: rgba(69,200,255,.06); border: 1px solid #45C8FF' : 'background: #11161F; border: 1px solid #232B3A');
+    const L = ['Mode', 'Map', 'Règles', 'Lancer'];
+    const m = M[st.mode], last = st.step === 3;
+    return {
+      steps: L.map((label, i) => ({ label, num: '0' + (i + 1), current: i === st.step ? 'step' : 'false', pick: () => { if (i <= st.step) this.setState({ step: i }); },
+        style: 'height: 44px; border-radius: 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font: 600 12px Inter, sans-serif; cursor: pointer; ' + (i === st.step ? 'background: #171D29; color: #E8ECF4; border: 1px solid #45C8FF' : i < st.step ? 'background: transparent; color: #3DD68C; border: 1px solid #1E5A3E' : 'background: transparent; color: #8A94A8; border: 1px solid #232B3A') })),
+      locked, ready: !locked,
+      isMode: st.step === 0, isMap: st.step === 1, isRules: st.step === 2, isLaunch: last,
+      modes: Object.keys(M).map(id => ({ name: M[id].name, desc: M[id].desc, on: id === st.mode, pick: () => this.setState({ mode: id }), dot: 'width: 10px; height: 10px; border-radius: 3px; background: ' + M[id].color, style: card(id === st.mode), radio: radio(id === st.mode) })),
+      mapName: m.map, mapFacts: m.facts, mapImage: m.img, mapIsland: !m.img,
+      presets: Object.keys(P).map(id => ({ name: P[id][0], line: (st.mode === 'ile_defis' ? 'Limite ' : '') + P[id][1] + (st.mode === 'ile_defis' ? ' · fin au Dragon' : ' · ' + P[id][2]), on: id === st.preset, pick: () => this.setState({ preset: id }), style: card(id === st.preset), radio: radio(id === st.preset) })),
+      recap: [{ k: 'Mode', v: m.name }, { k: 'Map', v: m.map }, { k: 'Variante', v: 'Standard' }, { k: 'Preset', v: P[st.preset][0] + ' · ' + P[st.preset][1] }],
+      back: () => { if (st.step > 0) this.setState({ step: st.step - 1 }); },
+      next: () => { if (!last) this.setState({ step: st.step + 1 }); },
+      nextLabel: last ? (locked ? 'Verrouillé' : 'Lancer la saison 5') : 'Suivant : ' + L[st.step + 1],
+      nextStyle: 'flex: 2; height: 50px; border-radius: 12px; border: 0; font: 600 15px Inter, sans-serif; ' + (last && locked ? 'background: #1A202C; color: #6B7488; cursor: not-allowed' : 'background: #45C8FF; color: #04121A; cursor: pointer')
+    };
+  }
+}
+</script>
+</body>
+</html>

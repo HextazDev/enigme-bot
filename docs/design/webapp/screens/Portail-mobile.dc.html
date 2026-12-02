@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Portail — Saison en cours (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 2160px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #1A202C">
+    <a href="#" style="display: flex; align-items: center; gap: 9px; text-decoration: none; color: #E8ECF4">
+      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+      <span class="d" style="font-size: 22px; font-weight: 700; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></span>
+    </a>
+    <button type="button" aria-label="Ouvrir le menu" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #232B3A; background: #11161F; display: grid; place-items: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#E8ECF4" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg></button>
+  </header>
+
+  <section style="padding: 26px 18px 22px; display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+      <span style="display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid #2E3849; font-size: 12px; font-weight: 600"><span style="width: 8px; height: 8px; border-radius: 2px; background: #B48CFF"></span>Mario Party · Night Sky</span>
+      <span style="display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: #171D29; font-size: 12px; font-weight: 600; color: #A3ADBF">Saison 4</span>
+    </div>
+    <div style="display: flex; align-items: flex-end; justify-content: space-between">
+      <div>
+        <div class="lbl">Tour</div>
+        <div class="d" style="font-size: 88px; font-weight: 700; line-height: .85; margin-top: 6px">18<span style="font-size: 40px; color: #8A94A8">/30</span></div>
+      </div>
+      <div style="text-align: right; padding-bottom: 6px">
+        <div class="d" style="font-size: 28px; font-weight: 600; line-height: 1">12</div>
+        <div style="font-size: 12px; color: #8A94A8">tours restants</div>
+      </div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 2px" aria-hidden="true">
+      <sc-for list="{{ ticks }}" as="t" hint-placeholder-count="30"><div style="{{ t.style }}"></div></sc-for>
+    </div>
+  </section>
+
+  <section style="padding: 0 18px 26px">
+    <sc-if value="{{ isEnigme }}" hint-placeholder-val="{{ true }}">
+      <div style="border-radius: 16px; border: 1px solid #1F4A5E; background: #0E1B25; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: rgba(255,107,107,.12); color: #FF8A8A; font-size: 12px; font-weight: 600"><span style="width: 7px; height: 7px; border-radius: 50%; background: #FF6B6B"></span>Énigme en cours</span>
+          <span style="font-size: 12px; color: #8A94A8">Plateau verrouillé</span>
+        </div>
+        <div>
+          <div style="font-size: 13px; color: #A3ADBF">Indice 2 dans</div>
+          <div class="m" style="font-size: 40px; font-weight: 700; color: #45C8FF; line-height: 1.1">00:42:10</div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px">
+          <div style="border-radius: 8px; background: #45C8FF; color: #04121A; padding: 8px 0; text-align: center"><div class="m" style="font-size: 12px; font-weight: 700">17h</div><div style="font-size: 10px; font-weight: 600">10 pièces</div></div>
+          <div style="border-radius: 8px; border: 1px solid #45C8FF; color: #45C8FF; padding: 8px 0; text-align: center"><div class="m" style="font-size: 12px; font-weight: 700">18h</div><div style="font-size: 10px; font-weight: 600">7 pièces</div></div>
+          <div style="border-radius: 8px; border: 1px solid #232B3A; color: #A3ADBF; padding: 8px 0; text-align: center"><div class="m" style="font-size: 12px; font-weight: 700">19h</div><div style="font-size: 10px">4 pièces</div></div>
+          <div style="border-radius: 8px; border: 1px solid #232B3A; color: #A3ADBF; padding: 8px 0; text-align: center"><div class="m" style="font-size: 12px; font-weight: 700">20h</div><div style="font-size: 10px">2 pièces</div></div>
+        </div>
+        <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #A3ADBF">Réponds sur Discord avec <span class="m" style="color: #E8ECF4">/deviner</span>. Plus tu trouves tôt, plus ça rapporte. Clôture à 21:00.</p>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isPlateau }}" hint-placeholder-val="{{ false }}">
+      <div style="border-radius: 16px; border: 1px solid #232B3A; background: #11161F; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: rgba(61,214,140,.12); color: #3DD68C; font-size: 12px; font-weight: 600"><span style="width: 7px; height: 7px; border-radius: 50%; background: #3DD68C"></span>Plateau ouvert</span>
+          <span style="font-size: 12px; color: #8A94A8">Ferme à 17:00</span>
+        </div>
+        <div>
+          <div style="font-size: 13px; color: #A3ADBF">Prochaine énigme dans</div>
+          <div class="m" style="font-size: 40px; font-weight: 700; color: #45C8FF; line-height: 1.1">06:45:12</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; justify-content: space-between; font-size: 13px"><span style="color: #A3ADBF">Ont lancé leur dé</span><span style="font-weight: 600">11 / 14</span></div>
+          <div style="height: 6px; border-radius: 6px; background: #232B3A"><div style="width: 78%; height: 6px; border-radius: 6px; background: #3DD68C"></div></div>
+        </div>
+        <a href="#" style="height: 44px; border-radius: 10px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; text-decoration: none">Lancer mon dé sur Discord</a>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isSamedi }}" hint-placeholder-val="{{ false }}">
+      <div style="border-radius: 16px; border: 1px solid #4A3B1A; background: #18140C; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: rgba(244,193,82,.14); color: #F4C152; font-size: 12px; font-weight: 600">Événement du samedi</span>
+          <span style="font-size: 12px; color: #8A94A8">Pas de dé aujourd'hui</span>
+        </div>
+        <div class="d" style="font-size: 34px; font-weight: 700; line-height: 1">COURSE DE YOSHIS</div>
+        <div style="display: flex; gap: 18px">
+          <div><div style="font-size: 12px; color: #8A94A8">Paris ouverts encore</div><div class="m" style="font-size: 26px; font-weight: 700; color: #F4C152">04:12:55</div></div>
+          <div><div style="font-size: 12px; color: #8A94A8">Pot actuel</div><div class="d" style="font-size: 28px; font-weight: 700">142 <span style="font-size: 16px; color: #A3ADBF">pièces</span></div></div>
+        </div>
+        <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #A3ADBF">Mise de 3 à 30 pièces sur Discord. À 21:00, les parieurs du gagnant se partagent le pot.</p>
+      </div>
+    </sc-if>
+  </section>
+
+  <section style="padding: 0 18px 26px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <h2 class="d" style="margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .02em">CLASSEMENT</h2>
+      <div role="group" aria-label="Trier le classement" style="display: flex; padding: 3px; border-radius: 10px; background: #11161F; border: 1px solid #232B3A">
+        <button type="button" onClick="{{ sortStars }}" aria-pressed="{{ byStars }}" style="{{ starsBtn }}">Étoiles</button>
+        <button type="button" onClick="{{ sortCoins }}" aria-pressed="{{ byCoins }}" style="{{ coinsBtn }}">Pièces</button>
+      </div>
+    </div>
+    <div style="border-radius: 16px; border: 1px solid #232B3A; background: #11161F; overflow: hidden">
+      <sc-for list="{{ rows }}" as="r" hint-placeholder-count="8">
+        <div style="{{ r.rowStyle }}">
+          <span class="d" style="{{ r.rankStyle }}">{{ r.rank }}</span>
+          <span style="{{ r.avatarStyle }}">{{ r.initials }}</span>
+          <div style="flex: 1; min-width: 0">
+            <div style="font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.name }}</div>
+            <div style="display: flex; align-items: center; gap: 6px; margin-top: 3px">
+              <sc-if value="{{ r.played }}" hint-placeholder-val="{{ true }}"><span style="font-size: 11px; font-weight: 600; color: #3DD68C">A joué</span></sc-if>
+              <sc-if value="{{ r.toPlay }}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; font-weight: 600; color: #45C8FF">À jouer</span></sc-if>
+              <sc-if value="{{ r.delta }}" hint-placeholder-val="{{ false }}"><span style="{{ r.deltaStyle }}">{{ r.deltaText }}</span></sc-if>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px; width: 50px; justify-content: flex-end">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#F4C152"></path></svg>
+            <span class="d" style="font-size: 26px; font-weight: 700; color: #F4C152; line-height: 1">{{ r.stars }}</span>
+          </div>
+          <div style="width: 46px; text-align: right"><span class="d" style="font-size: 20px; font-weight: 600; color: #E8ECF4">{{ r.coins }}</span><div style="font-size: 10px; color: #8A94A8; margin-top: -2px">pièces</div></div>
+        </div>
+      </sc-for>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: #0D1119; border-top: 1px solid #232B3A">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A94A8" stroke-width="2.2" aria-hidden="true"><path d="M5 20V10a7 7 0 0 1 14 0v10l-2.5-2-2.3 2-2.2-2-2.2 2-2.3-2z"></path></svg>
+        <span class="lbl">Fantômes · hors podium</span>
+      </div>
+      <sc-for list="{{ ghosts }}" as="g" hint-placeholder-count="2">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid #1A202C">
+          <span style="width: 22px"></span>
+          <span style="width: 36px; height: 36px; border-radius: 50%; border: 2px dashed #4A5468; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #8A94A8">{{ g.initials }}</span>
+          <div style="flex: 1; font-size: 14px; color: #A3ADBF">{{ g.name }}<div style="font-size: 11px; color: #8A94A8">Fantôme depuis le tour {{ g.since }}</div></div>
+          <span class="d" style="font-size: 20px; font-weight: 600; color: #A3ADBF">{{ g.stars }} ★</span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <section style="padding: 0 18px 26px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; justify-content: space-between; align-items: baseline">
+      <h2 class="d" style="margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .02em">PLATEAU</h2>
+      <span style="font-size: 12px; color: #8A94A8">mis à jour à 14:32</span>
+    </div>
+    <div style="border-radius: 16px; overflow: hidden; border: 1px solid #232B3A; position: relative">
+      <img src="/_blob/e2e8cf060ac55990d4556557d4cb9fb5" alt="Plateau Night Sky avec la position des joueurs" style="display: block; width: 100%; height: 200px; object-fit: cover">
+      <div style="position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(10,13,20,.86); font-size: 12px; font-weight: 600">
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#F4C152"></path></svg>Étoile en case 52
+      </div>
+    </div>
+  </section>
+
+  <section style="padding: 0 18px 26px; display: flex; flex-direction: column; gap: 14px">
+    <h2 class="d" style="margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .02em">RÈGLES DE LA SAISON</h2>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+      <div style="border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 14px"><div class="lbl">Preset</div><div style="font-weight: 600; margin-top: 6px">Standard</div></div>
+      <div style="border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 14px"><div class="lbl">Prix de l'Étoile</div><div style="font-weight: 600; margin-top: 6px">20 pièces</div></div>
+      <div style="border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 14px"><div class="lbl">Inventaire</div><div style="font-weight: 600; margin-top: 6px">3 objets max</div></div>
+      <div style="border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 14px"><div class="lbl">Fantôme après</div><div style="font-weight: 600; margin-top: 6px">3 tours sans jouer</div></div>
+    </div>
+    <div style="border-radius: 16px; border: 1px solid #232B3A; background: #11161F">
+      <button type="button" onClick="{{ toggleShop }}" aria-expanded="{{ shopOpen }}" style="width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; background: transparent; border: 0; color: #E8ECF4; font: 600 14px Inter, sans-serif; cursor: pointer">
+        <span>Objets de la boutique <span style="color: #8A94A8; font-weight: 500">· 8 actifs</span></span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#A3ADBF" stroke-width="2" aria-hidden="true" style="{{ chevron }}"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <sc-if value="{{ shopOpen }}" hint-placeholder-val="{{ true }}">
+        <div style="border-top: 1px solid #232B3A">
+          <sc-for list="{{ items }}" as="it" hint-placeholder-count="8">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 16px; border-bottom: 1px solid #1A202C">
+              <div style="min-width: 0"><div style="font-size: 14px; font-weight: 600">{{ it.name }}</div><div style="font-size: 12px; color: #8A94A8">{{ it.effect }}</div></div>
+              <span class="d" style="font-size: 18px; font-weight: 600; white-space: nowrap">{{ it.price }}</span>
+            </div>
+          </sc-for>
+          <div style="padding: 12px 16px; font-size: 12px; color: #8A94A8">Le dimanche, la boutique devient le Marché Noir : Dé Triple, Tuyau Doré, Piège à Étoile, packs promo.</div>
+        </div>
+      </sc-if>
+    </div>
+  </section>
+
+  <footer style="margin-top: auto; padding: 24px 18px 32px; border-top: 1px solid #1A202C; display: flex; flex-direction: column; gap: 14px">
+    <nav aria-label="Liens du portail" style="display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; font-weight: 600">
+      <a href="HallOfFame-mobile.dc.html" style="text-decoration: none">Hall of Fame</a>
+      <a href="FicheJoueur-mobile.dc.html" style="text-decoration: none">Ma fiche</a>
+      <a href="#" style="text-decoration: none">Rejoindre le Discord</a>
+    </nav>
+    <div style="font-size: 12px; color: #8A94A8">Le jeu se joue sur Discord. Ici, tu suis la partie.</div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"moment":{"editor":"enum","options":["enigme","plateau","samedi"],"default":"enigme"},"$preview":{"width":390,"height":2160}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sort: 'stars', shopOpen: false };
+  }
+  renderVals() {
+    const moment = this.props.moment ?? 'enigme';
+    const players = [
+      { name: 'Lumen', stars: 7, coins: 48, played: true, delta: 1, bg: '#3B2F5C' },
+      { name: 'Brindille', stars: 6, coins: 71, played: false, delta: -1, bg: '#1F4A3A' },
+      { name: 'Kaïto', stars: 6, coins: 33, played: true, delta: 0, bg: '#4A2A2A' },
+      { name: 'Nox', stars: 5, coins: 90, played: true, delta: 2, bg: '#1E3550' },
+      { name: 'Pépin', stars: 5, coins: 22, played: false, delta: 0, bg: '#4A3F1E' },
+      { name: 'Sora', stars: 4, coins: 57, played: true, delta: -2, bg: '#2D2550' },
+      { name: 'Mirabelle', stars: 3, coins: 64, played: false, delta: 1, bg: '#4A2340' },
+      { name: 'Tako', stars: 3, coins: 18, played: true, delta: -1, bg: '#23404A' }
+    ];
+    const byStars = this.state.sort === 'stars';
+    const sorted = players.slice().sort((a, b) => byStars ? (b.stars - a.stars || b.coins - a.coins) : (b.coins - a.coins || b.stars - a.stars));
+    const rankColors = ['#F4C152', '#D5DBE6', '#E0A273'];
+    const rows = sorted.map((p, i) => {
+      const top = i < 3;
+      return {
+        rank: i + 1,
+        name: p.name,
+        initials: p.name.slice(0, 2).toUpperCase(),
+        stars: p.stars,
+        coins: p.coins,
+        played: p.played,
+        toPlay: !p.played,
+        delta: byStars && p.delta !== 0,
+        deltaText: p.delta > 0 ? '▲ ' + p.delta : '▼ ' + Math.abs(p.delta),
+        deltaStyle: 'font-size: 11px; font-weight: 600; color: ' + (p.delta > 0 ? '#3DD68C' : '#FF8A8A'),
+        rowStyle: 'display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #1A202C;' + (i === 0 ? ' background: linear-gradient(90deg, rgba(244,193,82,.10), rgba(244,193,82,0) 60%);' : ''),
+        rankStyle: 'width: 22px; font-size: ' + (top ? '28px' : '22px') + '; font-weight: 700; line-height: 1; color: ' + (top ? rankColors[i] : '#8A94A8'),
+        avatarStyle: 'width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: ' + p.bg + '; border: 2px solid ' + (i === 0 ? '#F4C152' : 'transparent')
+      };
+    });
+    const onBtn = 'height: 32px; padding: 0 12px; border-radius: 7px; border: 0; background: #E8ECF4; color: #0A0D14; font: 600 12px Inter, sans-serif; cursor: pointer';
+    const offBtn = 'height: 32px; padding: 0 12px; border-radius: 7px; border: 0; background: transparent; color: #A3ADBF; font: 600 12px Inter, sans-serif; cursor: pointer';
+    const ticks = [];
+    for (let i = 1; i <= 30; i++) {
+      ticks.push({ style: 'height: 8px; border-radius: 2px; background: ' + (i < 18 ? '#B48CFF' : i === 18 ? '#E8ECF4' : (i >= 26 ? '#2E2440' : '#232B3A')) });
+    }
+    return {
+      isEnigme: moment === 'enigme',
+      isPlateau: moment === 'plateau',
+      isSamedi: moment === 'samedi',
+      rows,
+      ticks,
+      ghosts: [
+        { name: 'Orage', initials: 'OR', stars: 1, since: 15 },
+        { name: 'Vesper', initials: 'VE', stars: 0, since: 9 }
+      ],
+      byStars,
+      byCoins: !byStars,
+      starsBtn: byStars ? onBtn : offBtn,
+      coinsBtn: byStars ? offBtn : onBtn,
+      sortStars: () => this.setState({ sort: 'stars' }),
+      sortCoins: () => this.setState({ sort: 'coins' }),
+      shopOpen: this.state.shopOpen,
+      toggleShop: () => this.setState({ shopOpen: !this.state.shopOpen }),
+      chevron: this.state.shopOpen ? 'transform: rotate(180deg)' : '',
+      items: [
+        { name: 'Champignon', effect: '+3 au prochain lancer', price: '5' },
+        { name: 'Piège à pièces', effect: 'Vole 10 pièces au suivant', price: '5' },
+        { name: 'Clé', effect: 'Ouvre une zone bonus', price: '5' },
+        { name: 'Tuyau', effect: 'Téléportation aléatoire', price: '8' },
+        { name: 'Dé pipé', effect: 'Choisis ton dé (1 à 10)', price: '10' },
+        { name: 'Double Dé', effect: 'Lancer de 2 à 20', price: '12' },
+        { name: 'Miroir', effect: 'Échange ta place avec un joueur', price: '15' },
+        { name: 'Sifflet', effect: "Déplace l'Étoile", price: '15' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

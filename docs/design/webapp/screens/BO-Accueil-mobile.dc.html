@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Back-office — Supervision (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+.card{border-radius:14px;border:1px solid #232B3A;background:#11161F}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; overflow: hidden; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+  <header style="flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #1A202C; background: #0D1119">
+    <svg width="26" height="26" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+    <div style="flex: 1; min-width: 0"><div style="font-size: 11px; color: #8A94A8">Back-office</div><div style="font-size: 14px; font-weight: 600">Supervision</div></div>
+    <span style="width: 34px; height: 34px; border-radius: 50%; background: #1E3550; display: grid; place-items: center; font-size: 11px; font-weight: 700">MJ</span>
+  </header>
+  <main style="flex: 1; min-height: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <div><div class="lbl">Mer. 2 déc. · 18:17</div><h1 class="d" style="margin: 2px 0 0; font-size: 30px; font-weight: 700; line-height: 1">SUPERVISION</h1></div>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(61,214,140,.12); color: #3DD68C; font-size: 12px; font-weight: 600"><span style="width: 7px; height: 7px; border-radius: 50%; background: #3DD68C"></span>Nominal</span>
+    </div>
+    <div style="display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 4px; scroll-snap-type: x mandatory"><div style="flex: none; width: 132px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 10px 12px"><div class="lbl">Tour</div><div class="d" style="font-size: 34px; font-weight: 700; line-height: 1; margin-top: 4px">18<span style="font-size: 18px; color: #8A94A8">/30</span></div><div style="font-size: 11px; color: #8A94A8">Mario Party</div></div><div style="flex: none; width: 132px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 10px 12px"><div class="lbl">Actifs</div><div class="d" style="font-size: 34px; font-weight: 700; line-height: 1; margin-top: 4px">14</div><div style="font-size: 11px; color: #8A94A8">2 fantômes</div></div><div style="flex: none; width: 132px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #5A4318; background: #17130B; padding: 10px 12px"><div class="lbl">Stock</div><div class="d" style="font-size: 34px; font-weight: 700; line-height: 1; margin-top: 4px">4</div><div style="font-size: 11px; color: #8A94A8">à compléter</div></div><div style="flex: none; width: 132px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 10px 12px"><div class="lbl">Trouvées</div><div class="d" style="font-size: 34px; font-weight: 700; line-height: 1; margin-top: 4px">5</div><div style="font-size: 11px; color: #8A94A8">Motus · 6 lettres</div></div></div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; justify-content: space-between"><span style="font-size: 13px; font-weight: 600">Planning du jour</span><span style="font-size: 11px; color: #8A94A8">glisse →</span></div>
+      <div style="display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 4px; scroll-snap-type: x mandatory"><div style="flex: none; width: 104px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #1E5A3E; background: rgba(61,214,140,.08); padding: 10px"><div class="m" style="font-size: 13px; font-weight: 700">15:00</div><div style="font-size: 13px; font-weight: 600; margin-top: 4px">Rappel</div><div style="font-size: 11px; font-weight: 600; color: #3DD68C; margin-top: 2px">Fait</div></div><div style="flex: none; width: 104px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #1E5A3E; background: rgba(61,214,140,.08); padding: 10px"><div class="m" style="font-size: 13px; font-weight: 700">17:00</div><div style="font-size: 13px; font-weight: 600; margin-top: 4px">Publication</div><div style="font-size: 11px; font-weight: 600; color: #3DD68C; margin-top: 2px">Fait</div></div><div style="flex: none; width: 104px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #1E5A3E; background: rgba(61,214,140,.08); padding: 10px"><div class="m" style="font-size: 13px; font-weight: 700">18:00</div><div style="font-size: 13px; font-weight: 600; margin-top: 4px">Indice 1</div><div style="font-size: 11px; font-weight: 600; color: #3DD68C; margin-top: 2px">Fait</div></div><div style="flex: none; width: 104px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #6A3030; background: rgba(255,107,107,.10); padding: 10px"><div class="m" style="font-size: 13px; font-weight: 700">19:00</div><div style="font-size: 13px; font-weight: 600; margin-top: 4px">Indice 2</div><div style="font-size: 11px; font-weight: 600; color: #FF8A8A; margin-top: 2px">dans 43 min</div></div><div style="flex: none; width: 104px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #1F4A5E; background: #11161F; padding: 10px"><div class="m" style="font-size: 13px; font-weight: 700">20:00</div><div style="font-size: 13px; font-weight: 600; margin-top: 4px">Indice 3</div><div style="font-size: 11px; font-weight: 600; color: #45C8FF; margin-top: 2px">Prévu</div></div><div style="flex: none; width: 104px; scroll-snap-align: start; border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 10px"><div class="m" style="font-size: 13px; font-weight: 700">21:00</div><div style="font-size: 13px; font-weight: 600; margin-top: 4px">Clôture</div><div style="font-size: 11px; font-weight: 600; color: #8A94A8; margin-top: 2px">Prévu</div></div></div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+      <div class="card" style="padding: 10px"><div style="font-size: 11px; color: #8A94A8">Verrou</div><div style="font-size: 14px; font-weight: 700; color: #3DD68C; margin-top: 2px">Libre</div></div>
+      <div class="card" style="padding: 10px"><div style="font-size: 11px; color: #8A94A8">Tâches</div><div style="font-size: 14px; font-weight: 700; margin-top: 2px">7 armées</div></div>
+      <div class="card" style="padding: 10px"><div style="font-size: 11px; color: #8A94A8">Sauvegarde</div><div class="m" style="font-size: 13px; font-weight: 700; margin-top: 2px">04:00</div></div>
+    </div>
+    <div class="card" style="padding: 8px 12px 4px"><div style="font-size: 13px; font-weight: 600; padding-bottom: 4px">Journal</div><div style="display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid #1A202C; font-size: 12px"><span class="m" style="color: #8A94A8">17:42</span><span style="color: #C9D0DC">Lumen trouve le Motus (4e)</span></div><div style="display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid #1A202C; font-size: 12px"><span class="m" style="color: #8A94A8">17:00</span><span style="color: #C9D0DC">Publication · tour 17 → 18</span></div><div style="display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid #1A202C; font-size: 12px"><span class="m" style="color: #8A94A8">14:32</span><span style="color: #C9D0DC">Nox achète une Étoile</span></div></div>
+    <a href="BO-NouvelleSaison-mobile.dc.html" style="margin-top: auto; height: 46px; border-radius: 10px; border: 1px solid #1F4A5E; background: #0E1B25; color: #E8ECF4; font-weight: 600; font-size: 13px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; text-decoration: none"><span style="display: inline-flex; align-items: center; gap: 8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#45C8FF" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 3l14 9-14 9z"></path></svg>Préparer la prochaine saison</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A94A8" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></a>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+      <button type="button" style="height: 46px; border-radius: 10px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font: 600 13px Inter, sans-serif">Reset cooldown</button>
+      <button type="button" style="height: 46px; border-radius: 10px; border: 1px solid #5A2626; background: transparent; color: #FF8A8A; font: 600 13px Inter, sans-serif">Terminer la saison</button>
+    </div>
+  </main>
+  <nav aria-label="Back-office" style="margin-top: auto; display: flex; border-top: 1px solid #1A202C; background: #0D1119; padding: 2px 4px 10px; flex: none">
+    <a href="BO-Accueil-mobile.dc.html" aria-current="page" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #45C8FF; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Supervision</a>
+    <a href="BO-Enigmes-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>Énigmes</a>
+    <a href="BO-SeasonConfig-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>Saison</a>
+    <a href="BO-Samedi-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 21V4h11l-1 4h6v9h-9l1-4H4"></path></svg>Samedi</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

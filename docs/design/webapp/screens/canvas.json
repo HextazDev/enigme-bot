@@ -1,0 +1,543 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-02T10:14:41Z"
+  },
+  "title": "Enigme Bot — Design de la WebApp compagnon",
+  "launch": {
+    "view": "canvas",
+    "page": "identite"
+  },
+  "pages": [
+    {
+      "id": "identite",
+      "name": "Identité"
+    },
+    {
+      "id": "portail",
+      "name": "Portail joueurs"
+    },
+    {
+      "id": "minijeu",
+      "name": "Mini-jeu (lien magique)"
+    },
+    {
+      "id": "backoffice",
+      "name": "Back-office MJ"
+    },
+    {
+      "id": "etats",
+      "name": "États & erreurs"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1780,
+      "title": "Identité — Salle des scores",
+      "page": "identite"
+    },
+    "Portail-mobile.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 2160,
+      "title": "Portail — Saison en cours (mobile)",
+      "page": "portail",
+      "is_interactive": true
+    },
+    "Portail-desktop.dc.html": {
+      "x": 470,
+      "y": 0,
+      "w": 1440,
+      "h": 1560,
+      "title": "Portail — Saison en cours (desktop)",
+      "page": "portail",
+      "expand": "fill"
+    },
+    "HallOfFame-mobile.dc.html": {
+      "x": 0,
+      "y": 2560,
+      "w": 390,
+      "h": 2000,
+      "title": "Hall of Fame (mobile)",
+      "page": "portail"
+    },
+    "HallOfFame-desktop.dc.html": {
+      "x": 470,
+      "y": 2560,
+      "w": 1440,
+      "h": 1640,
+      "title": "Hall of Fame (desktop)",
+      "page": "portail",
+      "expand": "fill"
+    },
+    "FicheJoueur-mobile.dc.html": {
+      "x": 1990,
+      "y": 2560,
+      "w": 390,
+      "h": 1720,
+      "title": "Fiche joueur (mobile)",
+      "page": "portail"
+    },
+    "Motus-mobile.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Motus — partie en cours",
+      "page": "minijeu",
+      "is_interactive": true
+    },
+    "Motus-resultat.dc.html": {
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Motus — résultat",
+      "page": "minijeu"
+    },
+    "Lien-expire.dc.html": {
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Lien magique expiré",
+      "page": "minijeu"
+    },
+    "BO-Accueil.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1180,
+      "title": "Back-office — Supervision",
+      "page": "backoffice",
+      "expand": "fill"
+    },
+    "BO-Enigmes.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1260,
+      "title": "Back-office — Banque d'énigmes",
+      "page": "backoffice",
+      "expand": "fill"
+    },
+    "BO-EnigmeEditeur.dc.html": {
+      "x": 0,
+      "y": 1640,
+      "w": 1440,
+      "h": 1220,
+      "title": "Back-office — Éditeur d'énigme",
+      "page": "backoffice",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "BO-SeasonConfig.dc.html": {
+      "x": 1520,
+      "y": 1640,
+      "w": 1440,
+      "h": 1560,
+      "title": "Back-office — Configuration de saison",
+      "page": "backoffice",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "BO-Samedi.dc.html": {
+      "x": 3040,
+      "y": 1640,
+      "w": 1440,
+      "h": 1180,
+      "title": "Back-office — Événements du samedi",
+      "page": "backoffice",
+      "expand": "fill"
+    },
+    "Portail-ile-mobile.dc.html": {
+      "x": 1990,
+      "y": 0,
+      "w": 390,
+      "h": 2000,
+      "title": "Portail — variante Île aux défis (mobile)",
+      "page": "portail"
+    },
+    "BO-Connexion.dc.html": {
+      "x": 0,
+      "y": 3600,
+      "w": 1440,
+      "h": 900,
+      "title": "Back-office — Connexion Discord",
+      "page": "backoffice",
+      "expand": "fill"
+    },
+    "BO-Concepteur.dc.html": {
+      "x": 1520,
+      "y": 3600,
+      "w": 1440,
+      "h": 1200,
+      "title": "Back-office — Vue Concepteur",
+      "page": "backoffice",
+      "expand": "fill"
+    },
+    "Portail-ile-desktop.dc.html": {
+      "x": 2460,
+      "y": 0,
+      "w": 1440,
+      "h": 1500,
+      "title": "Portail — variante Île aux défis (desktop)",
+      "page": "portail",
+      "expand": "fill"
+    },
+    "BlindTest-mobile.dc.html": {
+      "x": 0,
+      "y": 1244,
+      "w": 390,
+      "h": 844,
+      "title": "Blind Test — paliers 1 s / 3 s / 5 s",
+      "page": "minijeu",
+      "is_interactive": true
+    },
+    "BlindTest-resultat.dc.html": {
+      "x": 470,
+      "y": 1244,
+      "w": 390,
+      "h": 844,
+      "title": "Blind Test — résultat",
+      "page": "minijeu"
+    },
+    "QuizDuel-mobile.dc.html": {
+      "x": 0,
+      "y": 2488,
+      "w": 390,
+      "h": 844,
+      "title": "Duel de Quiz — question en cours",
+      "page": "minijeu",
+      "is_interactive": true
+    },
+    "QuizDuel-fin.dc.html": {
+      "x": 470,
+      "y": 2488,
+      "w": 390,
+      "h": 844,
+      "title": "Duel de Quiz — fin de manche",
+      "page": "minijeu"
+    },
+    "FicheJoueur-desktop.dc.html": {
+      "x": 2460,
+      "y": 2560,
+      "w": 1440,
+      "h": 1500,
+      "title": "Fiche joueur (desktop)",
+      "page": "portail",
+      "expand": "fill"
+    },
+    "Motus-desktop.dc.html": {
+      "x": 1410,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Motus (desktop)",
+      "page": "minijeu",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "BlindTest-desktop.dc.html": {
+      "x": 1410,
+      "y": 1244,
+      "w": 1440,
+      "h": 900,
+      "title": "Blind Test (desktop)",
+      "page": "minijeu",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "QuizArene-fin.dc.html": {
+      "x": 940,
+      "y": 2488,
+      "w": 390,
+      "h": 844,
+      "title": "Quiz tous contre tous — fin de manche",
+      "page": "minijeu"
+    },
+    "QuizDuel-desktop.dc.html": {
+      "x": 1410,
+      "y": 2488,
+      "w": 1440,
+      "h": 900,
+      "title": "Duel de Quiz (desktop)",
+      "page": "minijeu",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "BO-Connexion-mobile.dc.html": {
+      "x": 0,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Back-office — Connexion (mobile)",
+      "page": "backoffice"
+    },
+    "BO-Accueil-mobile.dc.html": {
+      "x": 470,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Back-office — Supervision (mobile)",
+      "page": "backoffice"
+    },
+    "BO-Enigmes-mobile.dc.html": {
+      "x": 940,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Back-office — Banque d'énigmes (mobile)",
+      "page": "backoffice",
+      "is_interactive": true
+    },
+    "BO-EnigmeEditeur-mobile.dc.html": {
+      "x": 1410,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Back-office — Éditeur d'énigme (mobile)",
+      "page": "backoffice",
+      "is_interactive": true
+    },
+    "BO-SeasonConfig-mobile.dc.html": {
+      "x": 1880,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Back-office — Configuration de saison (mobile)",
+      "page": "backoffice",
+      "is_interactive": true
+    },
+    "BO-Samedi-mobile.dc.html": {
+      "x": 2350,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Back-office — Événements du samedi (mobile)",
+      "page": "backoffice"
+    },
+    "BO-Concepteur-mobile.dc.html": {
+      "x": 2820,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Back-office — Vue Concepteur (mobile)",
+      "page": "backoffice"
+    },
+    "Motus-resultat-desktop.dc.html": {
+      "x": 2930,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Motus — résultat (desktop)",
+      "page": "minijeu",
+      "expand": "fill"
+    },
+    "Lien-expire-desktop.dc.html": {
+      "x": 4450,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Lien magique expiré (desktop)",
+      "page": "minijeu",
+      "expand": "fill"
+    },
+    "BlindTest-resultat-desktop.dc.html": {
+      "x": 2930,
+      "y": 1244,
+      "w": 1440,
+      "h": 900,
+      "title": "Blind Test — résultat (desktop)",
+      "page": "minijeu",
+      "expand": "fill"
+    },
+    "QuizDuel-fin-desktop.dc.html": {
+      "x": 2930,
+      "y": 2488,
+      "w": 1440,
+      "h": 900,
+      "title": "Duel de Quiz — fin de manche (desktop)",
+      "page": "minijeu",
+      "expand": "fill"
+    },
+    "QuizArene-fin-desktop.dc.html": {
+      "x": 4450,
+      "y": 2488,
+      "w": 1440,
+      "h": 900,
+      "title": "Quiz tous contre tous — fin (desktop)",
+      "page": "minijeu",
+      "expand": "fill"
+    },
+    "BO-NouvelleSaison.dc.html": {
+      "x": 3040,
+      "y": 3600,
+      "w": 1440,
+      "h": 900,
+      "title": "Back-office — Nouvelle saison (mode, map, règles)",
+      "page": "backoffice",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "BO-NouvelleSaison-mobile.dc.html": {
+      "x": 3290,
+      "y": 5200,
+      "w": 390,
+      "h": 844,
+      "title": "Back-office — Nouvelle saison (mobile)",
+      "page": "backoffice",
+      "is_interactive": true
+    },
+    "Etats-mobile.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "États — pas de saison, bot hors ligne, introuvable (mobile)",
+      "page": "etats"
+    },
+    "Etats-desktop.dc.html": {
+      "x": 470,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "États — pas de saison, bot hors ligne, introuvable (desktop)",
+      "page": "etats",
+      "expand": "fill"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Portail-mobile.dc.html",
+    "Portail-desktop.dc.html",
+    "HallOfFame-mobile.dc.html",
+    "HallOfFame-desktop.dc.html",
+    "FicheJoueur-mobile.dc.html",
+    "FicheJoueur-desktop.dc.html",
+    "Portail-ile-mobile.dc.html",
+    "Portail-ile-desktop.dc.html",
+    "Motus-mobile.dc.html",
+    "Motus-resultat.dc.html",
+    "Lien-expire.dc.html",
+    "Motus-desktop.dc.html",
+    "Motus-resultat-desktop.dc.html",
+    "Lien-expire-desktop.dc.html",
+    "BlindTest-mobile.dc.html",
+    "BlindTest-resultat.dc.html",
+    "BlindTest-desktop.dc.html",
+    "BlindTest-resultat-desktop.dc.html",
+    "QuizDuel-mobile.dc.html",
+    "QuizDuel-fin.dc.html",
+    "QuizArene-fin.dc.html",
+    "QuizDuel-desktop.dc.html",
+    "QuizDuel-fin-desktop.dc.html",
+    "QuizArene-fin-desktop.dc.html",
+    "BO-Accueil.dc.html",
+    "BO-Enigmes.dc.html",
+    "BO-EnigmeEditeur.dc.html",
+    "BO-SeasonConfig.dc.html",
+    "BO-Samedi.dc.html",
+    "BO-Connexion.dc.html",
+    "BO-Concepteur.dc.html",
+    "BO-NouvelleSaison.dc.html",
+    "BO-Connexion-mobile.dc.html",
+    "BO-Accueil-mobile.dc.html",
+    "BO-Enigmes-mobile.dc.html",
+    "BO-EnigmeEditeur-mobile.dc.html",
+    "BO-SeasonConfig-mobile.dc.html",
+    "BO-Samedi-mobile.dc.html",
+    "BO-Concepteur-mobile.dc.html",
+    "BO-NouvelleSaison-mobile.dc.html",
+    "Etats-mobile.dc.html",
+    "Etats-desktop.dc.html"
+  ],
+  "notes": {
+    "t_portail_saison": {
+      "x": 0,
+      "y": -300,
+      "text": "Saison en cours — mobile d'abord",
+      "kind": "title1",
+      "maxW": 3900,
+      "page": "portail"
+    },
+    "t_portail_hof": {
+      "x": 0,
+      "y": 2260,
+      "text": "Hall of Fame & palmarès",
+      "kind": "title1",
+      "maxW": 3900,
+      "page": "portail"
+    },
+    "t_minijeu": {
+      "x": 0,
+      "y": -300,
+      "text": "Motus (énigme du jour)",
+      "kind": "title1",
+      "maxW": 5890,
+      "page": "minijeu"
+    },
+    "t_bo_row1": {
+      "x": 0,
+      "y": -300,
+      "text": "Supervision & banque d'énigmes",
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "backoffice"
+    },
+    "t_bo_row2": {
+      "x": 0,
+      "y": 1340,
+      "text": "Éditeur, configuration de saison, samedi",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "backoffice"
+    },
+    "t_bo_row3": {
+      "x": 0,
+      "y": 3300,
+      "text": "Connexion, Concepteur & nouvelle saison",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "backoffice"
+    },
+    "t_blindtest": {
+      "x": 0,
+      "y": 944,
+      "text": "Blind Test (énigme du jour)",
+      "kind": "title1",
+      "maxW": 5890,
+      "page": "minijeu"
+    },
+    "t_quizduel": {
+      "x": 0,
+      "y": 2188,
+      "text": "Quiz du samedi : duel ou tous contre tous",
+      "kind": "title1",
+      "maxW": 5890,
+      "page": "minijeu"
+    },
+    "t_bo_row4": {
+      "x": 0,
+      "y": 4900,
+      "text": "Back-office sur mobile",
+      "kind": "title1",
+      "maxW": 3680,
+      "page": "backoffice"
+    },
+    "t_etats": {
+      "x": 0,
+      "y": -300,
+      "text": "États vides et erreurs du portail",
+      "kind": "title1",
+      "maxW": 1910,
+      "page": "etats"
+    }
+  },
+  "designSystems": []
+}

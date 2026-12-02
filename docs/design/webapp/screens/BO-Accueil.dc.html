@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Back-office — Supervision</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; min-height: 1180px; display: flex; flex-wrap: wrap">
+
+  <nav aria-label="Back-office" style="flex: 1 1 248px; max-width: 280px; min-width: 0; border-right: 1px solid #1A202C; background: #0D1119; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px">
+      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+      <div><div class="d" style="font-size: 20px; font-weight: 700; line-height: 1; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></div><div style="font-size: 11px; color: #8A94A8">Back-office</div></div>
+    </div>
+    <a href="BO-Accueil.dc.html" aria-current="page" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; background: #171D29; color: #E8ECF4; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Supervision</a>
+    <a href="BO-Enigmes.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>Banque d'énigmes<span style="margin-left: auto; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: rgba(255,181,71,.16); color: #FFB547; font-size: 11px; display: grid; place-items: center">4</span></a>
+    <a href="BO-SeasonConfig.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>Configuration de saison</a>
+    <a href="BO-Samedi.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 21V4h11l-1 4h6v9h-9l1-4H4"></path></svg>Événements du samedi</a>
+    <a href="BO-NouvelleSaison.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 3l14 9-14 9z"></path></svg>Nouvelle saison</a>
+    <div style="height: 1px; background: #1A202C; margin: 14px 8px"></div>
+    <a href="Portail-desktop.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"></path></svg>Portail public</a>
+    <div style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 8px; border-top: 1px solid #1A202C">
+      <span style="width: 34px; height: 34px; border-radius: 50%; background: #1E3550; display: grid; place-items: center; font-size: 12px; font-weight: 700">MJ</span>
+      <div style="min-width: 0"><div style="font-size: 13px; font-weight: 600">Maître du Jeu</div><div style="font-size: 11px; color: #8A94A8">Accès complet</div></div>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 28px 36px 48px; display: flex; flex-direction: column; gap: 22px">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+      <div>
+        <div class="lbl">Mercredi 2 déc. · 18:17</div>
+        <h1 class="d" style="margin: 6px 0 0; font-size: 44px; font-weight: 700; line-height: 1">SUPERVISION</h1>
+      </div>
+      <span style="display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: rgba(61,214,140,.12); color: #3DD68C; font-size: 13px; font-weight: 600"><span style="width: 8px; height: 8px; border-radius: 50%; background: #3DD68C"></span>Bot en ligne · tout est nominal</span>
+    </div>
+
+    <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px">
+      <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+        <div class="lbl">Saison 4 · Mario Party</div>
+        <div class="d" style="font-size: 48px; font-weight: 700; line-height: 1">18<span style="font-size: 24px; color: #8A94A8">/30</span></div>
+        <div style="height: 4px; border-radius: 4px; background: #232B3A"><div style="width: 60%; height: 4px; border-radius: 4px; background: #B48CFF"></div></div>
+      </div>
+      <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+        <div class="lbl">Joueurs</div>
+        <div class="d" style="font-size: 48px; font-weight: 700; line-height: 1">14<span style="font-size: 20px; color: #8A94A8"> actifs</span></div>
+        <div style="font-size: 12px; color: #A3ADBF">2 fantômes · 1 à 2 jours du seuil</div>
+      </div>
+      <div style="border-radius: 14px; border: 1px solid #5A4318; background: #17130B; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+        <div class="lbl" style="color: #D9A24A">Stock d'énigmes</div>
+        <div style="display: flex; align-items: center; gap: 10px"><span style="width: 14px; height: 14px; border-radius: 3px; background: #FFB547"></span><span class="d" style="font-size: 48px; font-weight: 700; line-height: 1">4</span></div>
+        <a href="BO-Enigmes.dc.html" style="font-size: 12px; font-weight: 600; text-decoration: none">Couvert jusqu'au lun. 7 déc. · Compléter</a>
+      </div>
+      <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+        <div class="lbl">Énigme du jour</div>
+        <div style="font-size: 16px; font-weight: 600">Motus · 6 lettres</div>
+        <div style="font-size: 12px; color: #A3ADBF">5 trouvées · 23 propositions · indice 2 à 19:00</div>
+      </div>
+    </section>
+
+    <section style="display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start">
+      <div style="flex: 2 1 460px; min-width: 0; border-radius: 14px; border: 1px solid #232B3A; background: #11161F">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid #232B3A">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 600">Planning du jour</h2>
+          <a href="BO-SeasonConfig.dc.html" style="font-size: 13px; font-weight: 600; text-decoration: none">Modifier le planning</a>
+        </div>
+        <ol style="list-style: none; margin: 0; padding: 8px 20px 12px">
+          <sc-for list="{{ steps }}" as="s" hint-placeholder-count="6">
+            <li style="display: flex; align-items: center; gap: 16px; padding: 11px 0; border-bottom: 1px solid #1A202C">
+              <span class="m" style="width: 48px; font-size: 13px; font-weight: 700; color: #E8ECF4">{{ s.time }}</span>
+              <span style="{{ s.dot }}"></span>
+              <div style="flex: 1; min-width: 0"><div style="font-size: 14px; font-weight: 600">{{ s.label }}</div><div style="font-size: 12px; color: #8A94A8">{{ s.detail }}</div></div>
+              <span style="{{ s.chip }}">{{ s.state }}</span>
+            </li>
+          </sc-for>
+        </ol>
+      </div>
+
+      <div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 6px 20px">
+          <h2 style="margin: 12px 0 6px; font-size: 15px; font-weight: 600">Système</h2>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-bottom: 1px solid #1A202C; font-size: 13px"><span style="color: #A3ADBF">Verrou de jeu</span><span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #3DD68C"><span style="width: 7px; height: 7px; border-radius: 50%; background: #3DD68C"></span>Libre</span></div>
+          <div style="display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #1A202C; font-size: 13px"><span style="color: #A3ADBF">Dernière opération</span><span class="m" style="font-size: 12px">14:32 · /jouer · 84 ms</span></div>
+          <div style="display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #1A202C; font-size: 13px"><span style="color: #A3ADBF">Tâches planifiées</span><span style="font-weight: 600">7 armées</span></div>
+          <div style="display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #1A202C; font-size: 13px"><span style="color: #A3ADBF">Dernière sauvegarde</span><span class="m" style="font-size: 12px">aujourd'hui 04:00</span></div>
+          <div style="display: flex; justify-content: space-between; padding: 11px 0; font-size: 13px"><span style="color: #A3ADBF">Bot en ligne depuis</span><span style="font-weight: 600">6 j 14 h</span></div>
+        </div>
+        <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+          <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Actions rapides</h2>
+          <button type="button" style="height: 44px; border-radius: 10px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font: 600 13px Inter, sans-serif; text-align: left; padding: 0 14px; cursor: pointer">Réinitialiser le cooldown d'un joueur</button>
+          <button type="button" style="height: 44px; border-radius: 10px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font: 600 13px Inter, sans-serif; text-align: left; padding: 0 14px; cursor: pointer">Changer le preset de saison</button>
+          <button type="button" style="height: 44px; border-radius: 10px; border: 1px solid #5A2626; background: transparent; color: #FF8A8A; font: 600 13px Inter, sans-serif; text-align: left; padding: 0 14px; cursor: pointer">Terminer la saison maintenant</button>
+        </div>
+      </div>
+    </section>
+
+    <section style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F">
+      <div style="padding: 16px 20px; border-bottom: 1px solid #232B3A; display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 15px; font-weight: 600">Journal récent</h2><span style="font-size: 12px; color: #8A94A8">dernières 24 h</span></div>
+      <div style="padding: 4px 20px 10px">
+        <sc-for list="{{ logs }}" as="l" hint-placeholder-count="4">
+          <div style="display: flex; gap: 14px; padding: 10px 0; border-bottom: 1px solid #1A202C; font-size: 13px">
+            <span class="m" style="width: 48px; color: #8A94A8; font-size: 12px">{{ l.time }}</span>
+            <span class="m" style="{{ l.tagStyle }}">{{ l.tag }}</span>
+            <span style="color: #C9D0DC">{{ l.text }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const chip = (kind) => {
+      const map = {
+        done: 'background: rgba(61,214,140,.12); color: #3DD68C',
+        now: 'background: rgba(255,107,107,.12); color: #FF8A8A',
+        next: 'background: rgba(69,200,255,.12); color: #45C8FF',
+        later: 'background: #171D29; color: #A3ADBF'
+      };
+      return 'height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; ' + map[kind];
+    };
+    const dot = (kind) => 'width: 10px; height: 10px; border-radius: 50%; flex: none; ' + (kind === 'done' ? 'background: #3DD68C' : kind === 'now' ? 'background: #FF6B6B; box-shadow: 0 0 0 4px rgba(255,107,107,.18)' : kind === 'next' ? 'border: 2px solid #45C8FF' : 'border: 2px solid #4A5468');
+    const step = (time, label, detail, kind, state) => ({ time, label, detail, state, chip: chip(kind), dot: dot(kind) });
+    const tag = c => 'width: 92px; font-size: 11px; font-weight: 700; color: ' + c;
+    return {
+      steps: [
+        step('15:00', 'Rappel de fin de tour', '6 messages privés envoyés', 'done', 'Fait'),
+        step('17:00', 'Publication de l’énigme', 'Motus · 6 lettres · plateau verrouillé · tour 18', 'done', 'Fait'),
+        step('18:00', 'Indice 1', 'Publié dans le salon énigme', 'done', 'Fait'),
+        step('19:00', 'Indice 2', 'dans 43 min', 'now', 'En cours'),
+        step('20:00', 'Indice 3', 'Programmé', 'next', 'Programmé'),
+        step('21:00', 'Clôture', 'Réponse, gagnants, réouverture du plateau', 'later', 'Programmé')
+      ],
+      logs: [
+        { time: '17:42', tag: '[GAME]', tagStyle: tag('#45C8FF'), text: 'Lumen trouve l’énigme (4e) · +10 pièces, Dé d’Or' },
+        { time: '17:00', tag: '[CRON]', tagStyle: tag('#B48CFF'), text: 'Publication 17h exécutée · tour 17 → 18' },
+        { time: '14:32', tag: '[GAME]', tagStyle: tag('#45C8FF'), text: 'Nox achète une Étoile (case 47)' },
+        { time: '09:03', tag: '[WARN]', tagStyle: tag('#FFB547'), text: 'Avatar indisponible pour 1 joueur · initiales affichées' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

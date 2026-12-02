@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>États du portail (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; overflow: hidden; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+  <header style="flex: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #1A202C">
+    <a href="Portail-mobile.dc.html" style="display: flex; align-items: center; gap: 9px; text-decoration: none; color: #E8ECF4"><svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg><span class="d" style="font-size: 22px; font-weight: 700; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></span></a>
+    <button type="button" aria-label="Ouvrir le menu" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #232B3A; background: #11161F; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#E8ECF4" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg></button>
+  </header>
+
+  <sc-if value="{{ isSans }}" hint-placeholder-val="{{ true }}">
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 0 24px">
+      <div class="lbl">Entre deux saisons</div>
+      <h1 class="d" style="margin: 0; font-size: 58px; font-weight: 700; line-height: .9">LE PLATEAU<br>SE REPOSE.</h1>
+      <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #A3ADBF">La saison 4 est terminée. Le MJ prépare la suivante : l'annonce tombera sur Discord.</p>
+      <div style="border-radius: 14px; border: 1px solid #4A3B1A; background: #16130C; padding: 14px; display: flex; align-items: center; gap: 12px">
+        <span style="width: 44px; height: 44px; border-radius: 50%; background: #3B2F5C; border: 2px solid #F4C152; display: grid; place-items: center; font-size: 13px; font-weight: 700">LU</span>
+        <div style="flex: 1"><div class="lbl" style="color: #C9A14A">Vainqueur saison 4</div><div style="font-size: 16px; font-weight: 600; margin-top: 2px">Lumen · 11 ★</div></div>
+      </div>
+      <a href="HallOfFame-mobile.dc.html" style="height: 50px; border-radius: 12px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; text-decoration: none">Voir le Hall of Fame</a>
+    </main>
+  </sc-if>
+  <sc-if value="{{ isOff }}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 18px; background: #17130B; border-bottom: 1px solid #5A4318; font-size: 12px; color: #C9D0DC"><span style="width: 8px; height: 8px; border-radius: 50%; background: #FFB547"></span>Données figées à 14:32 · le bot ne répond plus</div>
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 0 24px">
+      <div style="width: 80px; height: 80px; border-radius: 22px; border: 1px dashed #6A4A1A; display: grid; place-items: center"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#FFB547" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"></path><path d="M12 19h0"></path><path d="M3 3l18 18" stroke="#FF8A8A"></path></svg></div>
+      <h1 class="d" style="margin: 0; font-size: 56px; font-weight: 700; line-height: .9">LE BOT FAIT<br>UNE PAUSE.</h1>
+      <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #A3ADBF">Le classement affiché date de 14:32. Rien n'est perdu : la partie reprend toute seule dès que le bot revient.</p>
+      <button type="button" style="height: 50px; border-radius: 12px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font: 600 15px Inter, sans-serif">Réessayer</button>
+    </main>
+  </sc-if>
+  <sc-if value="{{ is404 }}" hint-placeholder-val="{{ false }}">
+    <main style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 0 24px">
+      <div class="d" style="font-size: 120px; font-weight: 700; line-height: .8; color: #232B3A">404</div>
+      <h1 class="d" style="margin: 0; font-size: 56px; font-weight: 700; line-height: .9">CETTE CASE<br>N'EXISTE PAS.</h1>
+      <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #A3ADBF">Le lien est peut-être faux, ou la page a changé de place.</p>
+      <a href="Portail-mobile.dc.html" style="height: 50px; border-radius: 12px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; text-decoration: none">Retour à la saison</a>
+    </main>
+  </sc-if>
+  <footer style="flex: none; padding: 16px 18px 24px; border-top: 1px solid #1A202C; display: flex; gap: 18px; font-size: 14px; font-weight: 600"><a href="HallOfFame-mobile.dc.html" style="text-decoration: none">Hall of Fame</a><a href="#" style="text-decoration: none">Rejoindre le Discord</a></footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"etat":{"editor":"enum","options":["sans_saison","hors_ligne","introuvable"],"default":"sans_saison"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const etat = this.props.etat ?? 'sans_saison';
+    return { isSans: etat === 'sans_saison', isOff: etat === 'hors_ligne', is404: etat === 'introuvable' };
+  }
+}
+</script>
+</body>
+</html>

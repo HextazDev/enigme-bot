@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Identité — Salle des scores</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 1440px; height: 1780px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; padding: 72px 80px; display: flex; flex-direction: column; gap: 56px">
+
+  <header style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid #232B3A; padding-bottom: 40px">
+    <div style="display: flex; align-items: center; gap: 22px">
+      <svg width="88" height="88" viewBox="0 0 40 40" role="img" aria-label="Logo Enigme Bot"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="2.6"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.4" fill="#F4C152"></circle></svg>
+      <div>
+        <div class="d" style="font-size: 72px; font-weight: 700; line-height: .9; letter-spacing: .02em">ENIGME<span style="color: #45C8FF">BOT</span></div>
+        <div class="lbl" style="margin-top: 10px">Identité visuelle · Salle des scores · v1</div>
+      </div>
+    </div>
+    <p style="margin: 0; max-width: 420px; font-size: 15px; line-height: 1.6; color: #A3ADBF">Une salle des scores la nuit : le classement est la star, l'or est réservé aux Étoiles, le cyan signale ce qui est vivant ou cliquable.</p>
+  </header>
+
+  <section style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px">
+    <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 24px">
+      <div class="lbl">Symbole</div>
+      <div style="display: flex; gap: 28px; align-items: center">
+        <svg width="72" height="72" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="2.6"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.4" fill="#F4C152"></circle></svg>
+        <svg width="44" height="44" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="#45C8FF"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#04121A" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#04121A"></circle></svg>
+        <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#E8ECF4" stroke-width="3.4"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.6" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.8" fill="#E8ECF4"></circle></svg>
+      </div>
+      <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #A3ADBF">Un dé dont l'unique point forme celui du point d'interrogation. Le point est or : la première Étoile du joueur.</p>
+    </div>
+    <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 24px">
+      <div class="lbl">Logotype</div>
+      <div style="display: flex; flex-direction: column; gap: 18px">
+        <div style="display: flex; align-items: center; gap: 12px">
+          <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="2.8"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.2" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.5" fill="#F4C152"></circle></svg>
+          <span class="d" style="font-size: 34px; font-weight: 700; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; background: #E8ECF4; border-radius: 10px; padding: 12px 16px; width: max-content">
+          <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#0A0D14" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#0A0D14" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#B07A0C"></circle></svg>
+          <span class="d" style="font-size: 26px; font-weight: 700; letter-spacing: .03em; color: #0A0D14">ENIGME<span style="color: #0B6E97">BOT</span></span>
+        </div>
+      </div>
+      <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #A3ADBF">Barlow Condensed Bold en capitales, « BOT » en cyan. Version claire réservée aux exports (aperçus Discord, PDF).</p>
+    </div>
+    <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 20px">
+      <div class="lbl">Accents de mode</div>
+      <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #A3ADBF">Une seule identité. Chaque mode n'apporte qu'une couleur, sur son badge et le liseré du tour.</p>
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: center; justify-content: space-between; border: 1px solid #232B3A; border-radius: 12px; padding: 14px 16px">
+          <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600"><span style="width: 10px; height: 10px; border-radius: 3px; background: #B48CFF"></span>Mario Party</span>
+          <span class="m" style="font-size: 12px; color: #8A94A8">#B48CFF</span>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; border: 1px solid #232B3A; border-radius: 12px; padding: 14px 16px">
+          <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600"><span style="width: 10px; height: 10px; border-radius: 3px; background: #4FE0B0"></span>L'Île aux défis</span>
+          <span class="m" style="font-size: 12px; color: #8A94A8">#4FE0B0</span>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; border: 1px dashed #2E3849; border-radius: 12px; padding: 14px 16px">
+          <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #8A94A8"><span style="width: 10px; height: 10px; border-radius: 3px; border: 1px dashed #8A94A8"></span>Prochain mode</span>
+          <span class="m" style="font-size: 12px; color: #8A94A8">1 couleur</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 20px">
+    <div class="lbl">Palette</div>
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px">
+      <div style="display: flex; flex-direction: column; gap: 10px"><div style="height: 96px; border-radius: 12px; background: #0A0D14; border: 1px solid #2E3849"></div><div style="font-size: 13px; font-weight: 600">Nuit</div><div class="m" style="font-size: 12px; color: #8A94A8">#0A0D14 · fond</div></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div style="height: 96px; border-radius: 12px; background: #11161F; border: 1px solid #2E3849"></div><div style="font-size: 13px; font-weight: 600">Tableau</div><div class="m" style="font-size: 12px; color: #8A94A8">#11161F · cartes</div></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div style="height: 96px; border-radius: 12px; background: #232B3A"></div><div style="font-size: 13px; font-weight: 600">Trait</div><div class="m" style="font-size: 12px; color: #8A94A8">#232B3A · lignes</div></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div style="height: 96px; border-radius: 12px; background: #E8ECF4"></div><div style="font-size: 13px; font-weight: 600">Craie</div><div class="m" style="font-size: 12px; color: #8A94A8">#E8ECF4 · texte</div></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div style="height: 96px; border-radius: 12px; background: #45C8FF"></div><div style="font-size: 13px; font-weight: 600">Signal</div><div class="m" style="font-size: 12px; color: #8A94A8">#45C8FF · live, actions</div></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div style="height: 96px; border-radius: 12px; background: #F4C152"></div><div style="font-size: 13px; font-weight: 600">Étoile</div><div class="m" style="font-size: 12px; color: #8A94A8">#F4C152 · étoiles seulement</div></div>
+    </div>
+    <div style="display: flex; gap: 12px; flex-wrap: wrap">
+      <span style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #232B3A; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #A3ADBF"><span style="width: 8px; height: 8px; border-radius: 50%; background: #3DD68C"></span>Succès #3DD68C</span>
+      <span style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #232B3A; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #A3ADBF"><span style="width: 8px; height: 8px; border-radius: 50%; background: #FFB547"></span>Vigilance #FFB547</span>
+      <span style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #232B3A; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #A3ADBF"><span style="width: 8px; height: 8px; border-radius: 50%; background: #FF6B6B"></span>Alerte #FF6B6B</span>
+      <span style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #232B3A; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #A3ADBF"><span style="width: 8px; height: 8px; border-radius: 50%; background: #A3ADBF"></span>Texte 2 #A3ADBF</span>
+      <span style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #232B3A; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #A3ADBF"><span style="width: 8px; height: 8px; border-radius: 50%; background: #8A94A8"></span>Texte 3 #8A94A8</span>
+    </div>
+  </section>
+
+  <section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+    <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 22px">
+      <div class="lbl">Typographie</div>
+      <div style="display: flex; align-items: baseline; gap: 20px; border-bottom: 1px solid #232B3A; padding-bottom: 18px">
+        <span class="d" style="font-size: 96px; font-weight: 700; line-height: .85">12</span>
+        <div><div style="font-size: 14px; font-weight: 600">Barlow Condensed</div><div style="font-size: 13px; color: #A3ADBF">Chiffres, rangs, titres. 600–700, capitales.</div></div>
+      </div>
+      <div style="display: flex; align-items: baseline; gap: 20px; border-bottom: 1px solid #232B3A; padding-bottom: 18px">
+        <span style="font-size: 30px; font-weight: 600">Ton tour, ton dé.</span>
+        <div><div style="font-size: 14px; font-weight: 600">Inter</div><div style="font-size: 13px; color: #A3ADBF">Texte courant et interface. 400–600.</div></div>
+      </div>
+      <div style="display: flex; align-items: baseline; gap: 20px">
+        <span class="m" style="font-size: 30px; font-weight: 700; color: #45C8FF">02:14:33</span>
+        <div><div style="font-size: 14px; font-weight: 600">JetBrains Mono</div><div style="font-size: 13px; color: #A3ADBF">Comptes à rebours, codes, horaires.</div></div>
+      </div>
+    </div>
+
+    <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 22px">
+      <div class="lbl">Commandes &amp; statuts</div>
+      <div style="display: flex; gap: 12px; flex-wrap: wrap">
+        <button type="button" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 0; background: #45C8FF; color: #04121A; font: 600 14px Inter, sans-serif; cursor: pointer">Jouer sur Discord</button>
+        <button type="button" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font: 600 14px Inter, sans-serif; cursor: pointer">Voir les règles</button>
+        <button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: transparent; color: #45C8FF; font: 600 14px Inter, sans-serif; cursor: pointer">Annuler</button>
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap">
+        <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(61,214,140,.12); color: #3DD68C; font-size: 12px; font-weight: 600"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>A joué</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(69,200,255,.12); color: #45C8FF; font-size: 12px; font-weight: 600"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"></rect><circle cx="12" cy="12" r="1.4" fill="currentColor"></circle></svg>À jouer</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px dashed #4A5468; color: #8A94A8; font-size: 12px; font-weight: 600"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 20V10a7 7 0 0 1 14 0v10l-2.5-2-2.3 2-2.2-2-2.2 2-2.3-2z"></path></svg>Fantôme</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(255,107,107,.12); color: #FF8A8A; font-size: 12px; font-weight: 600"><span style="width: 7px; height: 7px; border-radius: 50%; background: #FF6B6B"></span>En direct</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <label for="demo-input" style="font-size: 13px; font-weight: 600; color: #A3ADBF">Réponse principale</label>
+        <input id="demo-input" value="Le phare" style="height: 44px; border-radius: 10px; border: 1px solid #2E3849; background: #0A0D14; color: #E8ECF4; padding: 0 14px; font: 500 14px Inter, sans-serif">
+      </div>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 20px">
+    <div class="lbl">Signature : la ligne de classement</div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+      <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 16px; padding: 18px 22px; border-bottom: 1px solid #232B3A; background: linear-gradient(90deg, rgba(244,193,82,.10), rgba(244,193,82,0) 55%)">
+          <span class="d" style="width: 34px; font-size: 40px; font-weight: 700; color: #F4C152; line-height: 1">1</span>
+          <span style="width: 44px; height: 44px; border-radius: 50%; background: #3B2F5C; border: 2px solid #F4C152; display: grid; place-items: center; font-weight: 700; font-size: 15px">LM</span>
+          <div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 15px">Lumen</div><div style="font-size: 12px; color: #8A94A8">Case 41 · 3 objets</div></div>
+          <div style="display: flex; align-items: center; gap: 6px"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#F4C152"></path></svg><span class="d" style="font-size: 34px; font-weight: 700; color: #F4C152; line-height: 1">7</span></div>
+          <div style="display: flex; align-items: center; gap: 6px; width: 64px; justify-content: flex-end"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A3ADBF" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10"></path></svg><span class="d" style="font-size: 24px; font-weight: 600; color: #E8ECF4">48</span></div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 18px 22px; opacity: .72">
+          <span class="d" style="width: 34px; font-size: 32px; font-weight: 600; color: #8A94A8; line-height: 1">9</span>
+          <span style="width: 44px; height: 44px; border-radius: 50%; background: #1A202C; border: 2px dashed #4A5468; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: #8A94A8">OR</span>
+          <div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 15px; color: #A3ADBF">Orage</div><div style="font-size: 12px; color: #8A94A8">Fantôme depuis le tour 15</div></div>
+          <div style="display: flex; align-items: center; gap: 6px"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#8A94A8"></path></svg><span class="d" style="font-size: 34px; font-weight: 700; color: #A3ADBF; line-height: 1">1</span></div>
+          <div style="display: flex; align-items: center; gap: 6px; width: 64px; justify-content: flex-end"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8A94A8" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10"></path></svg><span class="d" style="font-size: 24px; font-weight: 600; color: #A3ADBF">12</span></div>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
+        <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; justify-content: space-between">
+          <div class="lbl">Tour</div>
+          <div class="d" style="font-size: 56px; font-weight: 700; line-height: 1">18<span style="font-size: 28px; color: #8A94A8">/30</span></div>
+          <div style="height: 4px; border-radius: 4px; background: #232B3A"><div style="width: 60%; height: 4px; border-radius: 4px; background: #B48CFF"></div></div>
+        </div>
+        <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; justify-content: space-between">
+          <div class="lbl">Prochaine énigme</div>
+          <div class="m" style="font-size: 28px; font-weight: 700; color: #45C8FF">06:45:12</div>
+          <div style="font-size: 12px; color: #8A94A8">Aujourd'hui 17:00</div>
+        </div>
+        <div style="background: #11161F; border: 1px solid #232B3A; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 14px">
+          <div class="lbl">Stock d'énigmes</div>
+          <div style="display: flex; flex-direction: column; gap: 10px; font-size: 13px">
+            <span style="display: flex; align-items: center; gap: 8px"><span style="width: 10px; height: 10px; border-radius: 50%; background: #3DD68C"></span>Plus de 5</span>
+            <span style="display: flex; align-items: center; gap: 8px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #FFB547"></span>De 3 à 5</span>
+            <span style="display: flex; align-items: center; gap: 8px"><span style="width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid #FF6B6B"></span>Moins de 3</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1780}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Lien magique expiré</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+
+  <header style="display: flex; align-items: center; gap: 9px; padding: 14px 18px; border-bottom: 1px solid #1A202C">
+    <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+    <span class="d" style="font-size: 22px; font-weight: 700; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></span>
+  </header>
+
+  <main style="flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 28px; gap: 22px">
+    <div style="width: 88px; height: 88px; border-radius: 24px; border: 1px dashed #4A5468; display: grid; place-items: center">
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#A3ADBF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"></path><path d="M9.5 18.5h5" stroke="#FFB547"></path></svg>
+    </div>
+    <div class="m" style="font-size: 12px; font-weight: 700; color: #FFB547; letter-spacing: .08em">LIEN EXPIRÉ · 410</div>
+    <h1 class="d" style="margin: 0; font-size: 56px; font-weight: 700; line-height: .92">LE SABLIER<br>EST VIDE.</h1>
+    <p style="margin: 0; font-size: 15px; line-height: 1.6; color: #A3ADBF">{{ why }} Les liens sont personnels et ne servent que pour une partie : celui-ci ne marche plus.</p>
+    <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <div style="font-size: 13px; font-weight: 600">Il te faut un nouveau lien ?</div>
+      <div style="font-size: 13px; line-height: 1.55; color: #A3ADBF">Relance le jeu depuis Discord : le bot t'en envoie un en message privé, visible par toi seul.</div>
+    </div>
+  </main>
+
+  <div style="padding: 18px 18px 28px; display: flex; flex-direction: column; gap: 10px">
+    <a href="#" style="height: 48px; border-radius: 12px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; text-decoration: none">Retourner sur Discord</a>
+    <a href="Portail-mobile.dc.html" style="height: 48px; border-radius: 12px; color: #45C8FF; font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; text-decoration: none">Voir la réponse et le classement</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"jeu":{"editor":"enum","options":["motus","blind_test","quiz_duel","quiz_tous"],"default":"motus"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const jeu = this.props.jeu ?? 'motus';
+    const why = {
+      motus: 'Ce Motus a été clôturé à 21:00 et la réponse est tombée.',
+      blind_test: 'Ce Blind Test a été clôturé à 21:00 et le titre a été révélé.',
+      quiz_duel: 'Ce Duel de Quiz s’est terminé à 21:00 : le verdict est sur Discord.',
+      quiz_tous: 'Ce Grand Quiz s’est terminé à 21:00 : le podium est sur Discord.'
+    }[jeu];
+    return { why };
+  }
+}
+</script>
+</body>
+</html>

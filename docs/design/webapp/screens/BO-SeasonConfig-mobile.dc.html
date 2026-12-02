@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Back-office — Configuration de saison (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+.card{border-radius:14px;border:1px solid #232B3A;background:#11161F}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; overflow: hidden; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+  <header style="flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #1A202C; background: #0D1119">
+    <svg width="26" height="26" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+    <div style="flex: 1; min-width: 0"><div style="font-size: 11px; color: #8A94A8">Back-office</div><div style="font-size: 14px; font-weight: 600">Configuration de saison</div></div>
+    <span style="width: 34px; height: 34px; border-radius: 50%; background: #1E3550; display: grid; place-items: center; font-size: 11px; font-weight: 700">MJ</span>
+  </header>
+  <main style="flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+      <div><div class="lbl">{{ changesLabel }}</div><h1 class="d" style="margin: 2px 0 0; font-size: 30px; font-weight: 700; line-height: 1">SAISON</h1></div>
+      <button type="button" style="{{ saveStyle }}">Enregistrer</button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <div role="radiogroup" aria-label="Preset" style="display: flex; padding: 3px; border-radius: 10px; background: #11161F; border: 1px solid #232B3A">
+        <sc-for list="{{ presets }}" as="p" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{ p.on }}" onClick="{{ p.pick }}" style="{{ p.style }}">{{ p.name }}</button></sc-for>
+      </div>
+      <div style="font-size: 12px; color: #8A94A8">{{ presetDesc }}</div>
+    </div>
+    <div role="tablist" aria-label="Section" style="display: flex; gap: 18px; border-bottom: 1px solid #232B3A">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="{{ t.style }}">{{ t.label }}</button></sc-for>
+    </div>
+    <sc-if value="{{ isRegles }}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-direction: column">
+        <sc-for list="{{ numbers }}" as="n" hint-placeholder-count="7">
+          <div style="display: flex; align-items: center; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #1A202C">
+            <span style="font-size: 14px; font-weight: 600">{{ n.label }}</span>
+            <span style="display: flex; align-items: baseline; gap: 6px"><span class="d" style="font-size: 22px; font-weight: 700">{{ n.value }}</span><span style="font-size: 11px; color: #8A94A8; width: 40px">{{ n.unit }}</span></span>
+          </div>
+        </sc-for>
+        <div style="display: flex; flex-direction: column; gap: 6px; padding-top: 10px">
+          <span style="font-size: 12px; font-weight: 600; color: #A3ADBF">Récompenses d'énigme</span>
+          <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px"><sc-for list="{{ rewards }}" as="r" hint-placeholder-count="4"><div style="border-radius: 8px; border: 1px solid #2E3849; padding: 4px 0; text-align: center"><div class="m" style="font-size: 10px; color: #8A94A8">{{ r.slot }}</div><div class="d" style="font-size: 20px; font-weight: 700">{{ r.v }}</div></div></sc-for></div>
+        </div>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isObjets }}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; gap: 6px">
+          <sc-for list="{{ chans }}" as="c" hint-placeholder-count="2"><button type="button" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}" style="{{ c.style }}">{{ c.label }}</button></sc-for>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+          <sc-for list="{{ items }}" as="it" hint-placeholder-count="8">
+            <button type="button" role="switch" aria-checked="{{ it.on }}" onClick="{{ it.toggle }}" style="{{ it.style }}">
+              <span style="display: flex; justify-content: space-between; align-items: center; width: 100%"><span style="font-size: 13px; font-weight: 600; text-align: left">{{ it.name }}</span><span style="{{ it.track }}"><span style="{{ it.knob }}"></span></span></span>
+              <span style="display: flex; justify-content: space-between; width: 100%; font-size: 11px; color: #8A94A8"><span>{{ it.state }}</span><span class="d" style="{{ it.priceStyle }}">{{ it.price }} p</span></span>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isEvents }}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column">
+        <sc-for list="{{ events }}" as="e" hint-placeholder-count="8">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid #1A202C">
+            <div style="min-width: 0"><div style="font-size: 14px; font-weight: 600">{{ e.label }}</div><div style="font-size: 11px; color: #8A94A8">{{ e.hint }}</div></div>
+            <button type="button" role="switch" aria-checked="{{ e.on }}" aria-label="{{ e.label }}" onClick="{{ e.toggle }}" style="{{ e.track }}"><span style="{{ e.knob }}"></span></button>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+  </main>
+  <nav aria-label="Back-office" style="margin-top: auto; display: flex; border-top: 1px solid #1A202C; background: #0D1119; padding: 2px 4px 10px; flex: none">
+    <a href="BO-Accueil-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Supervision</a>
+    <a href="BO-Enigmes-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>Énigmes</a>
+    <a href="BO-SeasonConfig-mobile.dc.html" aria-current="page" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #45C8FF; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>Saison</a>
+    <a href="BO-Samedi-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 21V4h11l-1 4h6v9h-9l1-4H4"></path></svg>Samedi</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { preset: 'standard', tab: 'regles', chan: 'shop', itemsOff: {}, eventsOff: {}, edited: 0 };
+  }
+  renderVals() {
+    const P = {
+      standard: { name: 'Standard', desc: '30 tours, étoile à 20 pièces, règles équilibrées.', v: [30, 3, 2, 20, 50, '+3/−3', 3], rewards: [10, 7, 4, 2], prices: {} },
+      turbo: { name: 'Turbo', desc: '15 tours, étoile à 15 pièces, rythme rapide.', v: [15, 2, 2, 15, 35, '+5/−4', 3], rewards: [14, 10, 6, 3], prices: { DOUBLE_DE: 10, DE_TRIPLE: 15, TUYAU_DORE: 20 } },
+      chaos: { name: 'Chaos', desc: '25 tours, 3 étoiles bonus, inventaire 4, objets agressifs.', v: [25, 3, 3, 15, 30, '+4/−5', 4], rewards: [12, 9, 6, 3], prices: { PIEGE_PIECES: 3, MIROIR: 10, SIFFLET: 10, DE_TRIPLE: 15, TUYAU_DORE: 18, PIEGE_ETOILE: 20 } }
+    };
+    const st = this.state, cfg = P[st.preset];
+    const sw = on => ({
+      track: 'width: 40px; height: 24px; flex: none; border-radius: 999px; border: 0; padding: 3px; display: inline-flex; cursor: pointer; background: ' + (on ? '#45C8FF' : '#2E3849') + '; justify-content: ' + (on ? 'flex-end' : 'flex-start'),
+      knob: 'width: 18px; height: 18px; border-radius: 50%; background: ' + (on ? '#04121A' : '#A3ADBF')
+    });
+    const defs = [['CHAMPIGNON', 'Champignon', 5, 'shop'], ['PIEGE_PIECES', 'Piège à pièces', 5, 'shop'], ['TUYAU', 'Tuyau', 8, 'shop'], ['DE_PIPE', 'Dé pipé', 10, 'shop'], ['DOUBLE_DE', 'Double Dé', 12, 'shop'], ['CLE', 'Clé', 5, 'shop'], ['MIROIR', 'Miroir', 15, 'shop'], ['SIFFLET', 'Sifflet', 15, 'shop'], ['DE_TRIPLE', 'Dé Triple', 20, 'noir'], ['TUYAU_DORE', 'Tuyau Doré', 25, 'noir'], ['PIEGE_ETOILE', 'Piège à Étoile', 30, 'noir'], ['PACK_1', 'Pack Promo 1', 15, 'noir'], ['PACK_2', 'Pack Promo 2', 25, 'noir']];
+    const items = defs.filter(d => d[3] === st.chan).map(([id, name, base]) => {
+      const on = !st.itemsOff[id], s = sw(on), changed = cfg.prices[id] !== undefined;
+      return {
+        name, on, price: cfg.prices[id] ?? base, state: on ? 'actif' : 'désactivé', track: s.track, knob: s.knob,
+        priceStyle: 'font-size: 16px; font-weight: 700; color: ' + (changed ? '#45C8FF' : '#E8ECF4'),
+        style: 'min-height: 62px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 10px; border-radius: 12px; cursor: pointer; color: #E8ECF4; font-family: Inter, sans-serif; background: #11161F; border: 1px solid #232B3A;' + (on ? '' : ' opacity: .5;'),
+        toggle: () => this.setState({ itemsOff: Object.assign({}, st.itemsOff, { [id]: on }), edited: st.edited + 1 })
+      };
+    });
+    const ev = [['hiddenBlocks', 'Blocs cachés', '4 cases secrètes'], ['saturdayBets', 'Événement du samedi', 'Rotation configurable'], ['sundayBlackMarket', 'Marché Noir', 'Le dimanche'], ['bowser', 'Cases Bowser', 'Pertes lourdes'], ['coupDuSort', 'Coup du Sort', 'Échanges, duels'], ['miniGames', 'Mini-jeux de plateau', '3 Coffres, Stop-ou-Encore'], ['specialDice', 'Dés spéciaux', '15 % sur cases bleues'], ['enigmaBonusDice', "Dé bonus d'énigme", 'Or, Argent, Bronze']];
+    const events = ev.map(([id, label, hint]) => { const on = !st.eventsOff[id], s = sw(on); return { label, hint, on, track: s.track, knob: s.knob, toggle: () => this.setState({ eventsOff: Object.assign({}, st.eventsOff, { [id]: on }), edited: st.edited + 1 }) }; });
+    const seg = on => 'flex: 1; height: 36px; border-radius: 7px; border: 0; font: 600 13px Inter, sans-serif; cursor: pointer; ' + (on ? 'background: #E8ECF4; color: #0A0D14' : 'background: transparent; color: #A3ADBF');
+    const dirty = st.edited > 0 || st.preset !== 'standard';
+    const labels = ['Durée', 'Seuil fantôme', 'Étoiles bonus', "Prix de l'Étoile", 'Étoile via Boo', 'Case bleue / rouge', 'Inventaire'];
+    const units = ['tours', 'tours', '', 'pièces', 'pièces', 'pièces', 'objets'];
+    return {
+      presets: Object.keys(P).map(id => ({ name: P[id].name, on: id === st.preset, pick: () => this.setState({ preset: id, itemsOff: {}, eventsOff: {}, edited: 0 }), style: seg(id === st.preset) })),
+      presetDesc: cfg.desc + (st.edited ? ' · personnalisé' : ''),
+      tabs: [['regles', 'Règles'], ['objets', 'Objets'], ['events', 'Événements']].map(([id, label]) => ({ label, on: st.tab === id, pick: () => this.setState({ tab: id }), style: 'height: 38px; padding: 0; border: 0; background: transparent; font: 600 14px Inter, sans-serif; cursor: pointer; margin-bottom: -1px; ' + (st.tab === id ? 'color: #E8ECF4; border-bottom: 2px solid #45C8FF' : 'color: #8A94A8; border-bottom: 2px solid transparent') })),
+      isRegles: st.tab === 'regles', isObjets: st.tab === 'objets', isEvents: st.tab === 'events',
+      numbers: labels.map((label, i) => ({ label, value: cfg.v[i], unit: units[i] })),
+      rewards: cfg.rewards.map((v, i) => ({ v, slot: ['17h', '18h', '19h', '20h'][i] })),
+      chans: [['shop', 'Boutique · 8'], ['noir', 'Marché Noir · 5']].map(([id, label]) => ({ label, on: st.chan === id, pick: () => this.setState({ chan: id }), style: 'height: 32px; padding: 0 12px; border-radius: 8px; font: 600 12px Inter, sans-serif; cursor: pointer; ' + (st.chan === id ? 'background: #171D29; color: #E8ECF4; border: 1px solid #45C8FF' : 'background: transparent; color: #A3ADBF; border: 1px solid #2E3849') })),
+      items, events,
+      changesLabel: dirty ? (st.edited + (st.preset !== 'standard' ? 1 : 0)) + ' modif. non enregistrée(s)' : 'Saison 4 · tour 18',
+      saveStyle: 'height: 40px; padding: 0 14px; border-radius: 10px; border: 0; font: 600 13px Inter, sans-serif; cursor: pointer; ' + (dirty ? 'background: #45C8FF; color: #04121A' : 'background: #1A202C; color: #6B7488')
+    };
+  }
+}
+</script>
+</body>
+</html>

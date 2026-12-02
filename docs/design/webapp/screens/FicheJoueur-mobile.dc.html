@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Fiche joueur (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 1720px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+
+  <header style="display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid #1A202C">
+    <a href="HallOfFame-mobile.dc.html" aria-label="Retour au Hall of Fame" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #232B3A; background: #11161F; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#E8ECF4" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></a>
+    <span style="font-size: 14px; font-weight: 600; color: #A3ADBF">Fiche joueur</span>
+  </header>
+
+  <section style="padding: 28px 18px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; border-bottom: 1px solid #1A202C">
+    <span style="width: 96px; height: 96px; border-radius: 50%; background: #3B2F5C; border: 3px solid #F4C152; display: grid; place-items: center; font-size: 30px; font-weight: 700">LU</span>
+    <h1 class="d" style="margin: 0; font-size: 48px; font-weight: 700; line-height: 1">LUMEN</h1>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(244,193,82,.12); color: #F4C152; font-size: 12px; font-weight: 600"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>2 titres</span>
+      <span style="display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: #171D29; color: #A3ADBF; font-size: 12px; font-weight: 600">4 saisons jouées</span>
+    </div>
+  </section>
+
+  <section style="padding: 24px 18px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <h2 class="d" style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .02em">SAISON 4</h2>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: rgba(61,214,140,.12); color: #3DD68C; font-size: 12px; font-weight: 600">A joué aujourd'hui</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+      <div style="border-radius: 14px; border: 1px solid #4A3B1A; background: #16130C; padding: 14px"><div class="lbl" style="color: #C9A14A">Rang</div><div class="d" style="font-size: 44px; font-weight: 700; color: #F4C152; line-height: 1; margin-top: 6px">1<span style="font-size: 20px">er</span></div></div>
+      <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 14px"><div class="lbl">Étoiles</div><div class="d" style="font-size: 44px; font-weight: 700; line-height: 1; margin-top: 6px">7</div></div>
+      <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 14px"><div class="lbl">Pièces</div><div class="d" style="font-size: 44px; font-weight: 700; line-height: 1; margin-top: 6px">48</div></div>
+    </div>
+    <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline"><span class="lbl">Étoiles par tour</span><span style="font-size: 12px; color: #8A94A8">tours 1 à 18</span></div>
+      <div style="display: flex; align-items: flex-end; gap: 4px; height: 90px" role="img" aria-label="Évolution des étoiles de Lumen du tour 1 au tour 18, de 0 à 7">
+        <sc-for list="{{ bars }}" as="b" hint-placeholder-count="18"><div style="{{ b.style }}"></div></sc-for>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-size: 11px; color: #8A94A8"><span>T1</span><span>T9</span><span>T18</span></div>
+    </div>
+    <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 4px 16px">
+      <div style="display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #1A202C; font-size: 14px"><span style="color: #A3ADBF">Inventaire</span><span style="font-weight: 600">Champignon, Clé, Dé pipé</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #1A202C; font-size: 14px"><span style="color: #A3ADBF">Énigmes trouvées</span><span style="font-weight: 600">11 / 14</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #1A202C; font-size: 14px"><span style="color: #A3ADBF">Cases parcourues</span><span style="font-weight: 600">104</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 12px 0; font-size: 14px"><span style="color: #A3ADBF">Rencontres avec Bowser</span><span style="font-weight: 600">2</span></div>
+    </div>
+  </section>
+
+  <section style="padding: 0 18px 24px; display: flex; flex-direction: column; gap: 14px">
+    <h2 class="d" style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .02em">PARCOURS</h2>
+    <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+      <sc-for list="{{ history }}" as="h" hint-placeholder-count="4">
+        <li style="display: flex; gap: 14px">
+          <div style="display: flex; flex-direction: column; align-items: center; width: 20px">
+            <span style="{{ h.dot }}"></span>
+            <span style="flex: 1; width: 1px; background: #232B3A"></span>
+          </div>
+          <div style="flex: 1; padding-bottom: 20px">
+            <div style="display: flex; justify-content: space-between; align-items: baseline">
+              <span style="font-weight: 600; font-size: 15px">Saison {{ h.n }} <span style="font-weight: 500; color: #8A94A8; font-size: 13px">· {{ h.mode }}</span></span>
+              <span class="d" style="{{ h.rankStyle }}">{{ h.rank }}</span>
+            </div>
+            <div style="font-size: 13px; color: #A3ADBF; margin-top: 4px">{{ h.detail }}</div>
+          </div>
+        </li>
+      </sc-for>
+    </ol>
+  </section>
+
+  <section style="padding: 0 18px 32px; display: flex; flex-direction: column; gap: 12px">
+    <h2 class="d" style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .02em">ÉTOILES BONUS</h2>
+    <div style="display: flex; gap: 10px">
+      <div style="flex: 1; border-radius: 14px; border: 1px solid #4A3B1A; background: #16130C; padding: 14px; display: flex; flex-direction: column; gap: 4px"><span style="color: #F4C152; font-size: 20px" aria-hidden="true">★</span><span style="font-weight: 600; font-size: 14px">Acheteur Compulsif</span><span style="font-size: 12px; color: #A3ADBF">Saison 1</span></div>
+      <div style="flex: 1; border-radius: 14px; border: 1px dashed #2E3849; padding: 14px; display: flex; flex-direction: column; gap: 4px; justify-content: center"><span style="font-size: 13px; color: #8A94A8">Saison 4 : révélation au tour 30</span></div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const series = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7];
+    const bars = series.map((v, i) => ({
+      style: 'flex: 1; border-radius: 3px 3px 0 0; height: ' + Math.max(4, (v / 7) * 90) + 'px; background: ' + (i === series.length - 1 ? '#F4C152' : (v === 0 ? '#232B3A' : '#5A4A24'))
+    }));
+    const dot = (c, ring) => 'width: 14px; height: 14px; border-radius: 50%; margin-top: 4px; background: ' + c + (ring ? '; box-shadow: 0 0 0 4px rgba(69,200,255,.18)' : '');
+    const rs = c => 'font-size: 24px; font-weight: 700; line-height: 1; color: ' + c;
+    return {
+      bars,
+      history: [
+        { n: 4, mode: 'Mario Party', rank: '1er', rankStyle: rs('#45C8FF'), dot: dot('#45C8FF', true), detail: 'En cours · tour 18/30 · 7 ★' },
+        { n: 3, mode: "Île aux défis", rank: 'Titre', rankStyle: rs('#F4C152'), dot: dot('#F4C152'), detail: 'A vaincu le Dragon au tour 24' },
+        { n: 2, mode: 'Mario Party', rank: '6e', rankStyle: rs('#A3ADBF'), dot: dot('#4A5468'), detail: '7 ★ · 52 pièces' },
+        { n: 1, mode: 'Mario Party', rank: 'Titre', rankStyle: rs('#F4C152'), dot: dot('#F4C152'), detail: '9 ★ dont 1 étoile bonus' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

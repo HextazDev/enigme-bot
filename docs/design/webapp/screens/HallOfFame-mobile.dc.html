@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Hall of Fame (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 2000px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #1A202C">
+    <a href="Portail-mobile.dc.html" style="display: flex; align-items: center; gap: 9px; text-decoration: none; color: #E8ECF4">
+      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+      <span class="d" style="font-size: 22px; font-weight: 700; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></span>
+    </a>
+    <button type="button" aria-label="Ouvrir le menu" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #232B3A; background: #11161F; display: grid; place-items: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#E8ECF4" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg></button>
+  </header>
+
+  <section style="padding: 30px 18px 24px; display: flex; flex-direction: column; gap: 10px">
+    <div class="lbl">3 saisons terminées</div>
+    <h1 class="d" style="margin: 0; font-size: 64px; font-weight: 700; line-height: .9; letter-spacing: .01em">HALL OF<br><span style="color: #F4C152">FAME</span></h1>
+    <p style="margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: #A3ADBF">Les podiums, les records, et ceux qui reviennent toujours en haut.</p>
+  </section>
+
+  <section style="padding: 0 18px 28px; display: flex; flex-direction: column; gap: 12px">
+    <h2 class="d" style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .02em">RECORDS</h2>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+      <div style="border-radius: 14px; border: 1px solid #4A3B1A; background: #16130C; padding: 14px; display: flex; flex-direction: column; gap: 6px">
+        <div class="lbl" style="color: #C9A14A">Étoiles en une saison</div>
+        <div class="d" style="font-size: 44px; font-weight: 700; color: #F4C152; line-height: 1">11</div>
+        <div style="font-size: 12px; color: #A3ADBF">Nox · saison 2</div>
+      </div>
+      <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 14px; display: flex; flex-direction: column; gap: 6px">
+        <div class="lbl">Fortune max</div>
+        <div class="d" style="font-size: 44px; font-weight: 700; line-height: 1">186</div>
+        <div style="font-size: 12px; color: #A3ADBF">Brindille · saison 2</div>
+      </div>
+      <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 14px; display: flex; flex-direction: column; gap: 6px">
+        <div class="lbl">Titres</div>
+        <div class="d" style="font-size: 44px; font-weight: 700; line-height: 1">2</div>
+        <div style="font-size: 12px; color: #A3ADBF">Lumen · S1 et S3</div>
+      </div>
+      <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 14px; display: flex; flex-direction: column; gap: 6px">
+        <div class="lbl">Énigmes trouvées</div>
+        <div class="d" style="font-size: 44px; font-weight: 700; line-height: 1">58</div>
+        <div style="font-size: 12px; color: #A3ADBF">Kaïto · au total</div>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding: 0 18px 28px; display: flex; flex-direction: column; gap: 14px">
+    <h2 class="d" style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .02em">SAISONS</h2>
+
+    <sc-for list="{{ seasons }}" as="s" hint-placeholder-count="3">
+      <article style="border-radius: 18px; border: 1px solid #232B3A; background: #11161F; overflow: hidden">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 18px; border-bottom: 1px solid #1A202C">
+          <div>
+            <div class="d" style="font-size: 24px; font-weight: 700; line-height: 1">SAISON {{ s.n }}</div>
+            <div style="font-size: 12px; color: #8A94A8; margin-top: 4px">{{ s.dates }}</div>
+          </div>
+          <span style="{{ s.modeStyle }}"><span style="{{ s.dotStyle }}"></span>{{ s.mode }}</span>
+        </div>
+        <div style="padding: 20px 18px 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+            <span style="{{ s.p2.avatar }}">{{ s.p2.initials }}</span>
+            <div style="font-size: 13px; font-weight: 600">{{ s.p2.name }}</div>
+            <div style="width: 100%; height: 64px; border-radius: 10px 10px 0 0; background: #1A202C; display: flex; flex-direction: column; align-items: center; justify-content: center"><span class="d" style="font-size: 26px; font-weight: 700; color: #D5DBE6; line-height: 1">2</span><span style="font-size: 11px; color: #A3ADBF">{{ s.p2.score }}</span></div>
+          </div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F4C152" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>
+            <span style="{{ s.p1.avatar }}">{{ s.p1.initials }}</span>
+            <div style="font-size: 14px; font-weight: 700">{{ s.p1.name }}</div>
+            <div style="width: 100%; height: 92px; border-radius: 10px 10px 0 0; background: linear-gradient(180deg, rgba(244,193,82,.22), rgba(244,193,82,.06)); border: 1px solid #4A3B1A; border-bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center"><span class="d" style="font-size: 34px; font-weight: 700; color: #F4C152; line-height: 1">1</span><span style="font-size: 11px; color: #E8ECF4">{{ s.p1.score }}</span></div>
+          </div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+            <span style="{{ s.p3.avatar }}">{{ s.p3.initials }}</span>
+            <div style="font-size: 13px; font-weight: 600">{{ s.p3.name }}</div>
+            <div style="width: 100%; height: 48px; border-radius: 10px 10px 0 0; background: #1A202C; display: flex; flex-direction: column; align-items: center; justify-content: center"><span class="d" style="font-size: 22px; font-weight: 700; color: #E0A273; line-height: 1">3</span><span style="font-size: 11px; color: #A3ADBF">{{ s.p3.score }}</span></div>
+          </div>
+        </div>
+        <div style="border-top: 1px solid #232B3A; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <sc-for list="{{ s.bonus }}" as="b" hint-placeholder-count="2">
+              <span style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 8px; background: rgba(244,193,82,.10); color: #F4C152; font-size: 12px; font-weight: 600">★ {{ b }}</span>
+            </sc-for>
+          </div>
+          <div style="font-size: 13px; line-height: 1.5; color: #A3ADBF">{{ s.fact }}</div>
+        </div>
+      </article>
+    </sc-for>
+  </section>
+
+  <footer style="margin-top: auto; padding: 24px 18px 32px; border-top: 1px solid #1A202C; display: flex; gap: 18px; font-size: 14px; font-weight: 600">
+    <a href="Portail-mobile.dc.html" style="text-decoration: none">Saison en cours</a>
+    <a href="FicheJoueur-mobile.dc.html" style="text-decoration: none">Ma fiche</a>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":2000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const av = (bg, big) => 'width: ' + (big ? 52 : 40) + 'px; height: ' + (big ? 52 : 40) + 'px; border-radius: 50%; display: grid; place-items: center; font-size: ' + (big ? 15 : 12) + 'px; font-weight: 700; background: ' + bg + '; border: 2px solid ' + (big ? '#F4C152' : 'transparent');
+    const p = (name, bg, score, big) => ({ name, initials: name.slice(0, 2).toUpperCase(), score, avatar: av(bg, big) });
+    const chip = 'display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid #2E3849; font-size: 11px; font-weight: 600';
+    const dot = c => 'width: 7px; height: 7px; border-radius: 2px; background: ' + c;
+    return {
+      seasons: [
+        {
+          n: 3, dates: 'sept. – oct. 2026 · 24 tours', mode: "Île aux défis", modeStyle: chip, dotStyle: dot('#4FE0B0'),
+          p1: p('Lumen', '#3B2F5C', 'Dragon vaincu', true), p2: p('Sora', '#2D2550', 'case 71', false), p3: p('Nox', '#1E3550', 'case 66', false),
+          bonus: [],
+          fact: 'Dragon vaincu au tour 24 avec un Dé d’Or. La Cascade a renvoyé 9 joueurs en case 31.'
+        },
+        {
+          n: 2, dates: 'mai – juin 2026 · 30 tours', mode: 'Mario Party', modeStyle: chip, dotStyle: dot('#B48CFF'),
+          p1: p('Nox', '#1E3550', '11 ★', true), p2: p('Brindille', '#1F4A3A', '9 ★', false), p3: p('Kaïto', '#4A2A2A', '8 ★', false),
+          bonus: ['Génie · Kaïto', 'Grand Voyageur · Nox'],
+          fact: '186 pièces pour Brindille au tour 22, record toujours debout. 14 Étoiles volées par Boo.'
+        },
+        {
+          n: 1, dates: 'fév. – mars 2026 · 30 tours', mode: 'Mario Party', modeStyle: chip, dotStyle: dot('#B48CFF'),
+          p1: p('Lumen', '#3B2F5C', '9 ★', true), p2: p('Pépin', '#4A3F1E', '8 ★', false), p3: p('Tako', '#23404A', '8 ★', false),
+          bonus: ['Chance · Pépin', 'Acheteur Compulsif · Lumen'],
+          fact: 'Pépin et Tako finissent à 8 Étoiles : départagés aux pièces, 41 contre 29.'
+        }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
