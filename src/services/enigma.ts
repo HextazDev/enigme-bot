@@ -10,6 +10,7 @@ import {
   resolvePlanning,
   rewardBracket as scheduleRewardBracket,
 } from '../domain/schedule';
+import { isMarioBonusDie, marioBonusDieLabel } from '../domain/dice';
 import { DEFAULT_SEASON_CONFIG, resolveSeasonConfig } from '../domain/season-config';
 import { GameRuleError, JsonObject, MarioBonusDie } from '../domain/types';
 import {
@@ -32,16 +33,8 @@ const diceLabels: Record<BonusDieTier, string> = {
   bronze: 'Dé de Bronze 🥉',
   chocolat: 'Dé en Chocolat 🍫',
 };
-const marioDiceLabels: Record<MarioBonusDie, string> = {
-  gold: "Dé d'Or ✨ (1-10)",
-  silver: "Dé d'Argent 🥈 (1-6)",
-  bronze: 'Dé de Bronze 🥉 (1-3)',
-};
 function isBonusDieTier(value: unknown): value is BonusDieTier {
   return value === 'gold' || value === 'silver' || value === 'bronze' || value === 'chocolat';
-}
-function isMarioBonusDie(value: unknown): value is MarioBonusDie {
-  return value === 'gold' || value === 'silver' || value === 'bronze';
 }
 function marioBonusDieFromTier(tier: BonusDieTier): MarioBonusDie | null {
   return tier === 'chocolat' ? null : tier;
@@ -50,9 +43,7 @@ export function diceLabel(trancheOrDie: string, planning: GamePlanning = DEFAULT
   const die = isBonusDieTier(trancheOrDie) ? trancheOrDie : bonusDieForTranche(trancheOrDie, planning);
   return diceLabels[die] ?? 'aucun dé';
 }
-export function marioBonusDieLabel(die: MarioBonusDie): string {
-  return marioDiceLabels[die];
-}
+export { marioBonusDieLabel };
 
 /** Reward bracket of an answer, from the Paris hour at which it was submitted and the active planning. */
 export function rewardBracket(
@@ -101,18 +92,41 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
         }
       }
     } else if (resolveSeasonConfig(plateau).events.enigmaBonusDice) {
+      let winnersUpdated = false;
+      const syncedWinners: JsonObject[] = [];
       for (const winner of plateau.enigme_gagnants) {
         if (typeof winner.discord_id !== 'string' || typeof winner.tranche !== 'string') throw new Error('Gagnant d’énigme invalide');
         const die = isMarioBonusDie(winner.bonus_de)
           ? winner.bonus_de
           : marioBonusDieFromTier(bonusDieForTranche(winner.tranche, planning));
-        if (!die) continue;
+        if (!die) {
+          syncedWinners.push(winner);
+          continue;
+        }
         const joueur = await Joueur.findByPk(winner.discord_id, { transaction });
+        if (joueur && joueur.est_fantome) {
+          if (winner.bonus_de !== undefined) {
+            const cleaned = { ...winner };
+            delete cleaned.bonus_de;
+            syncedWinners.push(cleaned);
+            winnersUpdated = true;
+          } else {
+            syncedWinners.push(winner);
+          }
+          continue;
+        }
         if (joueur && joueur.de_bonus_enigme !== die) {
           joueur.de_bonus_enigme = die;
           await joueur.save({ transaction });
         }
+        if (winner.bonus_de !== die) {
+          syncedWinners.push({ ...winner, bonus_de: die });
+          winnersUpdated = true;
+        } else {
+          syncedWinners.push(winner);
+        }
       }
+      if (winnersUpdated) plateau.enigme_gagnants = syncedWinners;
     }
     let activeEnigme: Enigme | null = null;
     if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
@@ -267,7 +281,11 @@ async function applyWinnerCredit(params: {
   const late = plateau.enigme_status === 'finished';
   const bonusDiceEnabled = !ile && resolveSeasonConfig(plateau).events.enigmaBonusDice;
   const candidateMarioDie = bonusDiceEnabled ? marioBonusDieFromTier(bonusDie) : null;
-  const marioBonusDie: MarioBonusDie | null = late && joueur?.a_joue_ce_tour ? null : candidateMarioDie;
+  const marioBonusDie: MarioBonusDie | null =
+    joueur?.est_fantome
+    || (late && (!joueur || !joueur.a_le_droit_de_jouer || joueur.a_joue_ce_tour))
+      ? null
+      : candidateMarioDie;
   const winner: JsonObject = ile
     ? { discord_id: userId, pieces: 0, tranche, bonus_de: bonusDie }
     : { discord_id: userId, pieces, tranche, ...(marioBonusDie ? { bonus_de: marioBonusDie } : {}) };

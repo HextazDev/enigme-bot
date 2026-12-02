@@ -624,10 +624,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       if (!Object.keys(patch).length) {
         throw new GameRuleError('EMPTY', 'Indique au moins une option booléenne à modifier.');
       }
-      const updated = await adminService.updateSeasonEvents(patch);
-      const plateau = await Plateau.findByPk(1, { attributes: ['game_mode', 'planning'] });
-      const hasStars = plateau ? getActiveMode(plateau).hasStars : true;
-      const planning = resolvePlanning(plateau);
+      const { config: updated, hasStars, planning } = await adminService.updateSeasonEventsWithContext(patch);
       console.log(`[ADMIN] Événements de saison mis à jour (${JSON.stringify(patch)}) par ${interaction.user.id}.`);
       await editReply(interaction, {
         content: `✅ Options d'événements mises à jour (preset : **${updated.preset}**).`,

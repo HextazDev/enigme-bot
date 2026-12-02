@@ -282,7 +282,7 @@ export function chooseDirection(actor: Actor, path: number, options: Options = {
 }
 
 export type DropItemResolution =
-  | { keptNew: true; discardedName: string; receivedName: string }
+  | { keptNew: true; discardedName: string | null; receivedName: string }
   | { keptNew: false; discardedName: string };
 
 export type ExpiredPending =
@@ -398,7 +398,7 @@ export async function playPushYourLuck(
   });
 }
 
-/** Resolve a full-inventory Blue space special die drop: discard one existing slot ("0".."N-1") or the found die ("new"). */
+/** Resolve a Blue space special die drop: discard one existing slot ("0".."N-1"), the found die ("new"), or keep directly ("keep") if a slot freed up. */
 export async function resolveDroppedItem(
   actor: Actor,
   choice: string,
@@ -408,6 +408,7 @@ export async function resolveDroppedItem(
   const opts = withDefaults(options);
   return run(actor.id, async transaction => {
     const state = await load(actor.id, transaction);
+    requireAwake(state.joueur);
     requireBoardOpen(state.plateau, opts.now);
     const pending = marioPending(state.joueur.action_en_attente);
     if (!pending || pending.type !== 'drop_item') {
@@ -421,6 +422,16 @@ export async function resolveDroppedItem(
       state.joueur.action_en_attente = null;
       await state.joueur.save({ transaction });
       return { keptNew: false, discardedName: dropped.name, joueur: state.joueur, plateau: state.plateau };
+    }
+    if (choice === 'keep') {
+      const limit = resolveSeasonConfig(state.plateau).economy.inventoryLimit;
+      if (state.joueur.inventaire.length >= limit) {
+        throw new GameRuleError('FULL', 'Ton inventaire est toujours plein : choisis un objet à supprimer.');
+      }
+      state.joueur.inventaire = [...state.joueur.inventaire, dropped.name];
+      state.joueur.action_en_attente = null;
+      await state.joueur.save({ transaction });
+      return { keptNew: true, discardedName: null, receivedName: dropped.name, joueur: state.joueur, plateau: state.plateau };
     }
     if (!/^\d+$/.test(choice)) {
       throw new GameRuleError('SLOT', "L'objet à remplacer n'existe plus.");

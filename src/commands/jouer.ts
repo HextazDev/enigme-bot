@@ -1,10 +1,10 @@
 import { afterGameAction } from '../game/transaction';
 import { editGameReply, GameView } from '../discord/game-view';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ButtonInteraction, ChatInputCommandInteraction, SlashCommandBuilder } from 'discord.js';
+import { ACTIVE_DIE_LABELS, marioBonusDieLabel } from '../domain/dice';
 import { resolvePlanning } from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { PromptRow } from '../gamemodes/mode-interface';
-import { marioBonusDieLabel } from '../services/enigma';
 import { loadGameMenu } from '../services/player';
 import { getSaturdayJouerNotice, isSaturdayClosed } from '../services/saturday';
 import { BOARD_IMAGE_EXTENSION, generateZoomedBoardImage } from '../utils/canvas';
@@ -15,15 +15,6 @@ export const data = new SlashCommandBuilder()
 
 const button = (id: string, label: string, style: ButtonStyle, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
-
-const ACTIVE_DIE_LABELS: Record<string, string> = {
-  double: '🎲🎲 Double Dé (2-20)',
-  triple: '🎲🎲🎲 Dé Triple (3-30)',
-  de_0_1_2: '🎯 Dé 0-1-2 ({0, 1, 2})',
-  de_4_5_6: '🎯 Dé 4-5-6 ({4, 5, 6})',
-  de_pair: '⚖️ Dé Pair ({2, 4, 6, 8, 10})',
-  de_impair: '⚡ Dé Impair ({1, 3, 5, 7, 9})',
-};
 
 export async function execute(interaction: ChatInputCommandInteraction | ButtonInteraction): Promise<void> {
   const { plateau, mode, joueur, players } = await loadGameMenu(interaction.user.id);

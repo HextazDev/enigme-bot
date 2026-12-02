@@ -1,4 +1,4 @@
-import { formatChestMessages, formatDroppedItemMessages, formatItemUse, formatLandingEvents, formatPushMessages, formatRollHeader } from './format-events';
+import { formatChestMessages, formatDroppedItemMessages, formatItemUse, formatLandingEvents, formatPushMessages, formatRollHeader, formatRollOutcome } from './format-events';
 import { marioPending } from '../../domain/persisted';
 import { ResolvedItem, resolveItemById, resolveSeasonConfig } from '../../domain/season-config';
 import { ids, selectedValue, numericChoice } from '../../discord/custom-ids';
@@ -120,9 +120,14 @@ function minigamePrompt(pending: MarioMinigamePending): Prompt {
   return pending.type === 'coffres' ? chestsPrompt() : pushYourLuckPrompt(pending);
 }
 
-function dropItemPrompt(pending: MarioDropItemPending, joueur: Joueur): Prompt {
+function dropItemPrompt(pending: MarioDropItemPending, joueur: Joueur, plateau: Plateau): Prompt {
   const dropped = itemByKey(pending.itemKey);
+  const limit = resolveSeasonConfig(plateau).economy.inventoryLimit;
+  const hasFreeSlot = joueur.inventaire.length < limit;
   const options = [
+    ...(hasFreeSlot
+      ? [{ label: `Garder le dé trouvé : ${dropped.name}`.slice(0, 100), value: 'keep' }]
+      : []),
     ...joueur.inventaire.map((name, slot) => ({
       label: `Jeter l'objet ${slot + 1} : ${name}`.slice(0, 100),
       value: String(slot),
@@ -132,14 +137,15 @@ function dropItemPrompt(pending: MarioDropItemPending, joueur: Joueur): Prompt {
       value: 'new',
     },
   ];
+  const promptDetail = hasFreeSlot
+    ? `Une place s'est libérée dans ton inventaire ! Tu peux garder **${dropped.name}** directement ou choisir un objet à supprimer *(60 s, sinon le dé trouvé reste sur la case)* :`
+    : `Ton inventaire est plein ! Choisis lequel de ces **${options.length} objets** tu veux supprimer *(60 s, sinon le dé trouvé reste sur la case)* :`;
   return {
-    content:
-      `🎁 **Dé Spécial trouvé : ${dropped.name}** *(${dropped.description})*\n`
-      + `Ton inventaire est plein ! Choisis lequel de ces **${options.length} objets** tu veux supprimer *(60 s, sinon le dé trouvé reste sur la case)* :`,
+    content: `🎁 **Dé Spécial trouvé : ${dropped.name}** *(${dropped.description})*\n${promptDetail}`,
     components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(ids.dropItem.encode(pending.token))
-        .setPlaceholder('Choisir un objet à supprimer')
+        .setPlaceholder(hasFreeSlot ? 'Garder ou remplacer un objet' : 'Choisir un objet à supprimer')
         .addOptions(options),
     )],
   };
@@ -147,7 +153,7 @@ function dropItemPrompt(pending: MarioDropItemPending, joueur: Joueur): Prompt {
 
 function promptForPending(pending: MarioPending, joueur: Joueur, plateau: Plateau): Prompt {
   if (pending.type === 'coffres' || pending.type === 'stop_ou_encore') return minigamePrompt(pending);
-  if (pending.type === 'drop_item') return dropItemPrompt(pending, joueur);
+  if (pending.type === 'drop_item') return dropItemPrompt(pending, joueur, plateau);
   return promptFor(pending.type, joueur, plateau);
 }
 
@@ -168,7 +174,11 @@ function promptFor(stop: MarioStop, joueur: Joueur, plateau: Plateau): Prompt {
 async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome, header: string, target: GameComponent | null): Promise<void> {
   if (move.kind === 'stopped') {
     const where = `${move.joueur.cases_restantes > 0 ? 'en chemin ' : ''}sur la case **${move.caseId} (${STOP_LABELS[move.stop]})**`;
-    await announceWithBoard(client, `${header} et s'arrête ${where} !\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour interagir avec la case !)*`, actor.id);
+    await announceWithBoard(
+      client,
+      `${formatRollOutcome(header, `s'arrête ${where} !`)}\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour interagir avec la case !)*`,
+      actor.id,
+    );
     const prompt = move.stop === 'boutique' ? shopPrompt(move.joueur, move.shop) : promptFor(move.stop, move.joueur, move.plateau);
     await editGameReply(target, prompt);
     await armPendingTimer(actor.id, () => expire(client, actor, move.pending.token, target));
@@ -178,7 +188,7 @@ async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome
     const gameLabel = move.minigame.type === 'coffres' ? 'Les 3 Coffres 🎁' : 'Stop-ou-Encore 🎲';
     await announceWithBoard(
       client,
-      `${header} et atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !${formatLandingEvents(move.effects)}\n🎮 **Mini-jeu déclenché : ${gameLabel}**\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour jouer !)*`,
+      `${formatRollOutcome(header, `atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !`)}${formatLandingEvents(move.effects)}\n🎮 **Mini-jeu déclenché : ${gameLabel}**\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour jouer !)*`,
       actor.id,
     );
     await editGameReply(target, minigamePrompt(move.minigame));
@@ -190,16 +200,20 @@ async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome
     const dropped = itemByKey(move.dropItem.itemKey);
     await announceWithBoard(
       client,
-      `${header} et atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !${formatLandingEvents(move.effects)}\n🎁 **Dé Spécial trouvé : ${dropped.name}** *(inventaire plein — choix de remplacement en cours)* !`,
+      `${formatRollOutcome(header, `atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !`)}${formatLandingEvents(move.effects)}\n🎁 **Dé Spécial trouvé : ${dropped.name}** *(inventaire plein — choix de remplacement en cours)* !`,
       actor.id,
     );
-    await editGameReply(target, dropItemPrompt(move.dropItem, move.joueur));
+    await editGameReply(target, dropItemPrompt(move.dropItem, move.joueur, move.plateau));
     const token = move.dropItem.token;
     await armPendingTimer(actor.id, () => expire(client, actor, token, target));
     return;
   }
   clearPendingTimer(actor.id);
-  await announceWithBoard(client, `${header} et atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !${formatLandingEvents(move.effects)}`, actor.id);
+  await announceWithBoard(
+    client,
+    `${formatRollOutcome(header, `atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !`)}${formatLandingEvents(move.effects)}`,
+    actor.id,
+  );
   const text = `Tu as atterri sur la case ${move.caseArrivee.id} ! Regarde le salon <#${config.boardChannelId}> pour voir le résultat.${carriedOverNotice(move.joueur)}`;
   await editGameReply(target, { content: text });
 }

@@ -1,34 +1,47 @@
+import { MARIO_BONUS_DIE_META, SPECIAL_DIE_LABELS, isSpecialDieType } from '../../domain/dice';
 import { ChestKind } from '../../domain/types';
 import { LandingEvent } from './events';
 import type { ChestResolution, PushYourLuckResolution } from './minigames';
-import { MARIO_BONUS_DIE_META, TurnRollBreakdown } from './rules';
+import type { TurnRollBreakdown } from './rules';
 import type { DropItemResolution, ItemUse } from './turn';
 
 const CHEST_ICONS: Record<ChestKind, string> = { tresor: '🥇 Trésor', modeste: '🥈 +5p', malus: '💣 Piège' };
 
-const SPECIAL_DIE_LABELS: Record<string, string> = {
-  de_0_1_2: '🎯 Dé 0-1-2',
-  de_4_5_6: '🎯 Dé 4-5-6',
-  de_pair: '⚖️ Dé Pair',
-  de_impair: '⚡ Dé Impair',
-};
-
 export function formatRollHeader(actorId: string, roll: TurnRollBreakdown): string {
   const mention = `**<@${actorId}>**`;
+  const capNote = roll.limited ? ' *(plafonné à 3)*' : '';
+  const unit = roll.total > 1 ? 'cases' : 'case';
   if (roll.bonusDie) {
     const meta = MARIO_BONUS_DIE_META[roll.bonusDie];
-    const baseLabel = SPECIAL_DIE_LABELS[roll.baseDieType]
-      ? `${SPECIAL_DIE_LABELS[roll.baseDieType]} : **${roll.baseRoll}**`
-      : `Lancer de base : **${roll.baseRoll}**`;
+    const baseLabel = isSpecialDieType(roll.baseDieType)
+      ? `${SPECIAL_DIE_LABELS[roll.baseDieType]} : **${roll.baseRoll}**${capNote}`
+      : `Lancer de base : **${roll.baseRoll}**${capNote}`;
     const mushPart = roll.mushroomBonus > 0 ? ` | 🍄 Champignon : **+${roll.mushroomBonus}**` : '';
-    const unit = roll.total > 1 ? 'cases' : 'case';
     return `🎲 ${mention} — ${baseLabel} | ${meta.icon} ${meta.label} : **${roll.bonusRoll}**${mushPart} ➔ Déplacement : **${roll.total}** ${unit} !`;
   }
-  if (SPECIAL_DIE_LABELS[roll.baseDieType]) {
-    const mushPart = roll.mushroomBonus > 0 ? ` (+${roll.mushroomBonus} 🍄)` : '';
-    return `🎲 ${mention} utilise **${SPECIAL_DIE_LABELS[roll.baseDieType]}** et fait un **${roll.total}**${mushPart}`;
+  if (isSpecialDieType(roll.baseDieType)) {
+    const dieName = SPECIAL_DIE_LABELS[roll.baseDieType];
+    if (roll.mushroomBonus > 0) {
+      return `🎲 ${mention} utilise **${dieName}** (**${roll.baseRoll}**${capNote} + **${roll.mushroomBonus}** 🍄) et avance de **${roll.total}** ${unit}`;
+    }
+    return `🎲 ${mention} utilise **${dieName}** et fait un **${roll.total}**${capNote}`;
+  }
+  if (roll.limited) {
+    const mushNote = roll.mushroomBonus > 0 ? `, +${roll.mushroomBonus} 🍄` : '';
+    return `🎲 ${mention} a fait un **${roll.total}** *(dé plafonné à 3${mushNote})*`;
   }
   return `🎲 ${mention} a fait un **${roll.total}**`;
+}
+
+/** Combine a roll header (which may end with '!') with the arrival/stop clause without awkward '! et ...' punctuation. */
+export function formatRollOutcome(header: string, actionClause: string): string {
+  if (header.endsWith('!')) {
+    const capitalized = actionClause.length > 0
+      ? `${actionClause[0]!.toUpperCase()}${actionClause.slice(1)}`
+      : actionClause;
+    return `${header}\n➡️ ${capitalized}`;
+  }
+  return `${header} et ${actionClause}`;
 }
 
 export function formatDroppedItemMessages(
@@ -37,6 +50,12 @@ export function formatDroppedItemMessages(
   timedOut: boolean,
 ): { privateText: string; publicText: string } {
   if (resolution.keptNew) {
+    if (resolution.discardedName === null) {
+      return {
+        privateText: `🎒 Tu as récupéré **${resolution.receivedName}** dans ton inventaire !`,
+        publicText: `🎁 **<@${actorId}>** a récupéré **${resolution.receivedName}** !`,
+      };
+    }
     return {
       privateText: `🎒 Tu as jeté **${resolution.discardedName}** et récupéré **${resolution.receivedName}** !`,
       publicText: `🎁 **<@${actorId}>** a remplacé **${resolution.discardedName}** par **${resolution.receivedName}** !`,

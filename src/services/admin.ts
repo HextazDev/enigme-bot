@@ -108,13 +108,38 @@ export async function updateSeasonConfig(input: SeasonConfigInput | BuiltinSeaso
   });
 }
 
-/** Toggle one or more SeasonConfig event flags on the active board atomically under the MJ lock. */
-export async function updateSeasonEvents(patch: Partial<EventRules>): Promise<SeasonConfig> {
+export interface UpdatedSeasonEvents {
+  config: SeasonConfig;
+  hasStars: boolean;
+  planning: GamePlanning;
+}
+
+/** Toggle one or more SeasonConfig event flags on the active board atomically under the MJ lock, returning display context. */
+export async function updateSeasonEventsWithContext(patch: Partial<EventRules>): Promise<UpdatedSeasonEvents> {
   return run(async transaction => {
-    const plateau = await Plateau.findByPk(1, { attributes: ['id', 'tour', 'enigme_status', 'season_config'], transaction });
+    const plateau = await Plateau.findByPk(1, {
+      attributes: ['id', 'tour', 'enigme_status', 'game_mode', 'season_config', 'planning', 'mode_data', 'saturday_state'],
+      transaction,
+    });
     if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
     if (plateau.enigme_status === 'season_ended') {
       throw new GameRuleError('CLOSED', 'Impossible de modifier la configuration : la saison est terminée.');
+    }
+    const hasStars = getActiveMode(plateau).hasStars;
+    if (!hasStars) {
+      throw new GameRuleError('MODE', "Les options d'événements Mario Party ne s'appliquent pas à ce mode de jeu.");
+    }
+    if (patch.enigmaBonusDice !== undefined && plateau.enigme_status === 'active') {
+      throw new GameRuleError(
+        'ACTIVE',
+        "Impossible de modifier le dé bonus d'énigme pendant qu'une énigme est en cours. Attends sa clôture.",
+      );
+    }
+    if (patch.saturdayBets !== undefined && isSaturdayEventOpen(plateau)) {
+      throw new GameRuleError(
+        'BETS_OPEN',
+        "Impossible de modifier les événements du samedi pendant qu'un événement est en cours. Attends sa clôture.",
+      );
     }
     const current = resolveSeasonConfig(plateau);
     const next = validateSeasonConfig({
@@ -122,8 +147,13 @@ export async function updateSeasonEvents(patch: Partial<EventRules>): Promise<Se
       events: { ...current.events, ...patch },
     });
     await Plateau.update({ season_config: toPersistedSeasonConfig(next) }, { where: { id: 1 }, transaction });
-    return next;
+    return { config: next, hasStars, planning: resolvePlanning(plateau) };
   });
+}
+
+/** Toggle one or more SeasonConfig event flags on the active board atomically under the MJ lock. */
+export async function updateSeasonEvents(patch: Partial<EventRules>): Promise<SeasonConfig> {
+  return (await updateSeasonEventsWithContext(patch)).config;
 }
 
 /** Validate and persist a new (full or partial) game planning atomically. Refused while an enigma or bets are open. */

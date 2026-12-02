@@ -1,3 +1,4 @@
+import { isMarioBonusDie, marioBonusDieLabel } from '../../domain/dice';
 import { formatHour, hintHours, rewardBrackets } from '../../domain/schedule';
 import { GameRuleError, JsonObject } from '../../domain/types';
 import { EnigmaCloseContext, EnigmaFormat, EnigmaPublishContext, GuessEvaluation } from '../format-interface';
@@ -103,8 +104,8 @@ function closeTexte(ctx: EnigmaCloseContext<TexteEnigmaPayload>): string {
       if (ile) {
         message += `• <@${g.discord_id}> — **${ctx.diceLabel(dieRef, ctx.planning)}** (${tranche})\n`;
       } else {
-        const marioDie = g.bonus_de === 'gold' || g.bonus_de === 'silver' || g.bonus_de === 'bronze'
-          ? ` + **${ctx.diceLabel(g.bonus_de, ctx.planning)}**`
+        const marioDie = isMarioBonusDie(g.bonus_de)
+          ? ` + **${marioBonusDieLabel(g.bonus_de)}**`
           : '';
         message += `• <@${g.discord_id}> — **+${g.pieces} pièces**${marioDie} (${tranche})\n`;
       }

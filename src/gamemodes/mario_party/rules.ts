@@ -1,28 +1,18 @@
+import {
+  MARIO_BONUS_DIE_META,
+  SPECIAL_DICE_FACES,
+  SpecialDieType,
+  isSpecialDieType,
+} from '../../domain/dice';
 import { BoardCase, GameRuleError, MarioBonusDie, Random, at, pick, randomInt } from '../../domain/types';
+
+export { MARIO_BONUS_DIE_META, SPECIAL_DICE_FACES, isSpecialDieType };
+export type { SpecialDieType };
 
 export type MarioStop = 'etoile' | 'boutique' | 'boo' | 'intersection';
 
 export const KEY_ITEM_NAME = '🔑 Clé';
 export const BLUE_SPECIAL_DIE_DROP_CHANCE = 0.15;
-
-export const SPECIAL_DICE_FACES = {
-  de_0_1_2: [0, 1, 2],
-  de_4_5_6: [4, 5, 6],
-  de_pair: [2, 4, 6, 8, 10],
-  de_impair: [1, 3, 5, 7, 9],
-} as const;
-
-export type SpecialDieType = keyof typeof SPECIAL_DICE_FACES;
-
-export function isSpecialDieType(value: string): value is SpecialDieType {
-  return Object.hasOwn(SPECIAL_DICE_FACES, value);
-}
-
-export const MARIO_BONUS_DIE_META: Record<MarioBonusDie, { label: string; icon: string; max: number }> = {
-  gold: { label: "Dé d'Or", icon: '✨', max: 10 },
-  silver: { label: "Dé d'Argent", icon: '🥈', max: 6 },
-  bronze: { label: 'Dé de Bronze', icon: '🥉', max: 3 },
-};
 
 export function findCase(cases: BoardCase[], id: number): BoardCase {
   const found = cases.find(c => c.id === id);

@@ -19,16 +19,18 @@ const {
 } = require('../src/gamemodes/mario_party/rules');
 const { prepareShop } = require('../src/gamemodes/mario_party/shop');
 const { applyLanding } = require('../src/gamemodes/mario_party/landing');
-const { formatLandingEvent, formatRollHeader } = require('../src/gamemodes/mario_party/format-events');
+const { formatDroppedItemMessages, formatLandingEvent, formatRollHeader, formatRollOutcome } = require('../src/gamemodes/mario_party/format-events');
 const turn = require('../src/gamemodes/mario_party/turn');
 const { interactions: marioInteractions } = require('../src/gamemodes/mario_party/discord');
 const enigma = require('../src/services/enigma');
 const season = require('../src/services/season');
+const saturday = require('../src/services/saturday');
 const adminService = require('../src/services/admin');
 const { texteFormat } = require('../src/enigmas/formats/texte');
 const { DEFAULT_PLANNING } = require('../src/domain/schedule');
 const { ids } = require('../src/discord/custom-ids');
-const { clearAllPendingTimers } = require('../src/discord/pending-timers');
+const { PENDING_TIMEOUT_MS, clearAllPendingTimers } = require('../src/discord/pending-timers');
+const { drainGameQueue } = require('../src/game/transaction');
 
 const code = expected => error => error.code === expected;
 const WEDNESDAY_NOON = new Date('2026-10-07T10:00:00Z');
@@ -694,6 +696,186 @@ test('DICE-02 & DICE-03: custom planning brackets, /admin give special die, DB r
   assert.match(mjOk.edits[0].content, /Options d'événements mises à jour/);
   assert.equal((await Plateau.findByPk(1)).season_config.events.enigmaBonusDice, false);
   assert.equal((await Plateau.findByPk(1)).season_config.events.specialDice, true);
+});
+
+test('DICE-02 (review hardening): Saturday opening expires de_bonus_enigme, active-enigma/mode event toggles are rejected, and late/ghost/sync edge cases hold', async () => {
+  // 1. Saturday 10h opening closes Friday turn and expires de_bonus_enigme even when sundayBlackMarket is disabled
+  await setupBoard({
+    board: {
+      tour: 3,
+      enigme_status: 'finished',
+      season_config: toPersistedSeasonConfig(validateSeasonConfig({ events: { sundayBlackMarket: false } })),
+    },
+    player: { discord_id: 'p1', a_le_droit_de_jouer: true, de_bonus_enigme: 'gold' },
+  });
+  const satOpen = await saturday.openSaturdayEvent({ now: new Date('2026-10-10T08:05:00Z') }); // Saturday 10h05 Paris
+  assert.equal(satOpen.opened, true);
+  assert.equal((await Joueur.findByPk('p1')).de_bonus_enigme, null);
+  assert.equal((await Joueur.findByPk('p1')).a_le_droit_de_jouer, false);
+
+  // Toggling saturdayBets while a Saturday event is open is refused (BETS_OPEN)
+  await assert.rejects(adminService.updateSeasonEvents({ saturdayBets: false }), code('BETS_OPEN'));
+
+  // 2. Toggling enigmaBonusDice while an enigma is active is refused (ACTIVE)
+  await setupBoard({
+    board: { enigme_status: 'active', enigme_gagnants: [{ discord_id: 'p1', pieces: 10, tranche: '17h-18h' }] },
+    player: { discord_id: 'p1', de_bonus_enigme: null },
+  });
+  await assert.rejects(adminService.updateSeasonEvents({ enigmaBonusDice: false }), code('ACTIVE'));
+  // Other non-enigma flags can still be toggled
+  await adminService.updateSeasonEvents({ bowser: false });
+  assert.equal((await Plateau.findByPk(1)).season_config.events.bowser, false);
+
+  // finishEnigmaWithDetails syncs missing winner.bonus_de into plateau.enigme_gagnants and uses unified label in closeTexte
+  const finished = await enigma.finishEnigmaWithDetails();
+  assert.ok(finished);
+  assert.equal(finished.plateau.enigme_gagnants[0].bonus_de, 'gold');
+  assert.equal((await Joueur.findByPk('p1')).de_bonus_enigme, 'gold');
+  const closeMsg = texteFormat.close({
+    enigmaId: null,
+    titre: null,
+    payload: null,
+    reponsePrincipale: 'Soleil',
+    gagnants: finished.plateau.enigme_gagnants,
+    gameMode: 'mario_party',
+    planning: DEFAULT_PLANNING,
+    roleEnigmeId: null,
+    diceLabel: enigma.diceLabel,
+  });
+  assert.match(closeMsg, /Dé d'Or ✨ \(1-10\)/);
+
+  // 3. Toggling Mario Party events on ile_defis is refused (MODE)
+  await setupBoard({ board: { game_mode: 'ile_defis', game_map: 'board_game_island' } });
+  await assert.rejects(adminService.updateSeasonEvents({ enigmaBonusDice: false }), code('MODE'));
+
+  // 4. Late validation on ghost, disallowed, or unregistered player never grants or announces marioBonusDie
+  await setupBoard({
+    board: { enigme_status: 'finished', enigme_gagnants: [] },
+    player: { discord_id: 'ghost1', est_fantome: true, a_le_droit_de_jouer: false, a_joue_ce_tour: false },
+    others: [{ discord_id: 'disallowed', est_fantome: false, a_le_droit_de_jouer: false, a_joue_ce_tour: false }],
+  });
+  const lateGhost = await enigma.validateAnswer('ghost1', AT_17H30);
+  const lateDisallowed = await enigma.validateAnswer('disallowed', AT_17H30);
+  const lateMissing = await enigma.validateAnswer('never-joined', AT_17H30);
+  assert.equal(lateGhost.marioBonusDie, null);
+  assert.equal(lateDisallowed.marioBonusDie, null);
+  assert.equal(lateMissing.marioBonusDie, null);
+  assert.equal((await Joueur.findByPk('ghost1')).de_bonus_enigme, null);
+  assert.equal((await Joueur.findByPk('disallowed')).de_bonus_enigme, null);
+});
+
+test('DICE-03 (review hardening): ghost guard, freed-slot keep option, roll formatting without "! et", and rearmTimers / locked expiry for drop_item', async t => {
+  // 1. Format checks: no '! et atterrit', clear Mushroom + special die breakdown, and capped indicator
+  const bonusHeader = formatRollHeader('p1', {
+    total: 11,
+    baseRoll: 3,
+    bonusRoll: 8,
+    bonusDie: 'gold',
+    mushroomBonus: 0,
+    limited: true,
+    baseDieType: 'normal',
+  });
+  assert.match(bonusHeader, /plafonné à 3/);
+  const fullBonusAnnouncement = formatRollOutcome(bonusHeader, 'atterrit sur la case **12 (Bleue)** !');
+  assert.doesNotMatch(fullBonusAnnouncement, /! et /);
+  assert.match(fullBonusAnnouncement, /\n➡️ Atterrit sur la case \*\*12 \(Bleue\)\*\* !$/);
+
+  const specialWithMush = formatRollHeader('p1', {
+    total: 5,
+    baseRoll: 2,
+    bonusRoll: 0,
+    bonusDie: null,
+    mushroomBonus: 3,
+    limited: false,
+    baseDieType: 'de_0_1_2',
+  });
+  assert.match(specialWithMush, /\*\*2\*\* \+ \*\*3\*\* 🍄.*avance de \*\*5\*\* cases/);
+  assert.match(formatRollOutcome(specialWithMush, 'atterrit sur la case **6 (Bleue)** !'), /5\*\* cases et atterrit/);
+
+  // 2. Ghost cannot resolve drop_item (GHOST)
+  await setupBoard({
+    player: {
+      position: 2,
+      est_fantome: true,
+      inventaire: [ITEMS.CHAMPIGNON.name, ITEMS.TUYAU.name, ITEMS.MIROIR.name],
+      action_en_attente: { type: 'drop_item', case: 2, token: 'tok-ghost', itemKey: 'DE_0_1_2' },
+    },
+  });
+  await assert.rejects(
+    turn.resolveDroppedItem({ id: 'p1', username: 'P1' }, '0', { now: WEDNESDAY_NOON }, 'tok-ghost'),
+    code('GHOST'),
+  );
+
+  // 3. Freed-slot 'keep' option works when inventory has space and refuses with FULL when full
+  await setupBoard({
+    player: {
+      position: 2,
+      inventaire: [ITEMS.CHAMPIGNON.name, ITEMS.TUYAU.name, ITEMS.MIROIR.name],
+      action_en_attente: { type: 'drop_item', case: 2, token: 'tok-keep', itemKey: 'DE_IMPAIR' },
+    },
+  });
+  await assert.rejects(
+    turn.resolveDroppedItem({ id: 'p1', username: 'P1' }, 'keep', { now: WEDNESDAY_NOON }, 'tok-keep'),
+    code('FULL'),
+  );
+  // Admin frees a slot -> prompt offers 'keep' and resolveDroppedItem('keep') appends the die without discarding
+  await adminService.removeItem('p1', ITEMS.MIROIR.name);
+  const pFree = await Joueur.findByPk('p1');
+  const bFree = await Plateau.findByPk(1);
+  const promptFree = marioInteractions.renderPending(pFree, bFree);
+  const menuFree = promptFree.components[0].toJSON().components[0];
+  assert.equal(menuFree.options[0].value, 'keep');
+
+  const kept = await turn.resolveDroppedItem({ id: 'p1', username: 'P1' }, 'keep', { now: WEDNESDAY_NOON }, 'tok-keep');
+  assert.equal(kept.keptNew, true);
+  assert.equal(kept.discardedName, null);
+  assert.equal(kept.receivedName, ITEMS.DE_IMPAIR.name);
+  assert.deepEqual((await Joueur.findByPk('p1')).inventaire, [ITEMS.CHAMPIGNON.name, ITEMS.TUYAU.name, ITEMS.DE_IMPAIR.name]);
+  const keptMsgs = formatDroppedItemMessages('p1', kept, false);
+  assert.match(keptMsgs.privateText, /récupéré/);
+  assert.doesNotMatch(keptMsgs.privateText, /jeté/);
+
+  // 4. expirePending defers drop_item while enigma is active or Saturday is closed; rearmTimers skips locked board and expires when open
+  const fullInv = [ITEMS.CHAMPIGNON.name, ITEMS.TUYAU.name, ITEMS.MIROIR.name];
+  await setupBoard({
+    board: { enigme_status: 'active' },
+    player: {
+      position: 2,
+      inventaire: [...fullInv],
+      action_en_attente: { type: 'drop_item', case: 2, token: 'tok-lock', itemKey: 'DE_PAIR' },
+    },
+  });
+  assert.equal(await turn.expirePending({ id: 'p1', username: 'P1' }, 'tok-lock', { now: WEDNESDAY_NOON }), null);
+  assert.equal((await Joueur.findByPk('p1')).action_en_attente.token, 'tok-lock');
+
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: WEDNESDAY_NOON });
+  const sent = [];
+  const fakeClient = {
+    channels: { fetch: async () => ({ send: async payload => { sent.push(payload); } }) },
+    users: { fetch: async () => ({ username: 'Alice' }), cache: new Map() },
+  };
+  try {
+    // Locked board: rearmTimers does NOT arm a timer
+    await marioInteractions.rearmTimers(fakeClient);
+    t.mock.timers.tick(PENDING_TIMEOUT_MS + 50);
+    await drainGameQueue();
+    assert.equal((await Joueur.findByPk('p1')).action_en_attente.token, 'tok-lock');
+
+    // Open board: rearmTimers arms the timer and timeout discards the found die cleanly
+    await Plateau.update({ enigme_status: 'finished' }, { where: { id: 1 } });
+    await marioInteractions.rearmTimers(fakeClient);
+    t.mock.timers.tick(PENDING_TIMEOUT_MS + 50);
+    for (let k = 0; k < 200 && (await Joueur.findByPk('p1')).action_en_attente !== null; k++) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    await drainGameQueue();
+    const afterTimeout = await Joueur.findByPk('p1');
+    assert.equal(afterTimeout.action_en_attente, null);
+    assert.deepEqual(afterTimeout.inventaire, fullInv);
+    assert.ok(sent.some(m => String(m.content ?? m).includes(ITEMS.DE_PAIR.name)));
+  } finally {
+    clearAllPendingTimers();
+  }
 });
 
 test.after(async () => {
