@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Back-office — Vue Concepteur (mobile)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+.card{border-radius:14px;border:1px solid #232B3A;background:#11161F}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; overflow: hidden; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+  <header style="flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #1A202C; background: #0D1119">
+    <svg width="26" height="26" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+    <div style="flex: 1; min-width: 0"><div style="font-size: 11px; color: #8A94A8">Back-office</div><div style="font-size: 14px; font-weight: 600">Atelier des concepteurs</div></div>
+    <span style="width: 34px; height: 34px; border-radius: 50%; background: #2D2550; display: grid; place-items: center; font-size: 11px; font-weight: 700">SE</span>
+  </header>
+  <main style="flex: 1; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px">
+    <div><div class="lbl">Salut Sel</div><h1 class="d" style="margin: 2px 0 0; font-size: 30px; font-weight: 700; line-height: 1">MES PROPOSITIONS</h1></div>
+    <div style="border-radius: 12px; border: 1px solid #5A4318; background: #17130B; padding: 10px 12px; display: flex; gap: 10px; align-items: center">
+      <span style="width: 10px; height: 10px; flex: none; border-radius: 3px; background: #FFB547"></span>
+      <div style="font-size: 12px; line-height: 1.45; color: #A3ADBF"><span style="color: #E8ECF4; font-weight: 600">Réserve basse : 4 énigmes.</span> Il en manque dès le mar. 8 déc.</div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; text-align: center">
+      <div class="card" style="padding: 6px 0"><div class="d" style="font-size: 24px; font-weight: 700">1</div><div style="font-size: 10px; color: #8A94A8">brouillon</div></div>
+      <div class="card" style="padding: 6px 0"><div class="d" style="font-size: 24px; font-weight: 700">1</div><div style="font-size: 10px; color: #8A94A8">en stock</div></div>
+      <div class="card" style="padding: 6px 0"><div class="d" style="font-size: 24px; font-weight: 700">1</div><div style="font-size: 10px; color: #8A94A8">programmée</div></div>
+      <div class="card" style="padding: 6px 0"><div class="d" style="font-size: 24px; font-weight: 700">5</div><div style="font-size: 10px; color: #8A94A8">publiées</div></div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 600">Créer</span><div style="display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 2px"><a href="BO-EnigmeEditeur-mobile.dc.html" style="flex: none; width: 140px; border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: #E8ECF4"><span style="width: 10px; height: 10px; border-radius: 3px; background: #A3ADBF"></span><span class="d" style="font-size: 19px; font-weight: 700">TEXTE</span><span style="font-size: 11px; color: #8A94A8; line-height: 1.35">image, silhouette, 4 images ou son</span></a><a href="BO-EnigmeEditeur-mobile.dc.html" style="flex: none; width: 140px; border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: #E8ECF4"><span style="width: 10px; height: 10px; border-radius: 3px; background: #45C8FF"></span><span class="d" style="font-size: 19px; font-weight: 700">MOTUS</span><span style="font-size: 11px; color: #8A94A8; line-height: 1.35">un mot, 6 essais</span></a><a href="BO-EnigmeEditeur-mobile.dc.html" style="flex: none; width: 140px; border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: #E8ECF4"><span style="width: 10px; height: 10px; border-radius: 3px; background: #B48CFF"></span><span class="d" style="font-size: 19px; font-weight: 700">BLIND TEST</span><span style="font-size: 11px; color: #8A94A8; line-height: 1.35">paliers 1 s, 3 s, 5 s</span></a><a href="BO-EnigmeEditeur-mobile.dc.html" style="flex: none; width: 140px; border-radius: 12px; border: 1px solid #232B3A; background: #11161F; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: #E8ECF4"><span style="width: 10px; height: 10px; border-radius: 3px; background: #4FE0B0"></span><span class="d" style="font-size: 19px; font-weight: 700">QUIZ</span><span style="font-size: 11px; color: #8A94A8; line-height: 1.35">QCM du samedi</span></a></div></div>
+    <div class="card" style="padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; justify-content: space-between"><span style="font-size: 13px; font-weight: 600">Retour du MJ</span><span style="font-size: 11px; color: #8A94A8">hier · Motus mer</span></div>
+      <div style="font-size: 13px; line-height: 1.45; color: #C9D0DC">« Révéler la première lettre rend le Motus trop facile. Tente sans ? »</div>
+    </div>
+    <div class="card" style="padding: 2px 12px"><div style="padding: 8px 0; font-size: 13px; font-weight: 600">Récentes</div><div style="display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid #1A202C"><span style="width: 8px; height: 8px; flex: none; border-radius: 2px; background: #45C8FF"></span><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">7 lettres · thème mer</span><span style="height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; background: #171D29; color: #A3ADBF">Brouillon</span></div><div style="display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid #1A202C"><span style="width: 8px; height: 8px; flex: none; border-radius: 2px; background: #A3ADBF"></span><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Le miroir menteur</span><span style="height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; background: rgba(61,214,140,.12); color: #3DD68C">En stock</span></div><div style="display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid #1A202C"><span style="width: 8px; height: 8px; flex: none; border-radius: 2px; background: #B48CFF"></span><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Génériques des années 90</span><span style="height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; background: rgba(69,200,255,.12); color: #45C8FF">Programmée</span></div><div style="display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid #1A202C"><span style="width: 8px; height: 8px; flex: none; border-radius: 2px; background: #A3ADBF"></span><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">La clé sans serrure</span><span style="height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; color: #8A94A8; box-shadow: inset 0 0 0 1px #2E3849">Publiée</span></div></div>
+  </main>
+  <nav aria-label="Back-office" style="margin-top: auto; display: flex; border-top: 1px solid #1A202C; background: #0D1119; padding: 2px 4px 10px; flex: none">
+    <a href="BO-Concepteur-mobile.dc.html" aria-current="page" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #45C8FF; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>Propositions</a>
+    <a href="BO-EnigmeEditeur-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouvelle</a>
+    <a href="Portail-mobile.dc.html" style="flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8A94A8; font-size: 11px; font-weight: 600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"></path></svg>Portail</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Motus — partie en cours</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #1A202C">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+      <div>
+        <div class="d" style="font-size: 22px; font-weight: 700; line-height: 1; letter-spacing: .03em">MOTUS</div>
+        <div style="font-size: 11px; color: #8A94A8">Énigme du mercredi 2 déc.</div>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 4px; border-radius: 999px; background: #11161F; border: 1px solid #232B3A">
+      <span style="width: 26px; height: 26px; border-radius: 50%; background: #3B2F5C; display: grid; place-items: center; font-size: 10px; font-weight: 700">LU</span>
+      <span style="font-size: 13px; font-weight: 600">Lumen</span>
+    </div>
+  </header>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; font-size: 12px; color: #A3ADBF">
+    <span>Essai <span style="font-weight: 700; color: #E8ECF4">{{ attemptLabel }}</span> sur 6</span>
+    <span style="display: inline-flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#A3ADBF" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>Lien valable jusqu'à <span class="m" style="color: #E8ECF4">21:00</span></span>
+  </div>
+
+  <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 18px" role="grid" aria-label="Grille Motus, 6 lettres, 6 essais">
+    <sc-for list="{{ grid }}" as="row" hint-placeholder-count="6">
+      <div role="row" style="display: grid; grid-template-columns: repeat(6, 50px); gap: 6px">
+        <sc-for list="{{ row.cells }}" as="c" hint-placeholder-count="6">
+          <div role="gridcell" aria-label="{{ c.aria }}" style="{{ c.style }}"><span style="{{ c.inner }}">{{ c.ch }}</span></div>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+
+  <sc-if value="{{ won }}" hint-placeholder-val="{{ false }}">
+    <div style="margin: 0 18px 10px; border-radius: 12px; background: rgba(61,214,140,.12); border: 1px solid #1E5A3E; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center">
+      <span style="font-size: 14px; font-weight: 600; color: #3DD68C">Trouvé en {{ attemptsUsed }} essais</span>
+      <a href="Motus-resultat.dc.html" style="font-size: 13px; font-weight: 600; text-decoration: none">Voir le résultat</a>
+    </div>
+  </sc-if>
+  <sc-if value="{{ hasMessage }}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="margin: 0 18px 10px; border-radius: 12px; background: #171D29; padding: 10px 14px; font-size: 13px; color: #FFB547; text-align: center">{{ message }}</div>
+  </sc-if>
+
+  <div style="display: flex; justify-content: center; gap: 16px; padding: 0 18px 10px; font-size: 11px; color: #A3ADBF">
+    <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #45C8FF"></span>Bien placée</span>
+    <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 50%; border: 2px solid #FFB547"></span>Mal placée</span>
+    <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #232B3A"></span>Absente</span>
+  </div>
+
+  <div style="padding: 6px 6px 18px; display: flex; flex-direction: column; gap: 6px; background: #0D1119; border-top: 1px solid #1A202C">
+    <sc-for list="{{ kb }}" as="kr" hint-placeholder-count="3">
+      <div style="display: flex; justify-content: center; gap: 4px; padding-top: 4px">
+        <sc-for list="{{ kr.keys }}" as="k" hint-placeholder-count="10">
+          <button type="button" onClick="{{ k.press }}" aria-label="{{ k.aria }}" style="{{ k.style }}">{{ k.label }}</button>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { guesses: ['ENTIER', 'ECOLES'], current: 'E', message: '' };
+  }
+  evaluate(guess, target) {
+    const res = Array(6).fill('absent');
+    const pool = {};
+    for (let i = 0; i < 6; i++) {
+      if (guess[i] === target[i]) res[i] = 'good';
+      else pool[target[i]] = (pool[target[i]] || 0) + 1;
+    }
+    for (let i = 0; i < 6; i++) {
+      if (res[i] !== 'good' && pool[guess[i]]) { res[i] = 'near'; pool[guess[i]]--; }
+    }
+    return res;
+  }
+  renderVals() {
+    const TARGET = 'ETOILE';
+    const { guesses, current, message } = this.state;
+    const won = guesses.includes(TARGET);
+    const over = won || guesses.length >= 6;
+    const base = 'width: 50px; height: 50px; border-radius: 10px; display: grid; place-items: center; font-family: "Barlow Condensed", sans-serif; font-size: 30px; font-weight: 700;';
+    const keyState = {};
+    const grid = [];
+    for (let r = 0; r < 6; r++) {
+      const cells = [];
+      if (r < guesses.length) {
+        const g = guesses[r];
+        const ev = this.evaluate(g, TARGET);
+        for (let i = 0; i < 6; i++) {
+          const s = ev[i];
+          const rank = { absent: 1, near: 2, good: 3 };
+          const prev = keyState[g[i]];
+          if (!prev || rank[s] > rank[prev]) keyState[g[i]] = s;
+          cells.push({
+            ch: g[i],
+            aria: g[i] + (s === 'good' ? ', bien placée' : s === 'near' ? ', mal placée' : ', absente'),
+            style: base + (s === 'good' ? ' background: #45C8FF; color: #04121A;' : s === 'near' ? ' background: #171D29; color: #E8ECF4;' : ' background: #141A24; color: #6B7488;'),
+            inner: s === 'near' ? 'width: 40px; height: 40px; border-radius: 50%; border: 3px solid #FFB547; display: grid; place-items: center' : ''
+          });
+        }
+      } else if (r === guesses.length && !over) {
+        for (let i = 0; i < 6; i++) {
+          const ch = current[i] || (i === 0 ? 'E' : '');
+          const hint = !current[i] && i === 0;
+          cells.push({ ch: ch || '·', aria: ch ? ch : 'vide', style: base + ' border: 2px solid ' + (i === current.length ? '#45C8FF' : '#2E3849') + '; color: ' + (ch ? '#E8ECF4' : '#4A5468') + ';' + (hint ? ' color: #8A94A8;' : ''), inner: '' });
+        }
+      } else {
+        for (let i = 0; i < 6; i++) cells.push({ ch: '', aria: 'vide', style: base + ' border: 1px solid #1F2633;', inner: '' });
+      }
+      grid.push({ cells });
+    }
+    const press = (key) => () => {
+      if (over) return;
+      if (key === 'DEL') { if (current.length > 1) this.setState({ current: current.slice(0, -1), message: '' }); return; }
+      if (key === 'OK') {
+        if (current.length < 6) { this.setState({ message: 'Il faut 6 lettres.' }); return; }
+        this.setState({ guesses: guesses.concat([current]), current: 'E', message: '' });
+        return;
+      }
+      if (current.length < 6) this.setState({ current: current + key, message: '' });
+    };
+    const rows = ['AZERTYUIOP', 'QSDFGHJKLM', 'WXCVBN'];
+    const keyBase = 'height: 48px; border-radius: 8px; border: 0; font: 600 16px Inter, sans-serif; cursor: pointer;';
+    const kb = rows.map((row, ri) => {
+      const keys = row.split('').map(ch => {
+        const s = keyState[ch];
+        const col = s === 'good' ? 'background: #45C8FF; color: #04121A;' : s === 'near' ? 'background: #2A2416; color: #FFB547; box-shadow: inset 0 0 0 2px #FFB547;' : s === 'absent' ? 'background: #10141C; color: #4A5468;' : 'background: #1E2533; color: #E8ECF4;';
+        return { label: ch, aria: ch, press: press(ch), style: keyBase + ' width: 33px;' + col };
+      });
+      if (ri === 2) {
+        keys.unshift({ label: 'Valider', aria: 'Valider le mot', press: press('OK'), style: keyBase + ' width: 72px; font-size: 13px; background: #45C8FF; color: #04121A;' });
+        keys.push({ label: '⌫', aria: 'Effacer une lettre', press: press('DEL'), style: keyBase + ' width: 60px; background: #1E2533; color: #E8ECF4;' });
+      }
+      return { keys };
+    });
+    return {
+      grid, kb, won,
+      attemptsUsed: guesses.length,
+      attemptLabel: Math.min(guesses.length + (over ? 0 : 1), 6),
+      hasMessage: !!message,
+      message
+    };
+  }
+}
+</script>
+</body>
+</html>

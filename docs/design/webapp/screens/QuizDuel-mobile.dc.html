@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Duel de Quiz — question en cours</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+
+  <header style="padding: 14px 18px; border-bottom: 1px solid #1A202C; display: flex; align-items: center; justify-content: space-between">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <span style="width: 34px; height: 34px; border-radius: 50%; background: #3B2F5C; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 2px solid #45C8FF">LU</span>
+      <span class="d" style="font-size: 20px; font-weight: 700; color: #8A94A8">VS</span>
+      <span style="width: 34px; height: 34px; border-radius: 50%; background: #1E3550; display: grid; place-items: center; font-size: 11px; font-weight: 700">NO</span>
+      <div style="margin-left: 4px"><div class="d" style="font-size: 20px; font-weight: 700; line-height: 1">DUEL DE QUIZ</div><div style="font-size: 11px; color: #8A94A8">Lumen contre Nox · samedi 12 déc.</div></div>
+    </div>
+  </header>
+
+  <div style="padding: 16px 18px 0; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; justify-content: space-between; align-items: baseline">
+      <span class="lbl">Question {{ qNum }} sur 5</span>
+      <span class="m" style="{{ timerStyle }}">{{ timerText }}</span>
+    </div>
+    <div style="height: 8px; border-radius: 8px; background: #1E2533; overflow: hidden"><div style="{{ barStyle }}"></div></div>
+    <div style="display: flex; gap: 4px" aria-hidden="true">
+      <sc-for list="{{ dots }}" as="d" hint-placeholder-count="5"><span style="{{ d }}"></span></sc-for>
+    </div>
+  </div>
+
+  <sc-if value="{{ playing }}" hint-placeholder-val="{{ true }}">
+    <section style="flex: 1; display: flex; flex-direction: column; padding: 24px 18px 18px; gap: 20px">
+      <h1 class="d" style="margin: 0; font-size: 36px; font-weight: 700; line-height: 1.05">{{ question }}</h1>
+      <div role="group" aria-label="Réponses" style="display: flex; flex-direction: column; gap: 10px">
+        <sc-for list="{{ choices }}" as="c" hint-placeholder-count="4">
+          <button type="button" onClick="{{ c.pick }}" style="{{ c.style }}"><span class="m" style="{{ c.keyStyle }}">{{ c.key }}</span><span style="flex: 1; text-align: left">{{ c.label }}</span></button>
+        </sc-for>
+      </div>
+      <sc-if value="{{ answered }}" hint-placeholder-val="{{ false }}">
+        <div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px">
+          <div role="status" style="{{ verdictStyle }}">{{ verdict }}</div>
+          <button type="button" onClick="{{ next }}" style="height: 52px; border-radius: 12px; border: 0; background: #45C8FF; color: #04121A; font: 600 15px Inter, sans-serif; cursor: pointer">{{ nextLabel }}</button>
+        </div>
+      </sc-if>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{ finished }}" hint-placeholder-val="{{ false }}">
+    <section style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 24px; text-align: center">
+      <div class="lbl">Manche terminée</div>
+      <div class="d" style="font-size: 96px; font-weight: 700; line-height: .9">{{ score }}<span style="font-size: 44px; color: #8A94A8">/5</span></div>
+      <div class="m" style="font-size: 18px; color: #45C8FF">{{ totalTime }}</div>
+      <a href="QuizDuel-fin.dc.html" style="margin-top: 10px; height: 52px; width: 100%; border-radius: 12px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; text-decoration: none">Voir la suite</a>
+    </section>
+  </sc-if>
+
+  <div style="padding: 0 18px 20px; font-size: 11px; color: #8A94A8; text-align: center">Le chrono tourne côté serveur : recharger la page ne l'arrête pas.</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { q: 0, left: 15, picked: null, expired: false, results: [], times: [], done: false };
+  }
+  componentDidMount() { this.tick(); }
+  componentWillUnmount() { clearInterval(this.iv); }
+  tick() {
+    clearInterval(this.iv);
+    this.iv = setInterval(() => {
+      const s = this.state;
+      if (s.done || s.picked !== null || s.expired) return;
+      if (s.left <= 0.1) this.setState({ left: 0, expired: true, results: s.results.concat([false]), times: s.times.concat([15]) });
+      else this.setState({ left: Math.round((s.left - 0.1) * 10) / 10 });
+    }, 100);
+  }
+  renderVals() {
+    const Q = [
+      { text: 'Quelle est la capitale de l’Australie ?', c: ['Sydney', 'Canberra', 'Melbourne', 'Perth'], ok: 1 },
+      { text: 'Quel fleuve traverse Budapest ?', c: ['Le Danube', 'Le Rhin', 'La Vistule', 'L’Elbe'], ok: 0 },
+      { text: 'Combien de cases compte un échiquier ?', c: ['49', '81', '64', '100'], ok: 2 },
+      { text: 'Quel est le plus grand océan ?', c: ['Atlantique', 'Indien', 'Arctique', 'Pacifique'], ok: 3 },
+      { text: 'En quelle année l’homme a-t-il marché sur la Lune ?', c: ['1965', '1969', '1972', '1975'], ok: 1 }
+    ];
+    const st = this.state;
+    const cur = Q[Math.min(st.q, 4)];
+    const answered = st.picked !== null || st.expired;
+    const choices = cur.c.map((label, i) => {
+      let look = 'background: #11161F; color: #E8ECF4; box-shadow: inset 0 0 0 1px #2E3849';
+      let keyLook = 'background: #1E2533; color: #A3ADBF';
+      if (answered && i === cur.ok) { look = 'background: rgba(61,214,140,.12); color: #3DD68C; box-shadow: inset 0 0 0 2px #3DD68C'; keyLook = 'background: #3DD68C; color: #04121A'; }
+      else if (answered && i === st.picked) { look = 'background: rgba(255,107,107,.10); color: #FF8A8A; box-shadow: inset 0 0 0 2px #FF6B6B'; keyLook = 'background: #FF6B6B; color: #0A0D14'; }
+      else if (answered) look += '; opacity: .5';
+      return {
+        label, key: 'ABCD'[i],
+        style: 'min-height: 58px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-radius: 14px; border: 0; font: 600 16px Inter, sans-serif; cursor: ' + (answered ? 'default' : 'pointer') + '; ' + look,
+        keyStyle: 'width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 13px; font-weight: 700; ' + keyLook,
+        pick: () => {
+          if (answered || st.done) return;
+          const good = i === cur.ok;
+          this.setState({ picked: i, results: st.results.concat([good]), times: st.times.concat([Math.round((15 - st.left) * 10) / 10]) });
+        }
+      };
+    });
+    const pct = (st.left / 15) * 100;
+    const low = st.left <= 5;
+    const dots = [0, 1, 2, 3, 4].map(i => {
+      const r = st.results[i];
+      return 'flex: 1; height: 4px; border-radius: 4px; background: ' + (r === true ? '#3DD68C' : r === false ? '#FF6B6B' : i === st.q ? '#E8ECF4' : '#232B3A');
+    });
+    const lastGood = st.results[st.results.length - 1];
+    const total = st.times.reduce((a, b) => a + b, 0);
+    return {
+      qNum: Math.min(st.q + 1, 5),
+      question: cur.text,
+      choices, dots, answered,
+      playing: !st.done, finished: st.done,
+      timerText: st.left.toFixed(1).replace('.', ',') + ' s',
+      timerStyle: 'font-size: 16px; font-weight: 700; color: ' + (low ? '#FF8A8A' : '#E8ECF4'),
+      barStyle: 'height: 8px; border-radius: 8px; width: ' + pct + '%; background: ' + (low ? '#FF6B6B' : '#45C8FF'),
+      verdict: st.expired ? 'Temps écoulé : 0 point.' : lastGood ? 'Bonne réponse en ' + String(st.times[st.times.length - 1]).replace('.', ',') + ' s.' : 'Raté. La bonne réponse est en vert.',
+      verdictStyle: 'border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; text-align: center; ' + (lastGood && !st.expired ? 'background: rgba(61,214,140,.12); color: #3DD68C' : 'background: #171D29; color: #FFB547'),
+      nextLabel: st.q >= 4 ? 'Terminer la manche' : 'Question suivante',
+      next: () => {
+        if (st.q >= 4) { this.setState({ done: true }); return; }
+        this.setState({ q: st.q + 1, left: 15, picked: null, expired: false });
+      },
+      score: st.results.filter(Boolean).length,
+      totalTime: total.toFixed(1).replace('.', ',') + ' s au total'
+    };
+  }
+}
+</script>
+</body>
+</html>

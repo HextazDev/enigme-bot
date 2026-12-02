@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Back-office — Banque d'énigmes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0D14}
+*{box-sizing:border-box}
+a{color:#45C8FF}a:hover{color:#8BDDFF}
+.d{font-family:'Barlow Condensed',sans-serif}
+.m{font-family:'JetBrains Mono',monospace}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8A94A8}
+</style>
+</helmet>
+<div style="background: #0A0D14; color: #E8ECF4; font-family: Inter, sans-serif; min-height: 1260px; display: flex; flex-wrap: wrap">
+
+  <nav aria-label="Back-office" style="flex: 1 1 248px; max-width: 280px; min-width: 0; border-right: 1px solid #1A202C; background: #0D1119; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px">
+      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9" fill="none" stroke="#45C8FF" stroke-width="3"></rect><path d="M14.5 15a5.5 5.5 0 1 1 7.7 5c-1.4.6-2.2 1.9-2.2 3.4v1.1" fill="none" stroke="#E8ECF4" stroke-width="3.4" stroke-linecap="round"></path><circle cx="20" cy="30" r="2.6" fill="#F4C152"></circle></svg>
+      <div><div class="d" style="font-size: 20px; font-weight: 700; line-height: 1; letter-spacing: .03em">ENIGME<span style="color: #45C8FF">BOT</span></div><div style="font-size: 11px; color: #8A94A8">Back-office</div></div>
+    </div>
+    <a href="BO-Accueil.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Supervision</a>
+    <a href="BO-Enigmes.dc.html" aria-current="page" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; background: #171D29; color: #E8ECF4; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>Banque d'énigmes<span style="margin-left: auto; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: rgba(255,181,71,.16); color: #FFB547; font-size: 11px; display: grid; place-items: center">4</span></a>
+    <a href="BO-SeasonConfig.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>Configuration de saison</a>
+    <a href="BO-Samedi.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 21V4h11l-1 4h6v9h-9l1-4H4"></path></svg>Événements du samedi</a>
+    <a href="BO-NouvelleSaison.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 3l14 9-14 9z"></path></svg>Nouvelle saison</a>
+    <div style="height: 1px; background: #1A202C; margin: 14px 8px"></div>
+    <a href="Portail-desktop.dc.html" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; color: #A3ADBF; text-decoration: none; font-size: 14px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"></path></svg>Portail public</a>
+    <div style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 8px; border-top: 1px solid #1A202C">
+      <span style="width: 34px; height: 34px; border-radius: 50%; background: #1E3550; display: grid; place-items: center; font-size: 12px; font-weight: 700">MJ</span>
+      <div style="min-width: 0"><div style="font-size: 13px; font-weight: 600">Maître du Jeu</div><div style="font-size: 11px; color: #8A94A8">Accès complet</div></div>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 28px 36px 48px; display: flex; flex-direction: column; gap: 22px">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+      <div>
+        <div class="lbl">Énigmes du jour · questions du Duel de Quiz</div>
+        <h1 class="d" style="margin: 6px 0 0; font-size: 44px; font-weight: 700; line-height: 1">BANQUE D'ÉNIGMES</h1>
+      </div>
+      <a href="BO-EnigmeEditeur.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: #45C8FF; color: #04121A; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouvelle énigme</a>
+    </div>
+
+    <section style="display: flex; gap: 14px; flex-wrap: wrap">
+      <div style="flex: 2 1 420px; border-radius: 14px; border: 1px solid #5A4318; background: #17130B; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; justify-content: space-between; align-items: center">
+          <div class="lbl" style="color: #D9A24A">Jours de semaine couverts</div>
+          <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #FFB547"><span style="width: 10px; height: 10px; border-radius: 2px; background: #FFB547"></span>À surveiller</span>
+        </div>
+        <div style="display: flex; align-items: flex-end; gap: 16px">
+          <span class="d" style="font-size: 64px; font-weight: 700; line-height: .85">4</span>
+          <span style="font-size: 14px; color: #A3ADBF; padding-bottom: 4px">énigmes prêtes : 3 programmées + 1 en stock.<br>La première date vide est le mardi 8 déc.</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px" aria-hidden="true">
+          <div style="height: 10px; border-radius: 3px; background: #FFB547"></div><div style="height: 10px; border-radius: 3px; background: #FFB547"></div><div style="height: 10px; border-radius: 3px; background: #FFB547"></div><div style="height: 10px; border-radius: 3px; background: #FFB547"></div>
+          <div style="height: 10px; border-radius: 3px; background: #2E2614"></div><div style="height: 10px; border-radius: 3px; background: #2E2614"></div><div style="height: 10px; border-radius: 3px; background: #1C2A20"></div><div style="height: 10px; border-radius: 3px; background: #1C2A20"></div><div style="height: 10px; border-radius: 3px; background: #1C2A20"></div><div style="height: 10px; border-radius: 3px; background: #1C2A20"></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 11px; color: #8A94A8"><span>Rouge sous 3</span><span>Orange de 3 à 5</span><span>Vert au-delà de 5</span></div>
+      </div>
+      <div style="flex: 1 1 160px; border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 20px; display: flex; flex-direction: column; gap: 8px"><div class="lbl">Brouillons</div><div class="d" style="font-size: 44px; font-weight: 700; line-height: 1">2</div><div style="font-size: 12px; color: #A3ADBF">proposés par les concepteurs</div></div>
+      <div style="flex: 1 1 160px; border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 20px; display: flex; flex-direction: column; gap: 8px"><div class="lbl">En stock</div><div class="d" style="font-size: 44px; font-weight: 700; line-height: 1">1</div><div style="font-size: 12px; color: #A3ADBF">prête, sans date</div></div>
+      <div style="flex: 1 1 160px; border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 20px; display: flex; flex-direction: column; gap: 8px"><div class="lbl">Programmées</div><div class="d" style="font-size: 44px; font-weight: 700; line-height: 1">3</div><div style="font-size: 12px; color: #A3ADBF">jusqu'au lun. 7 déc.</div></div>
+    </section>
+
+    <section style="display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start">
+      <div style="flex: 3 1 620px; min-width: 0; border-radius: 14px; border: 1px solid #232B3A; background: #11161F; overflow: hidden">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid #232B3A; gap: 12px; flex-wrap: wrap">
+          <div style="display: flex; align-items: center; gap: 6px">
+            <button type="button" aria-label="Mois précédent" style="width: 36px; height: 36px; border-radius: 8px; border: 1px solid #2E3849; background: transparent; display: grid; place-items: center; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E8ECF4" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>
+            <h2 class="d" style="margin: 0 8px; font-size: 26px; font-weight: 700">DÉCEMBRE 2026</h2>
+            <button type="button" aria-label="Mois suivant" style="width: 36px; height: 36px; border-radius: 8px; border: 1px solid #2E3849; background: transparent; display: grid; place-items: center; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E8ECF4" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+          </div>
+          <div role="group" aria-label="Filtrer par type" style="display: flex; gap: 4px; flex-wrap: wrap">
+            <button type="button" aria-pressed="true" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 0; background: #E8ECF4; color: #0A0D14; font: 600 12px Inter, sans-serif">Tous</button>
+            <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #2E3849; background: transparent; color: #A3ADBF; font: 600 12px Inter, sans-serif">Texte</button>
+            <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #2E3849; background: transparent; color: #A3ADBF; font: 600 12px Inter, sans-serif">Motus</button>
+            <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #2E3849; background: transparent; color: #A3ADBF; font: 600 12px Inter, sans-serif">Blind Test</button>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 1px solid #232B3A">
+          <sc-for list="{{ weekdays }}" as="w" hint-placeholder-count="7"><div class="lbl" style="padding: 10px 12px">{{ w }}</div></sc-for>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr))">
+          <sc-for list="{{ cells }}" as="c" hint-placeholder-count="35">
+            <div style="{{ c.style }}">
+              <div style="{{ c.numStyle }}">{{ c.day }}</div>
+              <sc-if value="{{ c.hasEnigma }}" hint-placeholder-val="{{ false }}">
+                <div style="{{ c.chipStyle }}">
+                  <div style="display: flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: {{ c.typeColor }}">{{ c.type }}</div>
+                  <div style="font-size: 12px; font-weight: 600; line-height: 1.3; margin-top: 3px">{{ c.title }}</div>
+                </div>
+              </sc-if>
+              <sc-if value="{{ c.empty }}" hint-placeholder-val="{{ false }}">
+                <div style="border-radius: 8px; border: 1px dashed #6A3030; padding: 8px; font-size: 11px; font-weight: 600; color: #FF8A8A; text-align: center">À programmer</div>
+              </sc-if>
+              <sc-if value="{{ c.hasNote }}" hint-placeholder-val="{{ false }}">
+                <div style="font-size: 11px; color: #8A94A8">{{ c.note }}</div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <aside style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F">
+          <div style="padding: 14px 18px; border-bottom: 1px solid #232B3A; display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 15px; font-weight: 600">À relire</h2><span style="font-size: 12px; color: #8A94A8">brouillons</span></div>
+          <sc-for list="{{ drafts }}" as="d" hint-placeholder-count="2">
+            <div style="padding: 14px 18px; border-bottom: 1px solid #1A202C; display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: {{ d.typeColor }}">{{ d.type }}</span><span style="font-size: 11px; color: #8A94A8">par {{ d.author }}</span></div>
+              <div style="font-size: 14px; font-weight: 600">{{ d.title }}</div>
+              <div style="display: flex; gap: 8px">
+                <a href="BO-EnigmeEditeur.dc.html" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid #2E3849; background: #171D29; color: #E8ECF4; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; text-decoration: none">Relire</a>
+                <button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 0; background: rgba(61,214,140,.14); color: #3DD68C; font: 600 12px Inter, sans-serif; cursor: pointer">Mettre en stock</button>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F">
+          <div style="padding: 14px 18px; border-bottom: 1px solid #232B3A; display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 15px; font-weight: 600">En stock</h2><span style="font-size: 12px; color: #8A94A8">glisse sur une date</span></div>
+          <div style="padding: 14px 18px; display: flex; align-items: center; gap: 12px">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="#4A5468" aria-hidden="true"><circle cx="9" cy="6" r="1.6"></circle><circle cx="15" cy="6" r="1.6"></circle><circle cx="9" cy="12" r="1.6"></circle><circle cx="15" cy="12" r="1.6"></circle><circle cx="9" cy="18" r="1.6"></circle><circle cx="15" cy="18" r="1.6"></circle></svg>
+            <div style="flex: 1"><div style="font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #A3ADBF">Texte</div><div style="font-size: 14px; font-weight: 600; margin-top: 2px">Le miroir menteur</div></div>
+            <button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid #2E3849; background: transparent; color: #45C8FF; font: 600 12px Inter, sans-serif; cursor: pointer">Au 8 déc.</button>
+          </div>
+        </div>
+        <div style="border-radius: 14px; border: 1px solid #232B3A; background: #11161F; padding: 14px 18px; display: flex; align-items: center; gap: 12px">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4FE0B0" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="7" r="1.5"></circle><circle cx="5" cy="12" r="1.5"></circle><circle cx="5" cy="17" r="1.5"></circle><path d="M10 7h10M10 12h10M10 17h10"></path></svg>
+          <div style="flex: 1"><div style="font-size: 14px; font-weight: 600">Questions de quiz</div><div style="font-size: 12px; color: #8A94A8">38 en stock · 4 thèmes · pour le Duel du samedi</div></div>
+          <a href="BO-EnigmeEditeur.dc.html" style="font-size: 13px; font-weight: 600; text-decoration: none">Gérer</a>
+        </div>
+        <p style="margin: 0; font-size: 12px; line-height: 1.55; color: #8A94A8">Si une date reste vide, le bot pioche une énigme en stock à 17:00. Sans stock, le tour avance et le plateau reste ouvert.</p>
+      </aside>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1260}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const types = {
+      Texte: '#A3ADBF', Motus: '#45C8FF', 'Blind Test': '#B48CFF', Quiz: '#4FE0B0'
+    };
+    const enigmas = {
+      1: { type: 'Texte', title: 'La clé sans serrure', status: 'terminee' },
+      2: { type: 'Motus', title: '6 lettres', status: 'active' },
+      3: { type: 'Texte', title: 'Quatre images, un mot', status: 'planifiee' },
+      4: { type: 'Texte', title: 'Le gardien de la côte', status: 'planifiee' },
+      7: { type: 'Blind Test', title: 'Génériques des années 90', status: 'planifiee' }
+    };
+    const cells = [];
+    // Décembre 2026 commence un mardi : la grille démarre le lundi 30 novembre.
+    for (let i = 0; i < 35; i++) {
+      const dow = i % 7;
+      const day = i === 0 ? 30 : (i <= 31 ? i : i - 31);
+      const inMonth = i >= 1 && i <= 31;
+      const weekend = dow >= 5;
+      const e = inMonth ? enigmas[day] : null;
+      const today = inMonth && day === 2;
+      const past = i === 0 || (inMonth && day < 2);
+      const futureWeekday = inMonth && !weekend && day > 2;
+      let chipStyle = '';
+      if (e) {
+        chipStyle = 'border-radius: 8px; padding: 7px 8px; ' + (e.status === 'active' ? 'background: rgba(69,200,255,.12); box-shadow: inset 0 0 0 1px #45C8FF;' : e.status === 'terminee' ? 'background: #141A24; opacity: .7;' : 'background: #171D29; box-shadow: inset 0 0 0 1px #2E3849;');
+      }
+      cells.push({
+        day,
+        style: 'min-height: 104px; padding: 8px; display: flex; flex-direction: column; gap: 6px; border-right: ' + (dow < 6 ? '1px solid #1A202C' : '0') + '; border-bottom: 1px solid #1A202C; background: ' + (weekend ? '#0D1119' : 'transparent') + (inMonth ? '' : '; opacity: .45'),
+        numStyle: 'font-size: 12px; font-weight: 600; ' + (today ? 'width: 24px; height: 24px; border-radius: 50%; background: #45C8FF; color: #04121A; display: grid; place-items: center' : 'color: ' + (past ? '#6B7488' : '#A3ADBF')),
+        hasEnigma: !!e,
+        type: e ? e.type : '',
+        typeColor: e ? types[e.type] : '',
+        title: e ? e.title : '',
+        chipStyle,
+        empty: futureWeekday && !e,
+        hasNote: weekend && inMonth,
+        note: dow === 5 ? 'Samedi · événement' : 'Marché Noir'
+      });
+    }
+    return {
+      weekdays: ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'],
+      cells,
+      drafts: [
+        { type: 'Motus', typeColor: types.Motus, title: '7 lettres · thème mer', author: 'Sel' },
+        { type: 'Texte', typeColor: types.Texte, title: 'Trois portes, un gardien', author: 'Brume' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
