@@ -26,6 +26,7 @@ import { withGameLock } from '../game/transaction';
 import { getActiveBoardCases, getActiveMode, getMode } from '../gamemodes/registry';
 import { isSaturdayEventOpen } from './saturday';
 import { gameNow } from '../utils/clock';
+import config = require('../config');
 
 function run<T>(action: (transaction: Transaction) => Promise<T>): Promise<T> {
   return withGameLock('mj', () => sequelize.transaction(action));
@@ -41,6 +42,28 @@ async function requireBoard(transaction: Transaction): Promise<Plateau> {
   return plateau;
 }
 
+async function checkNoActiveSeason(transaction?: Transaction): Promise<void> {
+  // Load only scalar fields first so season_ended boards with corrupted JSON still self-heal.
+  const plateau = await Plateau.findByPk(1, { attributes: ['id', 'tour', 'enigme_status'], transaction });
+  if (!plateau || plateau.enigme_status === 'season_ended') return;
+  const withConfig = await Plateau.findByPk(1, { attributes: ['id', 'season_config'], transaction });
+  const maxTours = resolveSeasonConfig(withConfig).season.maxTours;
+  throw new GameRuleError(
+    'SEASON_ACTIVE',
+    `Une saison est en cours (tour ${plateau.tour}/${maxTours}). Termine-la avec \`/admin stop\` avant d'en lancer une nouvelle.`,
+  );
+}
+
+/** Read-only guard used before opening or advancing the /admin start Discord wizard. */
+export async function assertCanStartSeason(): Promise<void> {
+  await checkNoActiveSeason();
+}
+
+export interface StartSeasonOptions {
+  /** Dev-only bypass allowing a reset while a season is active (requires DEV_MODE=1). */
+  force?: boolean;
+}
+
 /** Full reset: players, snapshots and every per-season board field, in one transaction. Preserves SeasonArchive. */
 export async function startSeason(
   modeId: string,
@@ -49,7 +72,12 @@ export async function startSeason(
   random: Random = Math.random,
   seasonConfigInput?: SeasonConfigInput | BuiltinSeasonPresetId,
   now: Date = gameNow(),
+  options: StartSeasonOptions = {},
 ): Promise<{ star: number; seasonConfig: SeasonConfig }> {
+  const force = options.force === true;
+  if (force && !config.devMode) {
+    throw new GameRuleError('DEV_ONLY', "Le forçage de `/admin start` n'est disponible qu'en mode développement (`DEV_MODE=1`).");
+  }
   const mode = getMode(modeId);
   if (!mode || !mode.variants[variantId] || !mode.maps[mapId]) throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
   const seasonConfig = resolvePresetOrConfig(seasonConfigInput);
@@ -66,6 +94,7 @@ export async function startSeason(
   const star = at(pool, 0), etoile = at(pool, 1), pieces_20 = at(pool, 2), pieces_10 = at(pool, 3), pieces_5 = at(pool, 4);
   const hiddenBlocks: JsonObject = seasonConfig.events.hiddenBlocks ? { etoile, pieces_20, pieces_10, pieces_5 } : {};
   return run(async transaction => {
+    if (!force) await checkNoActiveSeason(transaction);
     await Joueur.destroy({ where: {}, transaction });
     await TourSnapshot.destroy({ where: {}, transaction });
     await Enigme.update({ statut: 'terminee' }, { where: { statut: 'active' }, transaction });

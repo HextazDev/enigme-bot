@@ -336,12 +336,14 @@ test('BET-01: /admin start on Saturday 10h-21h opens bets in mario_party via han
   assert.doesNotMatch(marioSent[1].content, /Action manuelle du MJ/);
 
   // Saturday 12:25 CEST + ile_defis -> bets stay closed
+  await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
   const beforeIsland = sent.length;
   await handleInteraction(confirm('admin_start_confirm::ile_defis::standard::board_game_island'), dispatch);
   assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, undefined);
   assert.ok(!sent.slice(beforeIsland).some(msg => typeof msg === 'object' && msg.components));
 
   // Wednesday 12:00 CEST + mario_party -> bets stay closed
+  await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
   t.mock.timers.setTime(new Date('2026-10-07T10:00:00Z').getTime());
   await handleInteraction(confirm('admin_start_confirm::mario_party::standard::night_sky'), dispatch);
   assert.equal((await Plateau.findByPk(1)).mode_data.paris_ouverts, undefined);

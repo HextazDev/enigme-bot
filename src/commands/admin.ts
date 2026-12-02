@@ -40,6 +40,7 @@ import { isSaturdayBeforeBetsEnd } from '../services/season';
 import { announce } from '../discord/channels';
 import { clearPendingTimer } from '../discord/pending-timers';
 import { gameNow } from '../utils/clock';
+import config = require('../config');
 
 const WEEKDAY_CHOICES = [0, 1, 2, 3, 4, 5, 6].map(value => ({ name: formatWeekdayCapitalized(value), value }));
 const dayOption = (option: SlashCommandIntegerOption, name: string, description: string) =>
@@ -50,13 +51,20 @@ const hourOption = (option: SlashCommandIntegerOption, name: string, description
 const resourceOption = (option: SlashCommandStringOption) => option.setName('ressource').setDescription('Type de ressource').setRequired(true)
   .addChoices({ name: 'Pièces', value: 'pieces' }, { name: 'Étoiles', value: 'etoiles' }, { name: 'Objet', value: 'objet' });
 
-export const data = new SlashCommandBuilder()
-  .setName('admin')
-  .setDescription("Commandes d'administration pour le Maître du Jeu.")
-  .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-  .addSubcommand(s => s.setName('start').setDescription('Reset total et lance la saison.'))
-  .addSubcommand(s => s.setName('stop').setDescription('Bloque le jeu et annonce le podium final.'))
-  .addSubcommand(s => s.setName('programmer_enigme').setDescription("Programmer la prochaine énigme selon le planning actif.")
+export function buildAdminCommandData(devMode = config.devMode) {
+  return new SlashCommandBuilder()
+    .setName('admin')
+    .setDescription("Commandes d'administration pour le Maître du Jeu.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand(s => {
+      s.setName('start').setDescription('Reset total et lance la saison.');
+      if (devMode) {
+        s.addBooleanOption(o => o.setName('force').setDescription('[Dev] Forcer le relancement malgré une saison en cours'));
+      }
+      return s;
+    })
+    .addSubcommand(s => s.setName('stop').setDescription('Bloque le jeu et annonce le podium final.'))
+    .addSubcommand(s => s.setName('programmer_enigme').setDescription("Programmer la prochaine énigme selon le planning actif.")
     .addStringOption(o => o.setName('reponse').setDescription("La réponse attendue à l'énigme").setRequired(true))
     .addBooleanOption(o => o.setName('auto_valider').setDescription('Activer la validation automatique par réponse normalisée')))
   .addSubcommand(s => s.setName('lancer_enigme').setDescription("Incrémente le tour sans programmer d'énigme (usage exceptionnel)."))
@@ -138,6 +146,9 @@ export const data = new SlashCommandBuilder()
       .addBooleanOption(o => o.setName('etoile_1er').setDescription('Attribuer 1 Étoile ⭐ au 1er en mode classement (Super Samedi)')))
     .addSubcommand(s => s.setName('annuler_override').setDescription("Annule l'override ponctuel du prochain samedi (retour à la rotation)."))
     .addSubcommand(s => s.setName('ouvrir').setDescription("Force l'ouverture de l'événement du samedi (si le cron a été manqué).")));
+}
+
+export const data = buildAdminCommandData();
 
 function enigmaModal(answer: string, hours: [number, number, number], autoValidate = false): ModalBuilder {
   const input = (id: string, label: string, style: TextInputStyle, required: boolean, value?: string) => {
@@ -250,11 +261,18 @@ function seasonConfigEmbed(
 }
 
 async function startMenu(interaction: ChatInputCommandInteraction): Promise<void> {
+  const requestedForce = interaction.options.getBoolean('force') ?? false;
+  if (requestedForce && !config.devMode) {
+    throw new GameRuleError('DEV_ONLY', "Le forçage de `/admin start` n'est disponible qu'en mode développement (`DEV_MODE=1`).");
+  }
+  const force = config.devMode && requestedForce;
+  if (!force) await adminService.assertCanStartSeason();
   const modes = getAllModes();
+  const forceNote = force ? '\n\n🧪 **[DEV — MODE FORCÉ]** La saison en cours sera écrasée sans archivage.' : '';
   const embed = new EmbedBuilder().setTitle('🎮 Initialisation du Plateau - Étape 1/4').setColor('#5865F2').setFooter({ text: 'Étape 1 sur 4 — Sélection du Mode' })
-    .setDescription("Sélectionnez le **mode de jeu** à lancer pour cette nouvelle partie. Chaque mode propose ses propres règles et sa propre logique d'événements.")
+    .setDescription(`Sélectionnez le **mode de jeu** à lancer pour cette nouvelle partie. Chaque mode propose ses propres règles et sa propre logique d'événements.${forceNote}`)
     .addFields(modes.map(mode => ({ name: `${mode.emoji} ${mode.name}`, value: `${mode.description}\n*(Nombre de tours par défaut : ${mode.maxTours})*` })));
-  const select = new StringSelectMenuBuilder().setCustomId('admin_start_mode').setPlaceholder('Sélectionnez le mode de jeu...')
+  const select = new StringSelectMenuBuilder().setCustomId(force ? 'admin_start_mode::force' : 'admin_start_mode').setPlaceholder('Sélectionnez le mode de jeu...')
     .addOptions(modes.map(mode => ({ label: mode.name, value: mode.id, description: mode.description.slice(0, 100), emoji: mode.emoji })));
   await editReply(interaction, { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] });
 }

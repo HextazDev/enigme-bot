@@ -17,7 +17,9 @@ Le bot est packagé en image Docker (Node 24, compilation TypeScript incluse dan
 * **Rollout automatisé avec rollback** : un script générique (`deploy/enigme-bot-rollout.sh`) et ses unités systemd (`deploy/systemd/`) permettent de récupérer l'image `:prod` et de revenir automatiquement à l'image précédente si le conteneur ne reste pas sain au démarrage.
 * **Commandes slash** : `npm run deploy` n'est nécessaire que lorsqu'une définition dans `src/commands/` change. Cette commande contacte réellement Discord ; elle ne fait pas partie des tests.
 
-**`DEV_MODE` ne doit jamais être défini en production.** Sans lui, `npm run deploy` n'enregistre pas `/dev` et le bot ne la charge pas. Si `/dev` apparaît sur le serveur de production (déploiement fait par erreur avec `DEV_MODE=1`), retirer la variable puis relancer `npm run deploy`, qui remplace la liste complète des commandes.
+**`DEV_MODE` ne doit jamais être défini en production.** Sans lui, `npm run deploy` n'enregistre ni `/dev` ni l'option `force` de `/admin start`, et le bot refuse leur exécution. Si `/dev` ou `/admin start force` apparaît sur le serveur de production (déploiement fait par erreur avec `DEV_MODE=1`), retirer la variable puis relancer `npm run deploy`, qui remplace la liste complète des commandes.
+
+En production, `/admin start` est bloqué tant qu'une saison est en cours : terminer d'abord la saison active avec `/admin stop` afin d'archiver le podium au Hall of Fame avant d'en lancer une nouvelle.
 
 ## Sauvegarder
 
