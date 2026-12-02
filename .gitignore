@@ -45,3 +45,9 @@ coverage/
 # Configuration IA propre à une machine
 .claude/settings.local.json
 .antigravitycli/
+
+# WebApp Next.js
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo

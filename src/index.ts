@@ -10,6 +10,7 @@ import { initCronJobsFromBoard, resumeAfterRestart, stopCronJobs, stopRestartTim
 import { flushEndgameDelays } from './game/endgame';
 import { drainGameQueue } from './game/transaction';
 import { startKumaHeartbeat, stopKumaHeartbeat } from './utils/health';
+import { startInternalApi, stopInternalApi } from './api/server';
 import config = require('./config');
 
 declare module 'discord.js' {
@@ -73,6 +74,11 @@ client.once(Events.ClientReady, async ready => {
     console.error('[ERROR] Initialisation des crons :', error);
   }
   try {
+    await startInternalApi(client);
+  } catch (error) {
+    console.error('[ERROR] Démarrage API interne :', error);
+  }
+  try {
     startKumaHeartbeat(client);
     bindInteractions();
   } catch (error) {
@@ -89,7 +95,8 @@ function shutdown(signal: string): void {
   stopRestartTimer();
   clearAllPendingTimers();
   flushEndgameDelays();
-  drainGameQueue()
+  stopInternalApi()
+    .then(() => drainGameQueue())
     .then(() => client.destroy())
     .then(() => sequelize.close())
     .then(() => process.exit(0))
@@ -109,6 +116,7 @@ export async function start(): Promise<void> {
 if (require.main === module) start().catch(error => {
   console.error('[ERROR] Démarrage impossible :', error);
   process.exitCode = 1;
+  void stopInternalApi();
   void client.destroy();
   void sequelize.close();
 });

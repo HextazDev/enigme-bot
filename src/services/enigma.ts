@@ -23,6 +23,7 @@ import {
 } from '../enigmas/format-interface';
 import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
+import { revokeMagicLinksInTransaction } from './magic-link';
 import { gameNow } from '../utils/clock';
 import { parisDateKey } from '../utils/time';
 import config = require('../config');
@@ -139,6 +140,7 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
     plateau.enigme_status = 'finished';
     plateau.fin_enigme_timestamp = null;
     await plateau.save({ transaction });
+    await revokeMagicLinksInTransaction(transaction, { scope: ['motus', 'blind_test'] });
     await Joueur.update({ a_le_droit_de_jouer: true }, { where: { est_fantome: false }, transaction });
     await Joueur.update({ a_le_droit_de_jouer: false }, { where: { est_fantome: true }, transaction });
     const notifyPlateauOpenIds = (await Joueur.findAll({
@@ -490,14 +492,24 @@ export async function addEnigmaToBank(input: BankEnigmaInput): Promise<Enigme> {
   }, { transaction })));
 }
 
-/** Delete an enigma from the bank (refuses deleting the currently active enigma). */
-export async function deleteEnigmaFromBank(id: number): Promise<void> {
+export interface EnigmaMutationActor {
+  role: 'mj' | 'concepteur';
+  discordId: string;
+}
+
+/** Delete an enigma from the bank (refuses deleting the currently active enigma; enforces Concepteur scope atomically). */
+export async function deleteEnigmaFromBank(id: number, actor?: EnigmaMutationActor): Promise<void> {
   if (!Number.isSafeInteger(id) || id <= 0) {
     throw new GameRuleError('ENIGMA_ID', "Identifiant d'énigme invalide.");
   }
   return withGameLock('mj', () => sequelize.transaction(async transaction => {
     const enigme = await Enigme.findByPk(id, { transaction });
     if (!enigme) throw new GameRuleError('NOT_FOUND', `Énigme #${id} introuvable dans la banque.`);
+    if (actor?.role === 'concepteur') {
+      if (enigme.auteur_id !== actor.discordId || enigme.statut !== 'brouillon') {
+        throw new GameRuleError('FORBIDDEN', 'Un concepteur ne peut supprimer que ses propres brouillons.');
+      }
+    }
     if (enigme.statut === 'active') {
       throw new GameRuleError('ACTIVE', "Impossible de supprimer l'énigme actuellement active.");
     }
@@ -611,4 +623,146 @@ export async function countAvailableBankEnigmas(
     },
     transaction,
   });
+}
+
+export interface BankEnigmaRecord {
+  id: number;
+  titre: string;
+  type: string;
+  payload: JsonObject;
+  reponse_principale: string;
+  synonymes_acceptes: string[];
+  config_override: EnigmaConfigOverride | null;
+  date_programmee: string | null;
+  statut: EnigmaStatus;
+  auteur_id: string | null;
+}
+
+function toBankRecord(row: Enigme): BankEnigmaRecord {
+  return {
+    id: row.id,
+    titre: row.titre,
+    type: row.type,
+    payload: structuredClone(row.payload),
+    reponse_principale: row.reponse_principale,
+    synonymes_acceptes: [...row.synonymes_acceptes],
+    config_override: row.config_override ? structuredClone(row.config_override) : null,
+    date_programmee: row.date_programmee,
+    statut: row.statut,
+    auteur_id: row.auteur_id,
+  };
+}
+
+export interface ListBankEnigmasFilter {
+  statut?: EnigmaStatus;
+  type?: string;
+  auteurId?: string;
+}
+
+/** List enigmas from the bank for the back-office (caller enforces MJ vs Concepteur scope). */
+export async function listBankEnigmas(filter: ListBankEnigmasFilter = {}): Promise<BankEnigmaRecord[]> {
+  const where: Record<string, unknown> = {};
+  if (filter.statut) where.statut = validateEnigmaStatus(filter.statut, false);
+  if (filter.type) where.type = filter.type;
+  if (filter.auteurId) where.auteur_id = filter.auteurId;
+  const rows = await Enigme.findAll({
+    where,
+    order: [['date_programmee', 'ASC'], ['id', 'DESC']],
+  });
+  return rows.map(toBankRecord);
+}
+
+/** Fetch one enigma from the bank by id. */
+export async function getBankEnigma(id: number): Promise<BankEnigmaRecord | null> {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const row = await Enigme.findByPk(id);
+  return row ? toBankRecord(row) : null;
+}
+
+export interface UpdateBankEnigmaInput {
+  titre?: string;
+  type?: string;
+  payload?: JsonObject;
+  reponse_principale?: string;
+  synonymes_acceptes?: string[];
+  config_override?: EnigmaConfigOverride | null;
+  date_programmee?: string | null;
+  statut?: EnigmaStatus;
+}
+
+/** Update an existing bank enigma atomically under the global MJ lock (refuses mutating active or finished enigmas; enforces Concepteur scope atomically). */
+export async function updateBankEnigma(
+  id: number,
+  patch: UpdateBankEnigmaInput,
+  actor?: EnigmaMutationActor,
+): Promise<BankEnigmaRecord> {
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new GameRuleError('ENIGMA_ID', "Identifiant d'énigme invalide.");
+  }
+  return withGameLock('mj', () => sequelize.transaction(async transaction => {
+    const row = await Enigme.findByPk(id, { transaction });
+    if (!row) throw new GameRuleError('NOT_FOUND', `Énigme #${id} introuvable dans la banque.`);
+    if (actor?.role === 'concepteur') {
+      if (row.auteur_id !== actor.discordId) {
+        throw new GameRuleError('FORBIDDEN', 'Tu ne peux modifier que tes propres propositions.');
+      }
+      if (row.statut !== 'brouillon' && row.statut !== 'en_stock') {
+        throw new GameRuleError('FORBIDDEN', 'Cette proposition est déjà programmée ou publiée et ne peut plus être modifiée.');
+      }
+      if (patch.statut !== undefined && patch.statut !== 'brouillon' && patch.statut !== 'en_stock') {
+        throw new GameRuleError('FORBIDDEN', 'Un concepteur ne peut enregistrer qu’en statut brouillon ou en_stock.');
+      }
+      if (patch.date_programmee !== undefined && patch.date_programmee !== null && patch.date_programmee !== '') {
+        throw new GameRuleError('FORBIDDEN', 'Seul le Maître du Jeu peut programmer une date.');
+      }
+    }
+    if (row.statut === 'active' || row.statut === 'terminee') {
+      throw new GameRuleError('ACTIVE', 'Impossible de modifier une énigme active ou déjà terminée.');
+    }
+
+    const nextType = patch.type ?? row.type;
+    const format = requireEnigmaFormat(nextType);
+    const nextPayload = patch.payload !== undefined
+      ? format.validatePayload(patch.payload)
+      : format.validatePayload(row.payload);
+
+    const nextTitre = patch.titre !== undefined ? patch.titre.trim() : row.titre;
+    const nextAnswer = patch.reponse_principale !== undefined ? patch.reponse_principale.trim() : row.reponse_principale;
+    if (!nextTitre || !nextAnswer) {
+      throw new GameRuleError('EMPTY', "Le titre et la réponse principale de l'énigme sont obligatoires.");
+    }
+
+    const nextStatut = patch.statut !== undefined ? validateEnigmaStatus(patch.statut, false) : row.statut;
+    if (nextStatut === 'active' || nextStatut === 'terminee') {
+      throw new GameRuleError('ENIGMA_STATUS', 'Seuls les statuts brouillon, en_stock et planifiee sont autorisés à l’édition.');
+    }
+
+    const rawDate = patch.date_programmee !== undefined ? patch.date_programmee : row.date_programmee;
+    const nextDate = nextStatut === 'planifiee'
+      ? validateDateProgrammee(rawDate, false)
+      : (patch.date_programmee !== undefined ? validateDateProgrammee(patch.date_programmee, false) : null);
+    if (nextStatut === 'planifiee' && !nextDate) {
+      throw new GameRuleError('ENIGMA_DATE', 'Une énigme planifiée doit avoir une date_programmee (YYYY-MM-DD).');
+    }
+
+    const nextSynonyms = patch.synonymes_acceptes !== undefined
+      ? validateSynonyms(patch.synonymes_acceptes, false)
+      : row.synonymes_acceptes;
+    const nextOverride = patch.config_override !== undefined
+      ? validateConfigOverride(patch.config_override, false)
+      : row.config_override;
+
+    Object.assign(row, {
+      titre: nextTitre.slice(0, 120),
+      type: nextType,
+      payload: nextPayload,
+      reponse_principale: nextAnswer,
+      synonymes_acceptes: nextSynonyms,
+      config_override: nextOverride,
+      date_programmee: nextStatut === 'planifiee' ? nextDate : null,
+      statut: nextStatut,
+    });
+    await row.save({ transaction });
+    return toBankRecord(row);
+  }));
 }

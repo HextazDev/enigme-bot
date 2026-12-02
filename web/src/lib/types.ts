@@ -1,0 +1,483 @@
+export type WebRole = 'mj' | 'concepteur' | 'none';
+export type MagicLinkScope = 'motus' | 'quiz_duel' | 'blind_test';
+export type EnigmaStatus = 'brouillon' | 'en_stock' | 'planifiee' | 'active' | 'terminee';
+export type SeasonPresetId = 'standard' | 'turbo' | 'chaos' | 'custom';
+export type BuiltinSeasonPresetId = 'standard' | 'turbo' | 'chaos';
+export type BonusStarId = 'chance' | 'malchance' | 'voyageur' | 'paresseux' | 'genie' | 'acheteur';
+
+export interface GamePlanning {
+  enigma: {
+    days: number[];
+    reminderHour: number;
+    publishHour: number;
+    hintOffsets: [number, number, number];
+    closeHour: number;
+  };
+  bets: {
+    day: number;
+    reminderHour: number;
+    openHour: number;
+    closeHour: number;
+  };
+  blackMarket: {
+    day: number;
+    openHour: number;
+  };
+}
+
+export interface ArchivedPlayerStats {
+  cases_chance: number;
+  cases_malchance: number;
+  cases_avancees: number;
+  enigmes_trouvees: number;
+  objets_utilises: number;
+}
+
+export interface ArchivedPlayerEntry {
+  discord_id: string;
+  username: string | null;
+  avatarUrl?: string | null;
+  rank: number | null;
+  tied: boolean;
+  etoiles: number;
+  pieces: number;
+  position: number;
+  est_fantome: boolean;
+  dragon_winner?: boolean;
+  stats?: ArchivedPlayerStats;
+}
+
+export interface ArchivedBonusStarPublic {
+  id?: BonusStarId;
+  name: string;
+  desc: string;
+  label: string;
+  winners: string[];
+  winnerNames: string[];
+}
+
+export interface SeasonArchivePublic {
+  id: number;
+  season_number: number;
+  started_at: string | null;
+  ended_at: string;
+  game_mode: string;
+  game_variant: string;
+  game_map: string;
+  tours_played: number;
+  winner_discord_id: string | null;
+  podium: ArchivedPlayerEntry[];
+  rankings: ArchivedPlayerEntry[];
+  bonus_stars: ArchivedBonusStarPublic[];
+  config_summary: {
+    preset: SeasonPresetId;
+    maxTours: number;
+    ghostAfterDays: number;
+    bonusStarsCount: number;
+    starPrice: number;
+    inventoryLimit: number;
+  };
+}
+
+export interface PublicRankingRow {
+  rank: number;
+  discordId: string;
+  username: string;
+  avatarUrl: string | null;
+  etoiles: number;
+  pieces: number;
+  position: number;
+  zone: 'Plage' | 'Volcan' | 'Sommet' | null;
+  playedToday: boolean;
+  canPlay: boolean;
+  foundEnigma: boolean;
+  inventoryCount: number;
+  bonusDie: string | null;
+}
+
+export interface PublicGhostRow {
+  discordId: string;
+  username: string;
+  avatarUrl: string | null;
+  etoiles: number;
+  pieces: number;
+  inactiveDays: number;
+}
+
+export interface PublicSeasonItem {
+  key: string;
+  id: string;
+  name: string;
+  price: number;
+  description: string;
+  sundayOnly: boolean;
+  dropOnly: boolean;
+  passive: boolean;
+}
+
+export interface PublicSeasonInactive {
+  active: false;
+  seasonNumber: number;
+  lastSeason: SeasonArchivePublic | null;
+  serverTime: string;
+}
+
+export interface PublicSeasonActive {
+  active: true;
+  seasonNumber: number;
+  startedAt: string | null;
+  tour: number;
+  maxTours: number;
+  lastTurnsThreshold: number;
+  mode: {
+    id: string;
+    name: string;
+    description: string;
+    hasStars: boolean;
+    hasShop: boolean;
+    hasBoo: boolean;
+    isLinear: boolean;
+    mapId: string;
+    mapName: string;
+    variantId: string;
+  };
+  moment: 'enigma' | 'saturday' | 'black_market' | 'board';
+  starPosition: number | null;
+  enigma: {
+    status: string;
+    type: string;
+    title: string | null;
+    statement: string | null;
+    winnersCount: number;
+    publishedHints: Array<{ index: 1 | 2 | 3; text: string }>;
+    hintHours: [number, number, number];
+    closeTimestamp: number | null;
+    nextPublicationAt: string;
+    nextPublicationLabel: string;
+    brackets: Array<{
+      index: 0 | 1 | 2 | 3;
+      startHour: number;
+      endHour: number;
+      tranche: string;
+      pieces: number;
+      bonusDie: string;
+    }>;
+  };
+  saturday: {
+    enabled: boolean;
+    isOpen: boolean;
+    isDay: boolean;
+    eventId: string;
+    eventName: string;
+    openHour: number;
+    closeHour: number;
+  };
+  island: {
+    totalCells: number;
+    portailPlageOuvert: boolean;
+    portailVolcanOuvert: boolean;
+    cascadeDesactivee: boolean;
+    dragonWinnersCount: number;
+  } | null;
+  rules: {
+    preset: SeasonPresetId;
+    maxTours: number;
+    ghostAfterDays: number;
+    bonusStarsCount: number;
+    enabledBonusStars: Array<{ id: BonusStarId; label: string }>;
+    starPrice: number;
+    booStarPrice: number;
+    blueCoins: number;
+    redCoins: number;
+    inventoryLimit: number;
+    enigmaRewards: [number, number, number, number];
+    events: {
+      hiddenBlocks: boolean;
+      saturdayBets: boolean;
+      sundayBlackMarket: boolean;
+      bowser: boolean;
+      coupDuSort: boolean;
+      miniGames: boolean;
+      specialDice: boolean;
+      enigmaBonusDice: boolean;
+    };
+    items: PublicSeasonItem[];
+  };
+  planning: GamePlanning;
+  rankings: PublicRankingRow[];
+  ghosts: PublicGhostRow[];
+  serverTime: string;
+}
+
+export type PublicSeasonResponse = PublicSeasonActive | PublicSeasonInactive;
+
+export interface HallOfFameResponse {
+  totalSeasons: number;
+  uniquePlayers: number;
+  records: {
+    maxStarsInSeason: { value: number; discordId: string; username: string; seasonNumber: number } | null;
+    maxCoinsInSeason: { value: number; discordId: string; username: string; seasonNumber: number } | null;
+    mostTitles: { value: number; discordId: string; username: string } | null;
+    mostEnigmas: { value: number; discordId: string; username: string } | null;
+  };
+  champions: Array<{
+    discord_id: string;
+    username: string;
+    avatarUrl: string | null;
+    wins: number;
+    podiums: number;
+    seasonsPlayed: number;
+    totalStars: number;
+    totalCoins: number;
+    bonusStarsWon: number;
+    lastWinSeason: number | null;
+  }>;
+  seasons: SeasonArchivePublic[];
+}
+
+export interface PlayerProfileResponse {
+  discordId: string;
+  username: string;
+  avatarUrl: string | null;
+  titles: number;
+  seasonsPlayed: number;
+  currentSeason: {
+    seasonNumber: number;
+    gameMode: string;
+    modeName: string;
+    tour: number;
+    maxTours: number;
+    bonusStarsCount: number;
+    rank: number | null;
+    etoiles: number;
+    pieces: number;
+    position: number;
+    estFantome: boolean;
+    playedToday: boolean;
+    canPlay: boolean;
+    inventaire: string[];
+    stats: {
+      enigmesTrouvees: number;
+      casesAvancees: number;
+      casesChance: number;
+      casesMalchance: number;
+      objetsUtilises: number;
+    };
+  } | null;
+  history: Array<{
+    seasonNumber: number;
+    gameMode: string;
+    rank: number | null;
+    tied: boolean;
+    etoiles: number;
+    pieces: number;
+    position: number;
+    estFantome: boolean;
+    toursPlayed: number;
+    dragonWinner?: boolean;
+  }>;
+  bonusStars: Array<{
+    seasonNumber: number;
+    category: string;
+    label: string;
+    desc: string;
+  }>;
+}
+
+export interface BankEnigmaRecord {
+  id: number;
+  titre: string;
+  type: string;
+  payload: {
+    enonce?: string;
+    indices?: [string | null, string | null, string | null];
+    autoValidate?: boolean;
+    [key: string]: unknown;
+  };
+  reponse_principale: string;
+  synonymes_acceptes: string[];
+  config_override: { enigmaRewards?: [number, number, number, number] } | null;
+  date_programmee: string | null;
+  statut: EnigmaStatus;
+  auteur_id: string | null;
+}
+
+export interface EnigmaBankSummary {
+  enStock: number;
+  planifiees: number;
+  expiredPlanifiees: number;
+  brouillons: number;
+  actives: number;
+  terminees: number;
+  available: number;
+  threshold: number;
+  isLow: boolean;
+}
+
+export interface AdminSupervisionResponse {
+  serverTime: string;
+  bot: {
+    ready: boolean;
+    uptimeMs: number;
+    lockOwner: string | null;
+    scheduledJobs: number;
+  };
+  season: {
+    active: boolean;
+    seasonNumber: number;
+    tour: number;
+    maxTours: number;
+    preset: SeasonPresetId;
+    modeId: string;
+    modeName: string;
+    mapId: string;
+    enigmeStatus: string;
+  };
+  players: {
+    total: number;
+    active: number;
+    ghosts: number;
+    nearGhost: number;
+    list: Array<{
+      discordId: string;
+      username: string;
+      estFantome: boolean;
+      etoiles: number;
+      pieces: number;
+    }>;
+  };
+  enigma: {
+    status: string;
+    title: string | null;
+    type: string;
+    winnersCount: number;
+  };
+  stock: EnigmaBankSummary;
+  planning: GamePlanning;
+  steps: Array<{
+    time: string;
+    label: string;
+    detail: string;
+    state: 'done' | 'now' | 'next' | 'later';
+  }>;
+}
+
+export interface SeasonConfig {
+  preset: SeasonPresetId;
+  season: {
+    maxTours: number;
+    ghostAfterDays: number;
+    bonusStarsCount: number;
+    enabledBonusStars: BonusStarId[];
+  };
+  economy: {
+    starPrice: number;
+    booStarPrice: number;
+    blueCoins: number;
+    redCoins: number;
+    inventoryLimit: number;
+    enigmaRewards: [number, number, number, number];
+  };
+  items: Record<string, { enabled: boolean; price?: number; sundayOnly?: boolean }>;
+  events: {
+    hiddenBlocks: boolean;
+    saturdayBets: boolean;
+    sundayBlackMarket: boolean;
+    bowser: boolean;
+    coupDuSort: boolean;
+    miniGames: boolean;
+    specialDice: boolean;
+    enigmaBonusDice: boolean;
+  };
+  saturday: {
+    rotation: string[];
+    eventConfigs: Record<string, Record<string, unknown>>;
+  };
+}
+
+export interface AdminConfigResponse {
+  seasonActive: boolean;
+  tour: number;
+  gameMode: string;
+  enigmeStatus: string;
+  saturdayOpen: boolean;
+  seasonConfig: SeasonConfig;
+  planning: GamePlanning;
+  presets: Array<{
+    id: BuiltinSeasonPresetId;
+    name: string;
+    description: string;
+    config: SeasonConfig;
+  }>;
+  bonusStarCategories: Array<{ id: BonusStarId; label: string }>;
+  items: Array<{
+    key: string;
+    id: string;
+    name: string;
+    description: string;
+    price: number;
+    enabled: boolean;
+    sundayOnly: boolean;
+    dropOnly: boolean;
+    isPack: boolean;
+  }>;
+}
+
+export interface AdminSaturdayResponse {
+  enabled: boolean;
+  modeSupportsSaturday: boolean;
+  canOpen: boolean;
+  isOpen: boolean;
+  active: {
+    eventId: string;
+    status: string;
+    saturdayKey: string;
+    openedAt: string;
+    fromOverride: boolean;
+  } | null;
+  planning: GamePlanning;
+  rotation: string[];
+  eventConfigs: Record<string, Record<string, unknown>>;
+  nextPlan: {
+    source: 'override' | 'rotation';
+    eventId: string;
+    eventName: string;
+    config: Record<string, unknown>;
+    rotationIndex: number;
+    lastCompletedDate: string | null;
+  };
+  registeredEvents: Array<{
+    id: string;
+    name: string;
+    uiMode: 'discord' | 'web';
+    description: string;
+  }>;
+}
+
+export interface AdminEnigmasListResponse {
+  serverTime: string;
+  role: WebRole;
+  formats: Array<{ id: string; label: string; uiMode: 'discord' | 'web' }>;
+  summary: EnigmaBankSummary;
+  enigmas: BankEnigmaRecord[];
+}
+
+export interface PlaySessionResponse {
+  session: {
+    id: number;
+    discordId: string;
+    scope: MagicLinkScope;
+    targetId: string;
+    expiresAt: string;
+    createdAt: string;
+  };
+  handlerReady: boolean;
+  state: Record<string, unknown> | null;
+}
+
+export interface AuthSessionUser {
+  discordId: string;
+  username: string;
+  avatarUrl: string | null;
+  role: WebRole;
+}

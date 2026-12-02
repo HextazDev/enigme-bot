@@ -25,6 +25,7 @@ import { GameRuleError, Random, isTrap } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { getActiveBoardCases, getActiveMode, getMode } from '../gamemodes/registry';
 import { isSaturdayEventOpen } from './saturday';
+import { revokeMagicLinksInTransaction } from './magic-link';
 import { gameNow } from '../utils/clock';
 import config = require('../config');
 
@@ -105,6 +106,7 @@ export async function startSeason(
     await Joueur.destroy({ where: {}, transaction });
     await TourSnapshot.destroy({ where: {}, transaction });
     await Enigme.update({ statut: 'terminee' }, { where: { statut: 'active' }, transaction });
+    await revokeMagicLinksInTransaction(transaction, {}, now);
     const values = {
       position_etoile: star, pieges_actifs: [], tour: 0, enigme_resolue: true, enigme_status: 'finished',
       active_enigme_id: null,
@@ -224,6 +226,67 @@ export async function resetPlanning(): Promise<GamePlanning> {
     const next = structuredClone(DEFAULT_PLANNING) as GamePlanning;
     await Plateau.update({ planning: toPersistedPlanning(next) }, { where: { id: 1 }, transaction });
     return next;
+  });
+}
+
+export interface CombinedConfigUpdateInput {
+  seasonConfig?: SeasonConfigInput | BuiltinSeasonPresetId;
+  planning?: GamePlanningInput;
+  resetPlanning?: boolean;
+}
+
+/** Atomically validate and persist SeasonConfig and/or GamePlanning in a single lock and SQL transaction. */
+export async function updateConfigAndPlanning(
+  input: CombinedConfigUpdateInput,
+): Promise<{ seasonConfig: SeasonConfig; planning: GamePlanning; planningChanged: boolean }> {
+  const nextSeasonCfg = input.seasonConfig !== undefined ? resolvePresetOrConfig(input.seasonConfig) : null;
+  const wantsPlanning = input.resetPlanning === true || input.planning !== undefined;
+
+  return run(async transaction => {
+    const attributes = input.resetPlanning === true
+      ? ['id', 'tour', 'enigme_status', 'game_mode', 'mode_data', 'season_config', 'saturday_state']
+      : ['id', 'tour', 'enigme_status', 'game_mode', 'mode_data', 'season_config', 'planning', 'saturday_state'];
+    const plateau = await Plateau.findByPk(1, { attributes, transaction });
+    if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
+
+    const updates: Record<string, unknown> = {};
+
+    if (nextSeasonCfg) {
+      if (plateau.enigme_status === 'season_ended') {
+        throw new GameRuleError('CLOSED', 'Impossible de modifier la configuration : la saison est terminée.');
+      }
+      if (nextSeasonCfg.season.maxTours < plateau.tour) {
+        throw new GameRuleError(
+          'CONFIG',
+          `Impossible d'appliquer une durée de ${nextSeasonCfg.season.maxTours} tours : la saison est déjà au tour ${plateau.tour}.`,
+        );
+      }
+      updates.season_config = toPersistedSeasonConfig(nextSeasonCfg);
+    }
+
+    let nextPlanning: GamePlanning | null = null;
+    if (wantsPlanning) {
+      if (plateau.enigme_status === 'active') {
+        throw new GameRuleError('ACTIVE', "Impossible de modifier le planning pendant qu'une énigme est en cours. Attends sa clôture.");
+      }
+      if (isSaturdayEventOpen(plateau)) {
+        throw new GameRuleError('BETS_OPEN', "Impossible de modifier le planning pendant qu'un événement du samedi est ouvert. Attends sa clôture.");
+      }
+      nextPlanning = input.resetPlanning === true
+        ? (structuredClone(DEFAULT_PLANNING) as GamePlanning)
+        : validatePlanning(input.planning!, resolvePlanning(plateau));
+      updates.planning = toPersistedPlanning(nextPlanning);
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await Plateau.update(updates, { where: { id: 1 }, transaction });
+    }
+
+    return {
+      seasonConfig: nextSeasonCfg ?? resolveSeasonConfig(plateau),
+      planning: nextPlanning ?? resolvePlanning(plateau),
+      planningChanged: wantsPlanning,
+    };
   });
 }
 

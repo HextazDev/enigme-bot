@@ -5,11 +5,12 @@ import { AnnounceOptions } from '../gamemodes/mode-interface';
 import { getActiveMode } from '../gamemodes/registry';
 import { clearAllPendingTimers } from '../discord/pending-timers';
 import { archiveSeasonInTransaction } from '../services/history';
+import { revokeMagicLinksInTransaction } from '../services/magic-link';
 import { resolveSaturdayState } from '../saturday/event-interface';
 import { isSaturdayEventOpen } from '../services/saturday';
 import { invalidateBoardCache } from '../utils/canvas';
 import { gameNow } from '../utils/clock';
-import { afterGameAction, withGameLock } from './transaction';
+import { afterGameAction, runBackgroundEffect, withGameLock } from './transaction';
 
 export interface SeasonClosing {
   success: boolean;
@@ -21,6 +22,8 @@ export interface SeasonClosing {
 export interface EndSeasonOptions extends AnnounceOptions {
   /** Closing timestamp override (defaults to gameNow()). */
   now?: Date;
+  /** When false, trigger Discord reveal ceremony in background after SQL commit (avoids HTTP timeout). Defaults to true. */
+  awaitAnnounce?: boolean;
 }
 
 const pendingDelays = new Set<{ timer: NodeJS.Timeout; flush: () => void }>();
@@ -92,6 +95,7 @@ export async function endSeason(
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'season_ended';
     await plateau.save({ transaction });
+    await revokeMagicLinksInTransaction(transaction, {}, endedAt);
     await Joueur.update(
       { a_le_droit_de_jouer: false, action_en_attente: null, cases_restantes: 0, pari_coureurId: null, pari_montant: 0 },
       { where: {}, transaction },
@@ -112,11 +116,13 @@ export async function endSeason(
     const announceOptions: AnnounceOptions = options?.renderPodium
       ? { wait, renderPodium: options.renderPodium }
       : { wait };
-    // Unordered: multi-message suspense reveals must never stall /admin stop or other commands on the global publications queue.
-    await afterGameAction(
-      () => getActiveMode({ game_mode: closing.mode }).getEndgame().announce(client, closing.summary, closing.playerCount, announceOptions),
-      { ordered: false },
-    );
+    const announceTask = () => getActiveMode({ game_mode: closing.mode }).getEndgame().announce(client, closing.summary, closing.playerCount, announceOptions);
+    if (options?.awaitAnnounce === false) {
+      runBackgroundEffect(announceTask);
+    } else {
+      // Unordered: multi-message suspense reveals must never stall /admin stop or other commands on the global publications queue.
+      await afterGameAction(announceTask, { ordered: false });
+    }
   }
   return {
     success: closing.success,

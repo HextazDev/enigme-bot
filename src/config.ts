@@ -32,6 +32,11 @@ const config = {
     kumaMaxFailures: Number(process.env.KUMA_MAX_FAILURES || '3'),
     // Dev bot only: registers /dev (cron steps, virtual clock). Never set in production.
     devMode: process.env.DEV_MODE === '1',
+    // Internal HTTP API for the companion WebApp (disabled unless BOT_API_PORT and BOT_API_SECRET are set).
+    botApiPort: process.env.BOT_API_PORT?.trim() ? Number(process.env.BOT_API_PORT.trim()) : null,
+    botApiHost: process.env.BOT_API_HOST?.trim() || '127.0.0.1',
+    botApiSecret: process.env.BOT_API_SECRET?.trim() || '',
+    webPublicUrl: process.env.WEB_PUBLIC_URL?.trim() || '',
 };
 
 function validateConfig(): void {
@@ -45,6 +50,24 @@ function validateConfig(): void {
   if (config.kumaPushUrl) {
     try { new URL(config.kumaPushUrl); }
     catch { throw new Error('Configuration de surveillance invalide : KUMA_PUSH_URL'); }
+  }
+  if (config.botApiPort !== null) {
+    if (!Number.isInteger(config.botApiPort) || config.botApiPort < 1 || config.botApiPort > 65535) {
+      throw new Error('Configuration invalide : BOT_API_PORT doit être un port valide (1-65535)');
+    }
+    if (config.botApiSecret.length < 16) {
+      throw new Error('Configuration invalide : BOT_API_SECRET doit contenir au moins 16 caractères lorsque BOT_API_PORT est défini');
+    }
+  }
+  if (config.webPublicUrl) {
+    try {
+      const parsed = new URL(config.webPublicUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('protocol');
+      }
+    } catch {
+      throw new Error('Configuration invalide : WEB_PUBLIC_URL doit être une URL http(s) valide');
+    }
   }
 }
 export = config;

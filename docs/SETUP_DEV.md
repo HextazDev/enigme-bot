@@ -159,6 +159,18 @@ Tous les tests doivent être au vert (`pass`).
 
 ---
 
+## 🌐 6 bis. Lancer la WebApp Compagnon en Local (`web/`)
+
+1. Activer l'API interne du bot dans `.env.local` (`BOT_API_PORT=8080`, `BOT_API_HOST=127.0.0.1`, `BOT_API_SECRET=<secret >= 16 car.>`, `WEB_PUBLIC_URL=http://localhost:3000`).
+2. Copier `web/.env.example` en `web/.env.local` avec le même `BOT_API_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` et un `NEXTAUTH_SECRET` aléatoire (>= 32 car.), puis déclarer `http://localhost:3000/api/auth/callback/discord` dans OAuth2 → Redirects.
+3. Démarrer le bot (`npm start`) puis la WebApp :
+   ```bash
+   npm --prefix web install
+   npm --prefix web run dev
+   ```
+
+---
+
 ## 🌿 7. Workflow Git pour Collaborer à 3
 
 1. **Ne jamais commiter directement sur `main`** : tout push sur `main` publie automatiquement l'image Docker de production (`ghcr.io/hextazdev/enigme-bot:prod`) !

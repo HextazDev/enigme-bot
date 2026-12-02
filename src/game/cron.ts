@@ -339,12 +339,16 @@ export async function rearmCronJobs(client: CronClient, planning: GamePlanning):
 }
 
 /** Persist a new planning and immediately rearm cron jobs under a single global lock (prevents DB/cron ordering races). */
-export async function applyPlanningUpdate(client: CronClient, persist: () => Promise<GamePlanning>): Promise<GamePlanning> {
+export async function applyPlanningUpdate(
+  client: CronClient,
+  persist: () => Promise<GamePlanning>,
+  options: { wait?: boolean } = {},
+): Promise<GamePlanning> {
   return withGameLock('cron-rearm', async () => {
     const updated = await persist();
     initCronJobs(client, updated);
     return updated;
-  }, true);
+  }, options.wait ?? true);
 }
 
 /** After a restart: re-arm pending timers, close overdue enigma/Saturday event or publish missed hints, then catch up missed Saturday opening. */

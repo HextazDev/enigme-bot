@@ -150,6 +150,26 @@ const migrations = [
       }
     }
   } },
+  { name: '012-magic-link-tokens', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const existing = await qi.showAllTables({ transaction });
+    if (!existing.includes('magic_link_tokens')) {
+      await qi.createTable('magic_link_tokens', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        token_hash: { type: DataTypes.STRING, allowNull: false },
+        discord_id: { type: DataTypes.STRING, allowNull: false },
+        scope: { type: DataTypes.STRING, allowNull: false },
+        target_id: { type: DataTypes.STRING, allowNull: false },
+        expires_at: { type: DataTypes.DATE, allowNull: false },
+        revoked_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        used_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        created_at: { type: DataTypes.DATE, allowNull: false },
+      }, { transaction });
+    }
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS magic_link_tokens_hash ON magic_link_tokens (token_hash)', { transaction });
+    await db.query('CREATE INDEX IF NOT EXISTS magic_link_tokens_scope_target ON magic_link_tokens (scope, target_id)', { transaction });
+    await db.query('CREATE INDEX IF NOT EXISTS magic_link_tokens_expires_at ON magic_link_tokens (expires_at)', { transaction });
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {
