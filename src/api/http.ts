@@ -1,0 +1,100 @@
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { GameRuleError } from '../domain/types';
+import { GameBusyError } from '../game/transaction';
+import { MagicLinkError } from '../services/magic-link';
+
+export class HttpApiError extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(statusCode: number, code: string, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = 'HttpApiError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+
+export async function readJsonBody(req: IncomingMessage, maxBytes = MAX_JSON_BODY_BYTES): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new HttpApiError(413, 'PAYLOAD_TOO_LARGE', 'Corps de requête trop volumineux.');
+    }
+    chunks.push(buf);
+  }
+  if (total === 0) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new HttpApiError(400, 'INVALID_JSON', 'JSON invalide.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new HttpApiError(400, 'INVALID_BODY', 'Le corps JSON doit être un objet.');
+  }
+  return parsed as Record<string, unknown>;
+}
+
+export function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(body);
+}
+
+export function sendBinary(res: ServerResponse, statusCode: number, contentType: string, data: Buffer): void {
+  res.writeHead(statusCode, {
+    'Content-Type': contentType,
+    'Content-Length': String(data.length),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(data);
+}
+
+function statusForGameRule(code: string): number {
+  if (code === 'NOT_FOUND' || code === 'PLAYER_MISSING' || code === 'NO_BOARD') return 404;
+  if (code === 'ACTIVE' || code === 'BETS_OPEN' || code === 'SEASON_ACTIVE' || code === 'CLOSED' || code === 'ALREADY') return 409;
+  if (code === 'FORBIDDEN' || code === 'DEV_ONLY') return 403;
+  return 400;
+}
+
+export function sendError(res: ServerResponse, error: unknown): void {
+  if (error instanceof HttpApiError) {
+    sendJson(res, error.statusCode, {
+      error: error.code,
+      message: error.message,
+      ...(error.details ?? {}),
+    });
+    return;
+  }
+  if (error instanceof MagicLinkError) {
+    sendJson(res, error.statusCode, {
+      error: error.code,
+      message: error.message,
+      ...(error.scope ? { scope: error.scope } : {}),
+    });
+    return;
+  }
+  if (error instanceof GameBusyError) {
+    sendJson(res, 409, { error: 'BUSY', message: error.message });
+    return;
+  }
+  if (error instanceof GameRuleError) {
+    sendJson(res, statusForGameRule(error.code), { error: error.code, message: error.message });
+    return;
+  }
+  console.error('[ERROR] API interne :', error);
+  sendJson(res, 500, { error: 'INTERNAL_ERROR', message: 'Erreur interne du bot.' });
+}

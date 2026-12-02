@@ -62,3 +62,16 @@ La restauration perd les actions postérieures à la sauvegarde : annoncer ce po
 - `WINNER_ROLE_ID` (optionnel) définit le rôle donné au vainqueur ; s'il est vide, aucun rôle n'est attribué automatiquement.
 
 Le test `backup.test.js` vérifie sauvegarde et relecture indépendante. Un exercice de restauration sur une copie représentative de votre base de production reste nécessaire avant livraison ; aucune base de production n’a été utilisée dans les tests locaux.
+
+## API interne & WebApp compagnon (`web/`, #7)
+
+* **Architecture mono-écriture SQLite** : le conteneur `enigme-bot` reste l'unique processus qui ouvre SQLite et porte le verrou `withGameLock`. La WebApp (`web/Dockerfile`, Next.js `output: "standalone"`) ne monte jamais la base SQLite et communique exclusivement avec le bot via `BOT_API_URL` + `Authorization: Bearer <BOT_API_SECRET>` sur un réseau Docker privé (ne jamais exposer `BOT_API_PORT` sur Internet).
+* **Build de l'image WebApp** :
+  ```bash
+  docker build -t enigme-bot-web ./web
+  docker run -d --name enigme-bot-web --restart unless-stopped \
+    --env-file web/.env \
+    enigme-bot-web
+  ```
+* **Variables requises** : `BOT_API_PORT` / `BOT_API_HOST=0.0.0.0` / `BOT_API_SECRET` / `WEB_PUBLIC_URL` côté bot ; `WEB_PUBLIC_URL`, `BOT_API_URL`, `BOT_API_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `NEXTAUTH_SECRET` côté WebApp (voir `web/.env.example`). Déclarer `<WEB_PUBLIC_URL>/api/auth/callback/discord` dans le Discord Developer Portal (onglet OAuth2).
+

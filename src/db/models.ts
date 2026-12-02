@@ -119,6 +119,21 @@ export class SeasonArchive extends Model<InferAttributes<SeasonArchive>, InferCr
   declare config_summary: ArchivedConfigSummary;
 }
 
+export const MAGIC_LINK_SCOPES = ['motus', 'quiz_duel', 'blind_test'] as const;
+export type MagicLinkScope = (typeof MAGIC_LINK_SCOPES)[number];
+
+export class MagicLinkToken extends Model<InferAttributes<MagicLinkToken>, InferCreationAttributes<MagicLinkToken>> {
+  declare id: CreationOptional<number>;
+  declare token_hash: string;
+  declare discord_id: string;
+  declare scope: MagicLinkScope;
+  declare target_id: string;
+  declare expires_at: Date;
+  declare revoked_at: CreationOptional<Date | null>;
+  declare used_at: CreationOptional<Date | null>;
+  declare created_at: Date;
+}
+
 export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCreationAttributes<TourSnapshot>> {
   declare id: CreationOptional<number>;
   declare discord_id: CreationOptional<string>;
@@ -599,6 +614,77 @@ TourSnapshot.init({
   modelName: 'TourSnapshot',
   tableName: 'tour_snapshots',
   timestamps: false
+});
+
+MagicLinkToken.init({
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
+  },
+  token_hash: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  discord_id: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  scope: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  target_id: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  expires_at: {
+    type: DataTypes.DATE,
+    allowNull: false,
+  },
+  revoked_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    defaultValue: null,
+  },
+  used_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    defaultValue: null,
+  },
+  created_at: {
+    type: DataTypes.DATE,
+    allowNull: false,
+  },
+}, {
+  sequelize,
+  modelName: 'MagicLinkToken',
+  tableName: 'magic_link_tokens',
+  timestamps: false,
+  indexes: [
+    { unique: true, name: 'magic_link_tokens_hash', fields: ['token_hash'] },
+    { name: 'magic_link_tokens_scope_target', fields: ['scope', 'target_id'] },
+    { name: 'magic_link_tokens_expires_at', fields: ['expires_at'] },
+  ],
+});
+
+MagicLinkToken.addHook('beforeCreate', token => {
+  if (!(token instanceof MagicLinkToken)) return;
+  if (!/^[a-f0-9]{64}$/.test(token.token_hash)) {
+    throw new TypeError('token_hash doit être un digest SHA-256 hexadécimal.');
+  }
+  if (!(MAGIC_LINK_SCOPES as readonly string[]).includes(token.scope)) {
+    throw new TypeError(`Scope de lien magique invalide : ${String(token.scope)}`);
+  }
+});
+
+MagicLinkToken.addHook('afterFind', result => {
+  for (const token of Array.isArray(result) ? result : [result]) {
+    if (!(token instanceof MagicLinkToken)) continue;
+    if (Object.hasOwn(token.dataValues, 'scope') && !(MAGIC_LINK_SCOPES as readonly string[]).includes(token.scope)) {
+      throw new TypeError(`Scope de lien magique invalide en base : ${String(token.scope)}`);
+    }
+  }
 });
 
 export { sequelize };

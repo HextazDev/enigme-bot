@@ -31,6 +31,7 @@ import {
   validateYoshiRaceConfig,
 } from '../saturday/events/yoshi-race';
 import { getSaturdayEvent, listSaturdayEvents, requireSaturdayEvent } from '../saturday/registry';
+import { revokeMagicLinksInTransaction } from './magic-link';
 import { gameNow } from '../utils/clock';
 import { parisClock, parisDateKey } from '../utils/time';
 
@@ -357,6 +358,7 @@ export async function closeSaturdayEvent(
     };
     plateau.mode_data = { ...plateau.mode_data, paris_ouverts: false };
     await plateau.save({ transaction });
+    await revokeMagicLinksInTransaction(transaction, { scope: 'quiz_duel' }, now);
 
     return { eventId: event.id, config, summary, planning, saturdayKey };
   });
