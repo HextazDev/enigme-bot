@@ -1,4 +1,5 @@
-import { ChestKind, IlePending, JsonObject, MarioPending, PUSH_STAGE_POTS, PendingAction, PushYourLuckStage, at } from './types';
+import { ITEMS } from './items';
+import { ChestKind, IlePending, JsonObject, MarioBonusDie, MarioPending, PUSH_STAGE_POTS, PendingAction, PushYourLuckStage, at } from './types';
 
 export function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`Données invalides : ${label}`);
@@ -30,6 +31,12 @@ function parsePushYourLuck(stage: unknown, pot: unknown): { stage: PushYourLuckS
   if (pot !== expectedPot) throw new TypeError('État Stop-ou-Encore invalide');
   return { stage, pot: expectedPot };
 }
+function parseDropItemKey(value: unknown): string {
+  if (typeof value !== 'string' || !Object.hasOwn(ITEMS, value) || !ITEMS[value]?.dropOnly) {
+    throw new TypeError('Objet trouvé en attente invalide');
+  }
+  return value;
+}
 export function parsePending(value: unknown, mode: string): PendingAction | null {
   if (value === null) return null;
   const data = record(value, 'choix en attente');
@@ -41,6 +48,7 @@ export function parsePending(value: unknown, mode: string): PendingAction | null
     if (type === 'etoile' || type === 'boutique' || type === 'boo' || type === 'intersection') return { ...fields, type };
     if (type === 'coffres') return { ...fields, type, chests: parseChests(data.chests) };
     if (type === 'stop_ou_encore') return { ...fields, type, ...parsePushYourLuck(data.stage, data.pot) };
+    if (type === 'drop_item') return { ...fields, type, itemKey: parseDropItemKey(data.itemKey) };
   }
   if (mode === 'ile_defis') {
     if (type === 'portail') return data.target === undefined ? { ...fields, type }
@@ -59,6 +67,7 @@ export function marioPending(value: unknown): MarioPending | null {
     || pending.type === 'intersection'
     || pending.type === 'coffres'
     || pending.type === 'stop_ou_encore'
+    || pending.type === 'drop_item'
   ) return pending;
   throw new TypeError('Choix Mario incompatible');
 }
@@ -76,6 +85,12 @@ export function parseIslandBoardData(value: unknown): IslandBoardData {
   if (typeof cascade !== 'boolean') throw new TypeError('Données invalides : cascade');
   return { portails_ouverts: portals.map(id => integer(id, 'portails', 1)), cascade_desactivee: cascade,
     gagnants_dragon: strings(data.gagnants_dragon ?? [], 'vainqueurs dragon') };
+}
+
+export function validateMarioBonusDie(value: unknown): MarioBonusDie | null {
+  if (value === null || value === undefined) return null;
+  if (value === 'gold' || value === 'silver' || value === 'bronze') return value;
+  throw new TypeError("Dé bonus d'énigme invalide");
 }
 
 export function validatePlayerModeData(value: unknown): void {

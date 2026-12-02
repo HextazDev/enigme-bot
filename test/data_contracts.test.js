@@ -24,6 +24,10 @@ test('old empty island data is valid, malformed known fields are rejected instea
 test('custom ids round-trip keys with underscores and accept legacy proposal suffixes', () => {
   const item = { key: 'DE_PIPE', index: 2 };
   assert.deepEqual(ids.use.decode(ids.use.encode(item)), item);
+  const specialDie = { key: 'DE_0_1_2', index: 0 };
+  assert.deepEqual(ids.use.decode(ids.use.encode(specialDie)), specialDie);
+  assert.equal(ids.dropItem.decode(ids.dropItem.encode('tok123')), 'tok123');
+  assert.throws(() => ids.dropItem.decode('drop_item_choice_bad!tok'), /Action/);
   assert.deepEqual(ids.judge.decode('reponse_good_123456_un_mot_avec_tirets'), { action: 'good', userId: '123456' });
   assert.throws(() => ids.use.decode('use_DE_PIPE_NaN'), /Action/);
   assert.throws(() => ids.adminConfirm.decode('admin_start_confirm::mario_party'), /Action/);
@@ -36,7 +40,7 @@ test('custom ids round-trip keys with underscores and accept legacy proposal suf
   assert.throws(() => ids.pushContinue.decode('minigame_continue_3'), /Action/);
 });
 
-test('pending JSON validates Mario mini-game payloads strictly and rejects tampered chests or pots', () => {
+test('pending JSON validates Mario mini-game and drop_item payloads strictly and rejects tampered fields', () => {
   const chests = { type: 'coffres', case: 17, token: 'tok', chests: ['tresor', 'modeste', 'malus'] };
   assert.deepEqual(parsePending(chests, 'mario_party'), chests);
   assert.throws(() => parsePending({ ...chests, chests: ['tresor', 'tresor', 'malus'] }, 'mario_party'), /Coffres/);
@@ -49,5 +53,10 @@ test('pending JSON validates Mario mini-game payloads strictly and rejects tampe
   assert.deepEqual(parsePending(push2, 'mario_party'), push2);
   assert.throws(() => parsePending({ ...push1, pot: 999 }, 'mario_party'), /Stop-ou-Encore/);
   assert.throws(() => parsePending({ ...push1, stage: 3, pot: 15 }, 'mario_party'), /Stop-ou-Encore/);
+
+  const drop = { type: 'drop_item', case: 2, token: 'tok', itemKey: 'DE_0_1_2' };
+  assert.deepEqual(parsePending(drop, 'mario_party'), drop);
+  assert.throws(() => parsePending({ ...drop, itemKey: 'CHAMPIGNON' }, 'mario_party'), /Objet trouvé/);
+  assert.throws(() => parsePending(drop, 'ile_defis'), /attente/);
 });
 

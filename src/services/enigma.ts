@@ -10,8 +10,9 @@ import {
   resolvePlanning,
   rewardBracket as scheduleRewardBracket,
 } from '../domain/schedule';
+import { isMarioBonusDie, marioBonusDieLabel } from '../domain/dice';
 import { DEFAULT_SEASON_CONFIG, resolveSeasonConfig } from '../domain/season-config';
-import { GameRuleError, JsonObject } from '../domain/types';
+import { GameRuleError, JsonObject, MarioBonusDie } from '../domain/types';
 import {
   EnigmaConfigOverride,
   EnigmaStatus,
@@ -35,10 +36,14 @@ const diceLabels: Record<BonusDieTier, string> = {
 function isBonusDieTier(value: unknown): value is BonusDieTier {
   return value === 'gold' || value === 'silver' || value === 'bronze' || value === 'chocolat';
 }
+function marioBonusDieFromTier(tier: BonusDieTier): MarioBonusDie | null {
+  return tier === 'chocolat' ? null : tier;
+}
 export function diceLabel(trancheOrDie: string, planning: GamePlanning = DEFAULT_PLANNING): string {
   const die = isBonusDieTier(trancheOrDie) ? trancheOrDie : bonusDieForTranche(trancheOrDie, planning);
   return diceLabels[die] ?? 'aucun dé';
 }
+export { marioBonusDieLabel };
 
 /** Reward bracket of an answer, from the Paris hour at which it was submitted and the active planning. */
 export function rewardBracket(
@@ -75,8 +80,8 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
   return withGameLock('enigma', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status !== 'active') return null;
+    const planning = resolvePlanning(plateau);
     if (plateau.game_mode === 'ile_defis') {
-      const planning = resolvePlanning(plateau);
       for (const winner of plateau.enigme_gagnants) {
         if (typeof winner.discord_id !== 'string' || typeof winner.tranche !== 'string') throw new Error('Gagnant d’énigme invalide');
         const die = isBonusDieTier(winner.bonus_de) ? winner.bonus_de : bonusDieForTranche(winner.tranche, planning);
@@ -86,6 +91,42 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
           await joueur.save({ transaction });
         }
       }
+    } else if (resolveSeasonConfig(plateau).events.enigmaBonusDice) {
+      let winnersUpdated = false;
+      const syncedWinners: JsonObject[] = [];
+      for (const winner of plateau.enigme_gagnants) {
+        if (typeof winner.discord_id !== 'string' || typeof winner.tranche !== 'string') throw new Error('Gagnant d’énigme invalide');
+        const die = isMarioBonusDie(winner.bonus_de)
+          ? winner.bonus_de
+          : marioBonusDieFromTier(bonusDieForTranche(winner.tranche, planning));
+        if (!die) {
+          syncedWinners.push(winner);
+          continue;
+        }
+        const joueur = await Joueur.findByPk(winner.discord_id, { transaction });
+        if (joueur && joueur.est_fantome) {
+          if (winner.bonus_de !== undefined) {
+            const cleaned = { ...winner };
+            delete cleaned.bonus_de;
+            syncedWinners.push(cleaned);
+            winnersUpdated = true;
+          } else {
+            syncedWinners.push(winner);
+          }
+          continue;
+        }
+        if (joueur && joueur.de_bonus_enigme !== die) {
+          joueur.de_bonus_enigme = die;
+          await joueur.save({ transaction });
+        }
+        if (winner.bonus_de !== die) {
+          syncedWinners.push({ ...winner, bonus_de: die });
+          winnersUpdated = true;
+        } else {
+          syncedWinners.push(winner);
+        }
+      }
+      if (winnersUpdated) plateau.enigme_gagnants = syncedWinners;
     }
     let activeEnigme: Enigme | null = null;
     if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
@@ -213,7 +254,7 @@ export async function programEnigma(input: EnigmaInput, now: Date = gameNow()): 
   }));
 }
 
-export interface Validation { tranche: string; pieces: number; ileDice: string | null; late: boolean }
+export interface Validation { tranche: string; pieces: number; ileDice: string | null; marioBonusDie: MarioBonusDie | null; late: boolean }
 
 function judgedProposals(plateau: Plateau): string[] {
   const raw = plateau.mode_data.propositions_jugees;
@@ -237,20 +278,32 @@ async function applyWinnerCredit(params: {
   const rewards = resolveEffectiveRewards(plateau, activeEnigme);
   const { tranche, pieces, bonusDie } = scheduleRewardBracket(submittedAt, planning, rewards);
   const ile = plateau.game_mode === 'ile_defis';
+  const late = plateau.enigme_status === 'finished';
+  const bonusDiceEnabled = !ile && resolveSeasonConfig(plateau).events.enigmaBonusDice;
+  const candidateMarioDie = bonusDiceEnabled ? marioBonusDieFromTier(bonusDie) : null;
+  const marioBonusDie: MarioBonusDie | null =
+    joueur?.est_fantome
+    || (late && (!joueur || !joueur.a_le_droit_de_jouer || joueur.a_joue_ce_tour))
+      ? null
+      : candidateMarioDie;
   const winner: JsonObject = ile
     ? { discord_id: userId, pieces: 0, tranche, bonus_de: bonusDie }
-    : { discord_id: userId, pieces, tranche };
+    : { discord_id: userId, pieces, tranche, ...(marioBonusDie ? { bonus_de: marioBonusDie } : {}) };
   plateau.enigme_gagnants = [...plateau.enigme_gagnants, winner];
   if (proposalId) plateau.mode_data = { ...plateau.mode_data, propositions_jugees: [...judged, proposalId] };
   await plateau.save({ transaction });
   if (joueur) {
-    if (ile) joueur.mode_data = { ...joueur.mode_data, bonus_de: bonusDie };
-    else joueur.pieces += pieces;
+    if (ile) {
+      joueur.mode_data = { ...joueur.mode_data, bonus_de: bonusDie };
+    } else {
+      joueur.pieces += pieces;
+      if (marioBonusDie) joueur.de_bonus_enigme = marioBonusDie;
+    }
     joueur.a_trouve_enigme = true;
     joueur.stat_enigmes_trouvees += 1;
     await joueur.save({ transaction });
   }
-  return { tranche, pieces, ileDice: ile ? bonusDie : null, late: plateau.enigme_status === 'finished' };
+  return { tranche, pieces, ileDice: ile ? bonusDie : null, marioBonusDie, late };
 }
 
 /** MJ accepts an answer. A second validation of the same player or DM message is refused, so a double click never pays twice. */

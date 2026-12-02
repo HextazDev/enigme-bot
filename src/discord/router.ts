@@ -7,7 +7,7 @@ import { Joueur, Plateau } from '../db/models';
 import { GameRuleError } from '../domain/types';
 import { handleModalPari, handlePari, handleYoshiPick } from '../game/cron';
 import { getActiveBoardCases, getActiveInteractions } from '../gamemodes/registry';
-import { guessCooldownRemaining, rejectProposal, validateAnswer, diceLabel } from '../services/enigma';
+import { guessCooldownRemaining, marioBonusDieLabel, rejectProposal, validateAnswer, diceLabel } from '../services/enigma';
 import { BOARD_IMAGE_EXTENSION, generateBoardImage } from '../utils/canvas';
 import { enigmaChannel } from './channels';
 import * as admin from './admin-interactions';
@@ -72,7 +72,9 @@ async function judgeProposal(i: ButtonInteraction): Promise<void> {
   }
   if (action !== 'good') throw new GameRuleError('ACTION', 'Action inconnue.');
   const result = await validateAnswer(userId, toGameTime(i.message.createdAt), proposalId);
-  const reward = result.ileDice ? diceLabel(result.ileDice) : `+${result.pieces} pièces`;
+  const reward = result.ileDice
+    ? diceLabel(result.ileDice)
+    : `+${result.pieces} pièces${result.marioBonusDie ? ` + ${marioBonusDieLabel(result.marioBonusDie)}` : ''}`;
   await afterGameAction(async () => {
     await i.message.edit({ embeds: [{ ...base, color: 0x2ecc71, title: `Proposition validée (${reward} — ${result.tranche})${result.late ? ' (Retardataire)' : ''}` }], components: [] });
   });

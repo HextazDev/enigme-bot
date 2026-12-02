@@ -1,4 +1,4 @@
-import { formatChestMessages, formatItemUse, formatLandingEvents, formatPushMessages } from './format-events';
+import { formatChestMessages, formatDroppedItemMessages, formatItemUse, formatLandingEvents, formatPushMessages, formatRollHeader, formatRollOutcome } from './format-events';
 import { marioPending } from '../../domain/persisted';
 import { ResolvedItem, resolveItemById, resolveSeasonConfig } from '../../domain/season-config';
 import { ids, selectedValue, numericChoice } from '../../discord/custom-ids';
@@ -7,7 +7,7 @@ import { afterGameAction } from '../../game/transaction';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, StringSelectMenuBuilder } from 'discord.js';
 import { Op } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
-import { GameRuleError, Item, MarioMinigamePending, MarioPending } from '../../domain/types';
+import { GameRuleError, Item, MarioDropItemPending, MarioMinigamePending, MarioPending } from '../../domain/types';
 import { announce, announceWithBoard } from '../../discord/channels';
 import { armPendingTimer, clearPendingTimer } from '../../discord/pending-timers';
 import { isSaturdayClosed } from '../../services/season';
@@ -120,8 +120,40 @@ function minigamePrompt(pending: MarioMinigamePending): Prompt {
   return pending.type === 'coffres' ? chestsPrompt() : pushYourLuckPrompt(pending);
 }
 
+function dropItemPrompt(pending: MarioDropItemPending, joueur: Joueur, plateau: Plateau): Prompt {
+  const dropped = itemByKey(pending.itemKey);
+  const limit = resolveSeasonConfig(plateau).economy.inventoryLimit;
+  const hasFreeSlot = joueur.inventaire.length < limit;
+  const options = [
+    ...(hasFreeSlot
+      ? [{ label: `Garder le dé trouvé : ${dropped.name}`.slice(0, 100), value: 'keep' }]
+      : []),
+    ...joueur.inventaire.map((name, slot) => ({
+      label: `Jeter l'objet ${slot + 1} : ${name}`.slice(0, 100),
+      value: String(slot),
+    })),
+    {
+      label: `Jeter le dé trouvé : ${dropped.name}`.slice(0, 100),
+      value: 'new',
+    },
+  ];
+  const promptDetail = hasFreeSlot
+    ? `Une place s'est libérée dans ton inventaire ! Tu peux garder **${dropped.name}** directement ou choisir un objet à supprimer *(60 s, sinon le dé trouvé reste sur la case)* :`
+    : `Ton inventaire est plein ! Choisis lequel de ces **${options.length} objets** tu veux supprimer *(60 s, sinon le dé trouvé reste sur la case)* :`;
+  return {
+    content: `🎁 **Dé Spécial trouvé : ${dropped.name}** *(${dropped.description})*\n${promptDetail}`,
+    components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(ids.dropItem.encode(pending.token))
+        .setPlaceholder(hasFreeSlot ? 'Garder ou remplacer un objet' : 'Choisir un objet à supprimer')
+        .addOptions(options),
+    )],
+  };
+}
+
 function promptForPending(pending: MarioPending, joueur: Joueur, plateau: Plateau): Prompt {
   if (pending.type === 'coffres' || pending.type === 'stop_ou_encore') return minigamePrompt(pending);
+  if (pending.type === 'drop_item') return dropItemPrompt(pending, joueur, plateau);
   return promptFor(pending.type, joueur, plateau);
 }
 
@@ -142,7 +174,11 @@ function promptFor(stop: MarioStop, joueur: Joueur, plateau: Plateau): Prompt {
 async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome, header: string, target: GameComponent | null): Promise<void> {
   if (move.kind === 'stopped') {
     const where = `${move.joueur.cases_restantes > 0 ? 'en chemin ' : ''}sur la case **${move.caseId} (${STOP_LABELS[move.stop]})**`;
-    await announceWithBoard(client, `${header} et s'arrête ${where} !\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour interagir avec la case !)*`, actor.id);
+    await announceWithBoard(
+      client,
+      `${formatRollOutcome(header, `s'arrête ${where} !`)}\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour interagir avec la case !)*`,
+      actor.id,
+    );
     const prompt = move.stop === 'boutique' ? shopPrompt(move.joueur, move.shop) : promptFor(move.stop, move.joueur, move.plateau);
     await editGameReply(target, prompt);
     await armPendingTimer(actor.id, () => expire(client, actor, move.pending.token, target));
@@ -152,7 +188,7 @@ async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome
     const gameLabel = move.minigame.type === 'coffres' ? 'Les 3 Coffres 🎁' : 'Stop-ou-Encore 🎲';
     await announceWithBoard(
       client,
-      `${header} et atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !${formatLandingEvents(move.effects)}\n🎮 **Mini-jeu déclenché : ${gameLabel}**\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour jouer !)*`,
+      `${formatRollOutcome(header, `atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !`)}${formatLandingEvents(move.effects)}\n🎮 **Mini-jeu déclenché : ${gameLabel}**\n*(🤫 Un menu secret s'est ouvert en dessous de sa commande pour jouer !)*`,
       actor.id,
     );
     await editGameReply(target, minigamePrompt(move.minigame));
@@ -160,8 +196,24 @@ async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome
     await armPendingTimer(actor.id, () => expire(client, actor, token, target));
     return;
   }
+  if (move.dropItem) {
+    const dropped = itemByKey(move.dropItem.itemKey);
+    await announceWithBoard(
+      client,
+      `${formatRollOutcome(header, `atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !`)}${formatLandingEvents(move.effects)}\n🎁 **Dé Spécial trouvé : ${dropped.name}** *(inventaire plein — choix de remplacement en cours)* !`,
+      actor.id,
+    );
+    await editGameReply(target, dropItemPrompt(move.dropItem, move.joueur, move.plateau));
+    const token = move.dropItem.token;
+    await armPendingTimer(actor.id, () => expire(client, actor, token, target));
+    return;
+  }
   clearPendingTimer(actor.id);
-  await announceWithBoard(client, `${header} et atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !${formatLandingEvents(move.effects)}`, actor.id);
+  await announceWithBoard(
+    client,
+    `${formatRollOutcome(header, `atterrit sur la case **${move.caseArrivee.id} (${move.caseArrivee.type})** !`)}${formatLandingEvents(move.effects)}`,
+    actor.id,
+  );
   const text = `Tu as atterri sur la case ${move.caseArrivee.id} ! Regarde le salon <#${config.boardChannelId}> pour voir le résultat.${carriedOverNotice(move.joueur)}`;
   await editGameReply(target, { content: text });
 }
@@ -189,6 +241,12 @@ async function expire(client: Client, actor: turn.Actor, token: string, target: 
   }
   if (expired.type === 'stop_ou_encore') {
     const text = formatPushMessages(actor.id, expired.resolution, expired.joueur.pieces, true);
+    await announce(client, text.publicText);
+    await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    return;
+  }
+  if (expired.type === 'drop_item') {
+    const text = formatDroppedItemMessages(actor.id, expired, true);
     await announce(client, text.publicText);
     await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
     return;
@@ -226,9 +284,9 @@ async function handle(i: GameComponent): Promise<boolean> {
   const id = i.customId;
   const actor = actorOf(i);
   if (id === 'lancer_de') {
-    const { de, move } = await turn.startTurn(actor);
+    const { roll, move } = await turn.startTurn(actor);
     await editGameReply(i, { components: [] });
-    await present(i.client, actor, move, `🎲 **<@${actor.id}>** a fait un **${de}**`, i);
+    await present(i.client, actor, move, formatRollHeader(actor.id, roll), i);
   } else if (id === 'continuer_deplacement') {
     const move = await turn.continueTurn(actor);
     await editGameReply(i, { components: [] });
@@ -310,6 +368,13 @@ async function handle(i: GameComponent): Promise<boolean> {
     await useItem(i, actor, key, index, null);
   } else if (i.isStringSelectMenu() && id.startsWith('de_pipe_choix_')) {
     await useItem(i, actor, 'DE_PIPE', ids.pipe.decode(id), numericChoice(selectedValue(i.values)));
+  } else if (i.isStringSelectMenu() && id.startsWith('drop_item_choice_')) {
+    const token = ids.dropItem.decode(id);
+    const result = await turn.resolveDroppedItem(actor, selectedValue(i.values), {}, token);
+    clearPendingTimer(actor.id);
+    const text = formatDroppedItemMessages(actor.id, result, false);
+    await editGameReply(i, { content: `${text.privateText}${carriedOverNotice(result.joueur)}`, components: [] });
+    await announce(i.client, text.publicText);
   } else if (id.startsWith('chest_')) {
     const choice = ids.chest.decode(id);
     const result = await turn.chooseChest(actor, choice);
@@ -364,20 +429,20 @@ export const interactions: ModeInteractions = {
   renderPending(joueur, plateau) {
     const pending = marioPending(joueur.action_en_attente);
     if (!pending) return null;
-    const isMinigame = pending.type === 'coffres' || pending.type === 'stop_ou_encore';
-    if (!isMinigame && pending.case !== joueur.position) return null;
+    const isPostLanding = pending.type === 'coffres' || pending.type === 'stop_ou_encore' || pending.type === 'drop_item';
+    if (!isPostLanding && pending.case !== joueur.position) return null;
     return promptForPending(pending, joueur, plateau);
   },
   async rearmTimers(client) {
     const plateau = await Plateau.findByPk(1);
-    const boardClosedForMinigames = !plateau
+    const boardClosedForPostLanding = !plateau
       || plateau.enigme_status === 'season_ended'
       || plateau.enigme_status === 'active'
       || isSaturdayClosed(plateau);
     for (const joueur of await Joueur.findAll({ where: { action_en_attente: { [Op.ne]: null } } })) {
       const pending = marioPending(joueur.action_en_attente);
       if (!pending) continue;
-      if ((pending.type === 'coffres' || pending.type === 'stop_ou_encore') && boardClosedForMinigames) continue;
+      if ((pending.type === 'coffres' || pending.type === 'stop_ou_encore' || pending.type === 'drop_item') && boardClosedForPostLanding) continue;
       const userId = joueur.discord_id;
       await armPendingTimer(userId, async () => {
         const actor = { id: userId, username: await resolveUsername(client, userId) };

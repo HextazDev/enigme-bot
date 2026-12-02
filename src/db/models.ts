@@ -1,4 +1,4 @@
-import { integer, record, strings, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
+import { integer, record, strings, validateMarioBonusDie, validatePlayerModeData, parseIslandBoardData } from '../domain/persisted';
 import {
   EnigmaConfigOverride,
   EnigmaStatus,
@@ -21,7 +21,7 @@ import { assertPersistedPlanning } from '../domain/schedule';
 import { assertPersistedSaturdayState, PersistedSaturdayState } from '../saturday/event-interface';
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
 import sequelize = require('./database');
-import { JsonObject, PendingAction } from '../domain/types';
+import { JsonObject, MarioBonusDie, PendingAction } from '../domain/types';
 
 export class Joueur extends Model<InferAttributes<Joueur>, InferCreationAttributes<Joueur>> {
   declare discord_id: string;
@@ -36,6 +36,7 @@ export class Joueur extends Model<InferAttributes<Joueur>, InferCreationAttribut
   declare de_limite: CreationOptional<boolean>;
   declare type_de: CreationOptional<string>;
   declare de_pipe_valeur: CreationOptional<number>;
+  declare de_bonus_enigme: CreationOptional<MarioBonusDie | null>;
   declare auto_remind_guess: CreationOptional<boolean>;
   declare auto_remind_turn: CreationOptional<boolean>;
   declare auto_remind_plateau_open: CreationOptional<boolean>;
@@ -138,6 +139,7 @@ export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCrea
   declare de_limite: CreationOptional<boolean | null>;
   declare type_de: CreationOptional<string | null>;
   declare de_pipe_valeur: CreationOptional<number | null>;
+  declare de_bonus_enigme: CreationOptional<MarioBonusDie | null>;
   declare plateau_position_etoile: CreationOptional<number | null>;
   declare plateau_pieges_actifs: CreationOptional<JsonObject[] | null>;
   declare plateau_blocs_caches: CreationOptional<JsonObject | null>;
@@ -196,6 +198,11 @@ Joueur.init({
   de_pipe_valeur: {
     type: DataTypes.INTEGER,
     defaultValue: 0,
+  },
+  de_bonus_enigme: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    defaultValue: null,
   },
   auto_remind_guess: {
     type: DataTypes.BOOLEAN,
@@ -573,6 +580,7 @@ TourSnapshot.init({
   de_limite: DataTypes.BOOLEAN,
   type_de: DataTypes.STRING,
   de_pipe_valeur: DataTypes.INTEGER,
+  de_bonus_enigme: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
   // État global affecté
   plateau_position_etoile: DataTypes.INTEGER,
   plateau_pieges_actifs: DataTypes.JSON,
@@ -602,6 +610,7 @@ Joueur.addHook('afterFind', result => {
     if (Object.hasOwn(joueur.dataValues, 'inventaire')) strings(joueur.inventaire, 'inventaire');
     if (Object.hasOwn(joueur.dataValues, 'boutique_du_jour')) strings(joueur.boutique_du_jour, 'boutique');
     if (Object.hasOwn(joueur.dataValues, 'mode_data')) validatePlayerModeData(joueur.mode_data);
+    if (Object.hasOwn(joueur.dataValues, 'de_bonus_enigme')) validateMarioBonusDie(joueur.de_bonus_enigme);
   }
 });
 Plateau.addHook('afterFind', result => {

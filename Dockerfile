@@ -7,12 +7,13 @@ COPY package*.json ./
 # sqlite3@6 prebuilt binaries require GLIBC_2.38 but the runtime stage is
 # node:24-bookworm-slim (glibc 2.36) -> ERR_DLOPEN_FAILED at boot.
 # Build native modules from source inside the bookworm build stage so the
-# compiled bindings match the runtime glibc.
-RUN npm ci --include=dev --build-from-source
+# compiled bindings match the runtime glibc. Omit sqlite3's optional node-gyp
+# so builds use npm's bundled node-gyp (compatible with tar@8 override).
+RUN npm_config_build_from_source=true npm ci --include=dev --omit=optional
 COPY tsconfig.json deploy-commands.ts ./
 COPY scripts ./scripts
 COPY src ./src
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev --omit=optional
 
 FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

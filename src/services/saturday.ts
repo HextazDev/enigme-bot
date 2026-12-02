@@ -249,6 +249,7 @@ export async function openSaturdayEvent(
     const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
     for (const j of players) {
       j.a_le_droit_de_jouer = false;
+      j.de_bonus_enigme = null;
       await j.save({ transaction });
     }
 

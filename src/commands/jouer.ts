@@ -1,6 +1,7 @@
 import { afterGameAction } from '../game/transaction';
 import { editGameReply, GameView } from '../discord/game-view';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ButtonInteraction, ChatInputCommandInteraction, SlashCommandBuilder } from 'discord.js';
+import { ACTIVE_DIE_LABELS, marioBonusDieLabel } from '../domain/dice';
 import { resolvePlanning } from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { PromptRow } from '../gamemodes/mode-interface';
@@ -56,7 +57,16 @@ export async function execute(interaction: ChatInputCommandInteraction | ButtonI
   const statsLine = mode.hasStars
     ? `⭐ Étoiles : **${joueur.etoiles}** | 🪙 Pièces : **${joueur.pieces}** | 🏆 Classement : **${rank}/${players.length}**`
     : `📍 Case : **${joueur.position}** | 🏆 Classement : **${rank}/${players.length}**`;
-  let content = `${header}\n**Tes statistiques :**\n${statsLine}\n\nTu es sur la case **${joueur.position}**. Que veux-tu faire ?`;
+  const activeModifiers: string[] = [];
+  if (mode.hasStars) {
+    if (joueur.de_bonus_enigme) activeModifiers.push(`✨ Dé bonus d'énigme : **${marioBonusDieLabel(joueur.de_bonus_enigme)}**`);
+    if (joueur.type_de === 'pipe') activeModifiers.push(`🎲 Dé pipé : **${joueur.de_pipe_valeur}**`);
+    else if (ACTIVE_DIE_LABELS[joueur.type_de]) activeModifiers.push(`Dé actif : **${ACTIVE_DIE_LABELS[joueur.type_de]}**`);
+    if (joueur.bonus_prochain_lancer > 0) activeModifiers.push(`🍄 Champignon : **+${joueur.bonus_prochain_lancer}**`);
+    if (joueur.de_limite) activeModifiers.push('🌩️ Dé limité à **3**');
+  }
+  const modifiersLine = activeModifiers.length ? `\n${activeModifiers.join(' · ')}` : '';
+  let content = `${header}\n**Tes statistiques :**\n${statsLine}${modifiersLine}\n\nTu es sur la case **${joueur.position}**. Que veux-tu faire ?`;
   const saturday = mode.hasShop && isSaturdayClosed(plateau);
   const locked = plateau.enigme_status === 'active';
   const canPlay = joueur.a_le_droit_de_jouer && !saturday && !locked;

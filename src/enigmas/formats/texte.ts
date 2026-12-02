@@ -1,3 +1,4 @@
+import { isMarioBonusDie, marioBonusDieLabel } from '../../domain/dice';
 import { formatHour, hintHours, rewardBrackets } from '../../domain/schedule';
 import { GameRuleError, JsonObject } from '../../domain/types';
 import { EnigmaCloseContext, EnigmaFormat, EnigmaPublishContext, GuessEvaluation } from '../format-interface';
@@ -100,9 +101,14 @@ function closeTexte(ctx: EnigmaCloseContext<TexteEnigmaPayload>): string {
     for (const g of ctx.gagnants) {
       const tranche = String(g.tranche);
       const dieRef = typeof g.bonus_de === 'string' ? g.bonus_de : tranche;
-      message += ile
-        ? `• <@${g.discord_id}> — **${ctx.diceLabel(dieRef, ctx.planning)}** (${tranche})\n`
-        : `• <@${g.discord_id}> — **+${g.pieces} pièces** (${tranche})\n`;
+      if (ile) {
+        message += `• <@${g.discord_id}> — **${ctx.diceLabel(dieRef, ctx.planning)}** (${tranche})\n`;
+      } else {
+        const marioDie = isMarioBonusDie(g.bonus_de)
+          ? ` + **${marioBonusDieLabel(g.bonus_de)}**`
+          : '';
+        message += `• <@${g.discord_id}> — **+${g.pieces} pièces**${marioDie} (${tranche})\n`;
+      }
     }
   } else {
     message += "😢 *Personne n'a trouvé la réponse aujourd'hui...*\n";

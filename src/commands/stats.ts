@@ -1,5 +1,6 @@
 import { ChatInputCommandInteraction, EmbedBuilder, SlashCommandBuilder } from 'discord.js';
 import { afterGameAction } from '../game/transaction';
+import { marioBonusDieLabel } from '../services/enigma';
 import { getLeaderboard } from '../services/player';
 import { mapConcurrent } from '../utils/concurrency';
 
@@ -28,7 +29,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       .addFields(top.map((joueur, index) => ({
         name: `#${index + 1} - ${names[index]}`,
         value: hasStars
-          ? `⭐ Étoiles : ${joueur.etoiles} | 💰 Pièces : ${joueur.pieces} | 📍 Position : ${joueur.position}\n🎒 Inventaire : ${joueur.inventaire.length ? joueur.inventaire.join(', ') : 'Vide'}`
+          ? `⭐ Étoiles : ${joueur.etoiles} | 💰 Pièces : ${joueur.pieces} | 📍 Position : ${joueur.position}${joueur.de_bonus_enigme ? ` | ✨ ${marioBonusDieLabel(joueur.de_bonus_enigme)}` : ''}\n🎒 Inventaire : ${joueur.inventaire.length ? joueur.inventaire.join(', ') : 'Vide'}`
           : `📍 Position : Case ${joueur.position}${joueur.mode_data.bonus_de && joueur.mode_data.bonus_de !== 'none' ? ` | ✨ Dé bonus : ${String(joueur.mode_data.bonus_de)}` : ''}${joueur.est_fantome ? ' | 👻 Fantôme' : ''}`,
       })));
     await interaction.editReply({ embeds: [embed] });

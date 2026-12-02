@@ -65,6 +65,7 @@ function resetDaily(j: Joueur): void {
   j.guess_du_jour = 0;
   j.boutique_du_jour = [];
   j.last_deviner_time = null;
+  j.de_bonus_enigme = null;
 }
 
 export interface LowStockAlert {
