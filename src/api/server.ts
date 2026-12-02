@@ -72,7 +72,7 @@ async function resolveAdminActor(req: IncomingMessage, client: Client | null | u
 export function createInternalApiServer(options: InternalApiOptions): Server {
   const { secret, client = null, now = gameNow } = options;
 
-  return http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  const server = http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
       if (!verifyBearerSecret(headerString(req, 'authorization'), secret)) {
         sendJson(res, 401, { error: 'UNAUTHORIZED', message: 'Authentification interne invalide.' });
@@ -223,6 +223,11 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
       sendError(res, error);
     }
   });
+
+  server.requestTimeout = 15_000;
+  server.headersTimeout = 10_000;
+  server.keepAliveTimeout = 5_000;
+  return server;
 }
 
 let runningServer: Server | null = null;
@@ -249,10 +254,13 @@ export async function startInternalApi(client: Client): Promise<Server | null> {
   return server;
 }
 
-/** Stop the internal HTTP server gracefully during bot shutdown. */
+/** Stop the internal HTTP server gracefully during bot shutdown (closes idle keep-alive sockets immediately). */
 export async function stopInternalApi(): Promise<void> {
   const server = runningServer;
   if (!server) return;
   runningServer = null;
-  await new Promise<void>(resolve => server.close(() => resolve()));
+  await new Promise<void>(resolve => {
+    server.close(() => resolve());
+    server.closeIdleConnections?.();
+  });
 }

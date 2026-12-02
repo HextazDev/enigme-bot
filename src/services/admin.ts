@@ -229,6 +229,67 @@ export async function resetPlanning(): Promise<GamePlanning> {
   });
 }
 
+export interface CombinedConfigUpdateInput {
+  seasonConfig?: SeasonConfigInput | BuiltinSeasonPresetId;
+  planning?: GamePlanningInput;
+  resetPlanning?: boolean;
+}
+
+/** Atomically validate and persist SeasonConfig and/or GamePlanning in a single lock and SQL transaction. */
+export async function updateConfigAndPlanning(
+  input: CombinedConfigUpdateInput,
+): Promise<{ seasonConfig: SeasonConfig; planning: GamePlanning; planningChanged: boolean }> {
+  const nextSeasonCfg = input.seasonConfig !== undefined ? resolvePresetOrConfig(input.seasonConfig) : null;
+  const wantsPlanning = input.resetPlanning === true || input.planning !== undefined;
+
+  return run(async transaction => {
+    const attributes = input.resetPlanning === true
+      ? ['id', 'tour', 'enigme_status', 'game_mode', 'mode_data', 'season_config', 'saturday_state']
+      : ['id', 'tour', 'enigme_status', 'game_mode', 'mode_data', 'season_config', 'planning', 'saturday_state'];
+    const plateau = await Plateau.findByPk(1, { attributes, transaction });
+    if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
+
+    const updates: Record<string, unknown> = {};
+
+    if (nextSeasonCfg) {
+      if (plateau.enigme_status === 'season_ended') {
+        throw new GameRuleError('CLOSED', 'Impossible de modifier la configuration : la saison est terminée.');
+      }
+      if (nextSeasonCfg.season.maxTours < plateau.tour) {
+        throw new GameRuleError(
+          'CONFIG',
+          `Impossible d'appliquer une durée de ${nextSeasonCfg.season.maxTours} tours : la saison est déjà au tour ${plateau.tour}.`,
+        );
+      }
+      updates.season_config = toPersistedSeasonConfig(nextSeasonCfg);
+    }
+
+    let nextPlanning: GamePlanning | null = null;
+    if (wantsPlanning) {
+      if (plateau.enigme_status === 'active') {
+        throw new GameRuleError('ACTIVE', "Impossible de modifier le planning pendant qu'une énigme est en cours. Attends sa clôture.");
+      }
+      if (isSaturdayEventOpen(plateau)) {
+        throw new GameRuleError('BETS_OPEN', "Impossible de modifier le planning pendant qu'un événement du samedi est ouvert. Attends sa clôture.");
+      }
+      nextPlanning = input.resetPlanning === true
+        ? (structuredClone(DEFAULT_PLANNING) as GamePlanning)
+        : validatePlanning(input.planning!, resolvePlanning(plateau));
+      updates.planning = toPersistedPlanning(nextPlanning);
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await Plateau.update(updates, { where: { id: 1 }, transaction });
+    }
+
+    return {
+      seasonConfig: nextSeasonCfg ?? resolveSeasonConfig(plateau),
+      planning: nextPlanning ?? resolvePlanning(plateau),
+      planningChanged: wantsPlanning,
+    };
+  });
+}
+
 /** Restore the player (and the board/other players it affected) to the snapshot taken before this turn's roll. */
 export async function undoTurn(userId: string): Promise<{ tour: number }> {
   return run(async transaction => {

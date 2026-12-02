@@ -24,7 +24,7 @@ export default async function AdminEnigmasPage() {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date());
+  }).format(new Date(data.serverTime));
 
   return (
     <AdminShell user={session} active="enigmes" stockAvailable={data.summary.available}>

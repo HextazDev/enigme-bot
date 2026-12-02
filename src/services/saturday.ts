@@ -455,6 +455,69 @@ export async function clearSaturdayOverride(): Promise<void> {
   });
 }
 
+export interface UpdateSaturdaySettingsInput {
+  rotation?: string[];
+  eventConfigs?: Record<string, JsonObject>;
+  clearOverride?: boolean;
+  override?: { eventId: string; config?: JsonObject } | null;
+}
+
+/** Atomically update Saturday rotation, per-event configs and/or next-Saturday override under one lock & SQL transaction. */
+export async function updateSaturdaySettings(input: UpdateSaturdaySettingsInput): Promise<void> {
+  const overrideEvent = input.override ? requireSaturdayEvent(input.override.eventId) : null;
+  await runMj(async transaction => {
+    const plateau = await Plateau.findByPk(1, {
+      attributes: ['id', 'enigme_status', 'season_config', 'saturday_state'],
+      transaction,
+    });
+    if (!plateau) throw new GameRuleError('NO_BOARD', 'Plateau introuvable.');
+
+    const wantsRotation = input.rotation !== undefined || input.eventConfigs !== undefined;
+    const wantsSetOverride = Boolean(overrideEvent);
+    const wantsClearOverride = input.clearOverride === true || input.override === null;
+
+    if ((wantsRotation || wantsSetOverride) && plateau.enigme_status === 'season_ended') {
+      throw new GameRuleError('CLOSED', 'Impossible de modifier les paramètres du samedi : la saison est terminée.');
+    }
+
+    const currentCfg = resolveSeasonConfig(plateau);
+    let effectiveCfg = currentCfg;
+    const updates: Record<string, unknown> = {};
+
+    if (wantsRotation) {
+      effectiveCfg = validateSeasonConfig({
+        ...currentCfg,
+        saturday: {
+          rotation: input.rotation ?? currentCfg.saturday.rotation,
+          eventConfigs: input.eventConfigs ?? currentCfg.saturday.eventConfigs,
+        },
+      });
+      updates.season_config = toPersistedSeasonConfig(effectiveCfg);
+    }
+
+    if (wantsClearOverride) {
+      const satState = resolveSaturdayState(plateau);
+      updates.saturday_state = { ...satState, nextOverride: null };
+    } else if (overrideEvent) {
+      const satState = resolveSaturdayState(plateau);
+      const merged = {
+        ...overrideEvent.defaultConfig,
+        ...(effectiveCfg.saturday.eventConfigs[overrideEvent.id] ?? {}),
+        ...(input.override?.config ?? {}),
+      };
+      const validatedConfig = overrideEvent.validateConfig(merged);
+      updates.saturday_state = {
+        ...satState,
+        nextOverride: { eventId: overrideEvent.id, config: validatedConfig },
+      } satisfies PersistedSaturdayState;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await Plateau.update(updates, { where: { id: 1 }, transaction });
+    }
+  });
+}
+
 /** Player action: place a bet in yoshi_race ('bets' mode), respecting the frozen configSnapshot bounds. */
 export async function placeYoshiBet(
   userId: string,

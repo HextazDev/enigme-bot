@@ -67,8 +67,16 @@ function encodeBoard(canvas: Canvas): Promise<Buffer> {
   }, 'image/jpeg', { quality: 0.9 }));
 }
 
+let boardCacheGeneration = 0;
+
+/** Monotonic counter incremented on invalidateBoardCache() so downstream caches stay synchronized. */
+export function getBoardCacheGeneration(): number {
+  return boardCacheGeneration;
+}
+
 /** Called after a new season changes the map. */
 export function invalidateBoardCache(): void {
+  boardCacheGeneration += 1;
   backgrounds.clear();
   backgroundLoads.clear();
 }

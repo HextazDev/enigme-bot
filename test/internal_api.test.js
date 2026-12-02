@@ -2,7 +2,8 @@ const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { sequelize, Plateau, Joueur, Enigme, SeasonArchive } = require('../src/db/models');
 const { migrate } = require('../src/db/migrations');
-const { withGameLock } = require('../src/game/transaction');
+const { withGameLock, drainGameQueue } = require('../src/game/transaction');
+const { flushEndgameDelays, resetEndgameDelays, setEndgameWait } = require('../src/game/endgame');
 const { createInternalApiServer } = require('../src/api/server');
 const { registerPlaySessionHandler, unregisterPlaySessionHandler } = require('../src/services/magic-link');
 const config = require('../src/config');
@@ -153,8 +154,15 @@ afterEach(async () => {
   config.roleConcepteurEnigmeId = prevConcepteurRole;
   config.mjUserId = prevMjUserId;
   unregisterPlaySessionHandler('motus');
+  setEndgameWait(null);
+  flushEndgameDelays();
+  await drainGameQueue(2000);
+  resetEndgameDelays();
   if (server) {
-    await new Promise(resolve => server.close(resolve));
+    await new Promise(resolve => {
+      server.close(resolve);
+      server.closeIdleConnections?.();
+    });
     server = null;
   }
 });
@@ -382,4 +390,229 @@ test('MAGIC-01: /internal/play endpoints create, resolve, dispatch and return 41
 
   const badToken = await apiFetch('/internal/play/nonexistent-token');
   assert.equal(badToken.status, 401);
+});
+
+test('WEB-02: Concepteur PUT/DELETE enforces atomic ownership & status boundaries inside lock', async () => {
+  const designerHeaders = { 'X-Actor-Id': 'designer-1' };
+  const mjHeaders = { 'X-Actor-Id': 'test-mj' };
+
+  const created = await apiFetch('/internal/admin/enigmas', {
+    method: 'POST',
+    headers: designerHeaders,
+    body: {
+      titre: 'Brouillon éditable',
+      type: 'texte',
+      payload: { enonce: 'Initial', indices: [null, null, null], autoValidate: true },
+      reponse_principale: 'lune',
+      statut: 'brouillon',
+    },
+  });
+  assert.equal(created.status, 201);
+  const id = created.json.id;
+
+  // Concepteur can update own brouillon -> en_stock
+  const promoted = await apiFetch(`/internal/admin/enigmas/${id}`, {
+    method: 'PUT',
+    headers: designerHeaders,
+    body: { titre: 'En stock v2', statut: 'en_stock' },
+  });
+  assert.equal(promoted.status, 200);
+  assert.equal(promoted.json.statut, 'en_stock');
+  assert.equal(promoted.json.titre, 'En stock v2');
+
+  // Concepteur CANNOT delete own enigma once en_stock (brouillon only)
+  const delStock = await apiFetch(`/internal/admin/enigmas/${id}`, {
+    method: 'DELETE',
+    headers: designerHeaders,
+  });
+  assert.equal(delStock.status, 403);
+
+  // Concepteur CANNOT schedule or set statut='planifiee' via PUT
+  const scheduleAttempt = await apiFetch(`/internal/admin/enigmas/${id}`, {
+    method: 'PUT',
+    headers: designerHeaders,
+    body: { statut: 'planifiee', date_programmee: '2026-12-20' },
+  });
+  assert.equal(scheduleAttempt.status, 403);
+
+  // MJ schedules the Concepteur's enigma; Concepteur can no longer edit it
+  const mjScheduled = await apiFetch(`/internal/admin/enigmas/${id}`, {
+    method: 'PUT',
+    headers: mjHeaders,
+    body: { statut: 'planifiee', date_programmee: '2026-12-20' },
+  });
+  assert.equal(mjScheduled.status, 200);
+
+  const editAfterSchedule = await apiFetch(`/internal/admin/enigmas/${id}`, {
+    method: 'PUT',
+    headers: designerHeaders,
+    body: { titre: 'Tentative tardive' },
+  });
+  assert.equal(editAfterSchedule.status, 403);
+
+  // Concepteur CAN delete their own brouillon
+  const draft2 = await apiFetch('/internal/admin/enigmas', {
+    method: 'POST',
+    headers: designerHeaders,
+    body: {
+      titre: 'Brouillon à supprimer',
+      type: 'texte',
+      payload: { enonce: 'Test', indices: [null, null, null], autoValidate: false },
+      reponse_principale: 'mer',
+      statut: 'brouillon',
+    },
+  });
+  assert.equal(draft2.status, 201);
+  const delDraft = await apiFetch(`/internal/admin/enigmas/${draft2.json.id}`, {
+    method: 'DELETE',
+    headers: designerHeaders,
+  });
+  assert.equal(delDraft.status, 200);
+  assert.equal(delDraft.json.deleted, true);
+  assert.equal(await Enigme.findByPk(draft2.json.id), null);
+});
+
+test('WEB-02: PUT /internal/admin/config and /saturday roll back atomically on partial failure', async () => {
+  const mjHeaders = { 'X-Actor-Id': 'test-mj' };
+  // Enigma is currently active, so modifying planning must fail and NOT persist seasonConfig
+  const badCombined = await apiFetch('/internal/admin/config', {
+    method: 'PUT',
+    headers: mjHeaders,
+    body: {
+      seasonConfig: { preset: 'standard', economy: { starPrice: 35 } },
+      planning: { enigma: { publishHour: 18 } },
+    },
+  });
+  assert.equal(badCombined.status, 409);
+  const plateauAfterConfig = await Plateau.findByPk(1);
+  assert.notEqual(plateauAfterConfig.season_config?.economy?.starPrice, 35);
+
+  // Invalid Saturday override must NOT persist rotation/eventConfigs changes
+  const badSat = await apiFetch('/internal/admin/saturday', {
+    method: 'PUT',
+    headers: mjHeaders,
+    body: {
+      rotation: ['yoshi_race'],
+      eventConfigs: { yoshi_race: { mode: 'bets', freeBet: 7, maxBet: 45 } },
+      override: { eventId: 'unknown_event_id' },
+    },
+  });
+  assert.equal(badSat.status, 400);
+  const plateauAfterSat = await Plateau.findByPk(1);
+  assert.notEqual(plateauAfterSat.season_config?.saturday?.eventConfigs?.yoshi_race?.freeBet, 7);
+});
+
+test('WEB-02: POST /internal/admin/actions/end-season enforces MJ role and responds without blocking on reveal delays', async () => {
+  const designerRes = await apiFetch('/internal/admin/actions/end-season', {
+    method: 'POST',
+    headers: { 'X-Actor-Id': 'designer-1' },
+    body: {},
+  });
+  assert.equal(designerRes.status, 403);
+
+  // Simulate a slow bonus-star ceremony (10s) — HTTP endpoint must still return promptly (< 1s)
+  setEndgameWait(() => new Promise(resolve => {
+    const t = setTimeout(resolve, 10_000);
+    t.unref();
+  }));
+
+  const startedAt = Date.now();
+  const mjRes = await apiFetch('/internal/admin/actions/end-season', {
+    method: 'POST',
+    headers: { 'X-Actor-Id': 'test-mj' },
+    body: {},
+  });
+  const elapsedMs = Date.now() - startedAt;
+
+  assert.equal(mjRes.status, 200);
+  assert.equal(mjRes.json.success, true);
+  assert.equal(mjRes.json.alreadyEnded, false);
+  assert.ok(elapsedMs < 2000, `end-season should not block HTTP on reveal delays (took ${elapsedMs}ms)`);
+
+  const board = await Plateau.findByPk(1);
+  assert.equal(board.enigme_status, 'season_ended');
+  const archives = await SeasonArchive.findAll();
+  assert.equal(archives.length, 2);
+});
+
+test('WEB-01: GET /internal/public/board-image serves rendered board and 404 without board; enforces JSON size & format limits', async () => {
+  const imgRes = await fetch(`${baseUrl}/internal/public/board-image`, {
+    headers: { Authorization: `Bearer ${API_SECRET}` },
+  });
+  assert.equal(imgRes.status, 200);
+  assert.match(imgRes.headers.get('content-type') || '', /^image\/(jpeg|png)/);
+  const bytes = new Uint8Array(await imgRes.arrayBuffer());
+  assert.ok(bytes.length > 100);
+
+  // Oversized JSON body (> 64 KB) rejected with 413
+  const bigBody = JSON.stringify({ titre: 'x'.repeat(70 * 1024) });
+  const tooLarge = await fetch(`${baseUrl}/internal/admin/enigmas`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${API_SECRET}`,
+      'X-Actor-Id': 'test-mj',
+      'Content-Type': 'application/json',
+    },
+    body: bigBody,
+  });
+  assert.equal(tooLarge.status, 413);
+
+  // Malformed JSON rejected with 400
+  const invalidJson = await fetch(`${baseUrl}/internal/admin/enigmas`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${API_SECRET}`,
+      'X-Actor-Id': 'test-mj',
+      'Content-Type': 'application/json',
+    },
+    body: '{bad json',
+  });
+  assert.equal(invalidJson.status, 400);
+
+  await Plateau.destroy({ where: {} });
+  const missingBoard = await fetch(`${baseUrl}/internal/public/board-image`, {
+    headers: { Authorization: `Bearer ${API_SECRET}` },
+  });
+  assert.equal(missingBoard.status, 404);
+});
+
+test('WEB-01: ile_defis on Sunday never reports black_market moment and derives island metadata from map cases', async () => {
+  await Plateau.update(
+    {
+      game_mode: 'ile_defis',
+      game_map: 'board_game_island',
+      enigme_status: 'finished',
+      mode_data: { portails_ouverts: [20], cascade_desactivee: true, gagnants_dragon: [] },
+    },
+    { where: { id: 1 } },
+  );
+  await Joueur.update({ position: 35 }, { where: { discord_id: 'u1' } });
+
+  // Sunday 14:00 Paris time (2026-12-06 is a Sunday)
+  const sundayServer = createInternalApiServer({
+    secret: API_SECRET,
+    client: createFakeClient(),
+    now: () => new Date('2026-12-06T13:00:00.000Z'),
+  });
+  await new Promise(resolve => sundayServer.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = sundayServer.address().port;
+    const res = await fetch(`http://127.0.0.1:${port}/internal/public/season`, {
+      headers: { Authorization: `Bearer ${API_SECRET}` },
+    });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.moment, 'board');
+    assert.equal(json.island.totalCells, 73);
+    assert.equal(json.island.portailPlageOuvert, true);
+    assert.equal(json.island.portailVolcanOuvert, false);
+    assert.equal(json.island.cascadeDesactivee, true);
+    const u1 = json.rankings.find(r => r.discordId === 'u1');
+    assert.equal(u1.zone, 'Volcan');
+  } finally {
+    await new Promise(resolve => {
+      sundayServer.close(resolve);
+      sundayServer.closeIdleConnections?.();
+    });
+  }
 });

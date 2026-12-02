@@ -16,6 +16,7 @@ export default async function EditEnigmaPage({
   if (!session || session.role === 'none') redirect('/admin/login');
   if (!/^\d+$/.test(rawId)) notFound();
   const id = Number(rawId);
+  if (!Number.isSafeInteger(id) || id <= 0) notFound();
 
   let record;
   try {

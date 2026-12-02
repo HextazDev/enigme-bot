@@ -52,6 +52,13 @@ function publishUnordered(effects: Presentation[]): Promise<void> {
   return task;
 }
 
+/** Schedule an unordered Discord presentation in the background while keeping it tracked by drainGameQueue(). */
+export function runBackgroundEffect(present: Presentation): void {
+  void publishUnordered([present]).catch(error => {
+    console.error('[ERROR] Effet Discord en arrière-plan :', error);
+  });
+}
+
 /** The board is shared: one game operation at a time in the process (players, crons and MJ alike). */
 function tryAcquire(owner: string): Lease | null {
   if (active) return null;

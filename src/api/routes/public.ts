@@ -16,15 +16,16 @@ import {
   rewardBrackets,
 } from '../../domain/schedule';
 import { parseIslandBoardData } from '../../domain/persisted';
+import { islandZoneLabelForCell, summarizeIslandBoard } from '../../gamemodes/ile_defis/board-meta';
 import { getActiveMode } from '../../gamemodes/registry';
 import { getLockedUser } from '../../game/transaction';
 import { getScheduledJobCount } from '../../game/cron';
-import { getHallOfFame, getSeasonArchive, listSeasonArchives } from '../../services/history';
+import { getSeasonArchive, listSeasonArchives } from '../../services/history';
 import { isSaturdayClosed, isSaturdayEventOpen, getNextSaturdayPlan } from '../../services/saturday';
 import { resolveEffectiveRewards } from '../../services/enigma';
-import { generateBoardImage } from '../../utils/canvas';
+import { generateBoardImage, getBoardCacheGeneration } from '../../utils/canvas';
 import { parisClock, parisDateKey } from '../../utils/time';
-import { HttpApiError } from '../http';
+import { HttpApiError, stripLeadingEmoji } from '../http';
 
 export interface PublicApiClient {
   isReady?: () => boolean;
@@ -63,11 +64,17 @@ async function resolveUserMetaMap(
   if (toFetch.length && client?.users?.fetch) {
     const deadline = Date.now() + USER_LOOKUP_BUDGET_MS;
     for (const id of toFetch) {
-      if (Date.now() >= deadline) break;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      let timer: NodeJS.Timeout | undefined;
       try {
+        const fetchPromise = client.users.fetch(id).catch(() => null);
         const user = await Promise.race([
-          client.users.fetch(id),
-          new Promise<null>(resolve => setTimeout(() => resolve(null), Math.max(100, deadline - Date.now()))),
+          fetchPromise,
+          new Promise<null>(resolve => {
+            timer = setTimeout(() => resolve(null), Math.max(100, remaining));
+            timer.unref();
+          }),
         ]);
         if (user) {
           map.set(id, {
@@ -75,8 +82,8 @@ async function resolveUserMetaMap(
             avatarUrl: typeof user.displayAvatarURL === 'function' ? user.displayAvatarURL({ extension: 'png', size: 128 }) : null,
           });
         }
-      } catch {
-        // Fallback below
+      } finally {
+        clearTimeout(timer);
       }
     }
   }
@@ -91,16 +98,6 @@ async function resolveUserMetaMap(
   }
 
   return map;
-}
-
-function stripLeadingEmoji(label: string): string {
-  return label.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || label;
-}
-
-function islandZoneForCell(position: number): 'Plage' | 'Volcan' | 'Sommet' {
-  if (position <= 30) return 'Plage';
-  if (position <= 50) return 'Volcan';
-  return 'Sommet';
 }
 
 export async function getPublicHealth(client: PublicApiClient | null | undefined, now: Date) {
@@ -135,6 +132,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
   }
 
   const mode = getActiveMode(plateau);
+  const islandCases = mode.id === 'ile_defis' ? mode.getBoardCases(plateau.game_map) : null;
   const seasonConfig = resolveSeasonConfig(plateau);
   const planning = resolvePlanning(plateau);
   const maxTours = seasonConfig.season.maxTours;
@@ -168,7 +166,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
       etoiles: p.etoiles,
       pieces: p.pieces,
       position: p.position,
-      zone: mode.id === 'ile_defis' ? islandZoneForCell(p.position) : null,
+      zone: islandCases ? islandZoneLabelForCell(islandCases, p.position) : null,
       playedToday: p.a_joue_ce_tour,
       canPlay: p.a_le_droit_de_jouer,
       foundEnigma: p.a_trouve_enigme,
@@ -213,8 +211,10 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
   const saturdayClosed = isSaturdayClosed(plateau, now);
   const nextSat = getNextSaturdayPlan(plateau);
   const todayKey = parisDateKey(now);
-  const blackMarketOpen = plateau.mode_data.marche_noir_date === todayKey
-    || (seasonConfig.events.sundayBlackMarket && isBlackMarketDay(now, planning) && parisClock(now).hour >= planning.blackMarket.openHour);
+  const blackMarketOpen = mode.hasShop && (
+    plateau.mode_data.marche_noir_date === todayKey
+    || (seasonConfig.events.sundayBlackMarket && isBlackMarketDay(now, planning) && parisClock(now).hour >= planning.blackMarket.openHour)
+  );
 
   const moment: 'enigma' | 'saturday' | 'black_market' | 'board' =
     plateau.enigme_status === 'active'
@@ -239,7 +239,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
       passive: Boolean(item.passive),
     }));
 
-  const islandData = mode.id === 'ile_defis' ? parseIslandBoardData(plateau.mode_data) : null;
+  const islandData = islandCases ? parseIslandBoardData(plateau.mode_data) : null;
 
   return {
     active: true,
@@ -286,15 +286,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
       openHour: planning.bets.openHour,
       closeHour: planning.bets.closeHour,
     },
-    island: islandData
-      ? {
-          totalCells: 73,
-          portailPlageOuvert: islandData.portails_ouverts.includes(20),
-          portailVolcanOuvert: islandData.portails_ouverts.includes(48),
-          cascadeDesactivee: islandData.cascade_desactivee,
-          dragonWinnersCount: islandData.gagnants_dragon.length,
-        }
-      : null,
+    island: islandCases && islandData ? summarizeIslandBoard(islandCases, islandData) : null,
     rules: {
       preset: seasonConfig.preset,
       maxTours: seasonConfig.season.maxTours,
@@ -320,49 +312,123 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
   };
 }
 
-/** Render the live board JPEG (or map backdrop when no players yet). */
+const BOARD_IMAGE_CACHE_TTL_MS = 10_000;
+let cachedBoardImage: {
+  key: string;
+  generation: number;
+  expiresAt: number;
+  payload: { contentType: string; data: Buffer };
+} | null = null;
+const inFlightBoardRenders = new Map<string, Promise<{ contentType: string; data: Buffer }>>();
+
+function buildBoardRenderKey(
+  plateau: Plateau,
+  players: Joueur[],
+): string {
+  if (!players.length || plateau.enigme_status === 'season_ended') {
+    return `static:${plateau.game_mode}:${plateau.game_map}`;
+  }
+  const traps = (plateau.pieges_actifs ?? []).map(t => String(t?.position ?? '')).join(',');
+  const playerSig = players
+    .map(p => `${p.discord_id}:${p.position}:${p.etoiles}:${p.pieces}:${p.inventaire.length}`)
+    .sort()
+    .join('|');
+  return `live:${plateau.game_mode}:${plateau.game_map}:${plateau.tour}:${plateau.position_etoile}:${traps}:${playerSig}`;
+}
+
+/** Render the live board JPEG (or map backdrop when no players yet), with coalescing and state-fingerprinted cache. */
 export async function getPublicBoardImage(client: PublicApiClient | null | undefined): Promise<{ contentType: string; data: Buffer }> {
-  const plateau = await Plateau.findByPk(1);
+  const [plateau, players] = await Promise.all([
+    Plateau.findByPk(1),
+    Joueur.findAll(),
+  ]);
   if (!plateau) {
     throw new HttpApiError(404, 'NO_BOARD', 'Aucun plateau actif.');
   }
-  const mode = getActiveMode(plateau);
-  const players = await Joueur.findAll();
-  if (!players.length || plateau.enigme_status === 'season_ended') {
-    const filePath = mode.getBoardImagePath(plateau.game_map);
-    const data = await fs.readFile(filePath);
-    return { contentType: 'image/png', data };
+
+  const generation = getBoardCacheGeneration();
+  const key = buildBoardRenderKey(plateau, players);
+  const nowMs = Date.now();
+  if (
+    cachedBoardImage
+    && cachedBoardImage.key === key
+    && cachedBoardImage.generation === generation
+    && nowMs < cachedBoardImage.expiresAt
+  ) {
+    return cachedBoardImage.payload;
   }
-  const buffer = await generateBoardImage(
-    players.map(p => ({
-      discord_id: p.discord_id,
-      position: p.position,
-      etoiles: p.etoiles,
-      pieces: p.pieces,
-      inventaire: p.inventaire,
-    })),
-    plateau,
-    client?.users ? { users: client.users as Client['users'] } : null,
-  );
-  return { contentType: 'image/jpeg', data: buffer };
+
+  const inflightKey = `${generation}:${key}`;
+  const existing = inFlightBoardRenders.get(inflightKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const mode = getActiveMode(plateau);
+    let payload: { contentType: string; data: Buffer };
+    if (!players.length || plateau.enigme_status === 'season_ended') {
+      const filePath = mode.getBoardImagePath(plateau.game_map);
+      const data = await fs.readFile(filePath);
+      payload = { contentType: 'image/png', data };
+    } else {
+      const buffer = await generateBoardImage(
+        players.map(p => ({
+          discord_id: p.discord_id,
+          position: p.position,
+          etoiles: p.etoiles,
+          pieces: p.pieces,
+          inventaire: p.inventaire,
+        })),
+        plateau,
+        client?.users ? { users: client.users as Client['users'] } : null,
+      );
+      payload = { contentType: 'image/jpeg', data: buffer };
+    }
+    cachedBoardImage = {
+      key,
+      generation,
+      expiresAt: Date.now() + BOARD_IMAGE_CACHE_TTL_MS,
+      payload,
+    };
+    return payload;
+  })();
+
+  inFlightBoardRenders.set(inflightKey, task);
+  try {
+    return await task;
+  } finally {
+    inFlightBoardRenders.delete(inflightKey);
+  }
 }
 
-/** Public Hall of Fame with cumulative champions, archived seasons and all-time records. */
+const HALL_OF_FAME_SEASONS_LIMIT = 50;
+
+/** Public Hall of Fame with cumulative champions, archived seasons and all-time records (single DB query). */
 export async function getPublicHallOfFame(client: PublicApiClient | null | undefined) {
-  const [summary, archives] = await Promise.all([
-    getHallOfFame({ recentLimit: 50 }),
-    listSeasonArchives({ limit: 50 }),
-  ]);
+  const allArchivesDesc = await listSeasonArchives();
 
   const ids = new Set<string>();
   const fallbackNames = new Map<string, string>();
   const bonusStarsCountByPlayer = new Map<string, number>();
+  const totalEnigmasByPlayer = new Map<string, number>();
+
+  interface ChampionAcc {
+    discord_id: string;
+    username: string | null;
+    wins: number;
+    podiums: number;
+    seasonsPlayed: number;
+    totalStars: number;
+    totalCoins: number;
+    lastWinSeason: number | null;
+  }
+  const byPlayer = new Map<string, ChampionAcc>();
 
   let maxStarsInSeason: { value: number; discordId: string; seasonNumber: number } | null = null;
   let maxCoinsInSeason: { value: number; discordId: string; seasonNumber: number } | null = null;
-  const totalEnigmasByPlayer = new Map<string, number>();
 
-  for (const archive of archives) {
+  // Iterate oldest-to-newest so latest username and lastWinSeason are accurate across all seasons.
+  for (let i = allArchivesDesc.length - 1; i >= 0; i -= 1) {
+    const archive = allArchivesDesc[i]!;
     for (const b of archive.bonus_stars) {
       for (const winnerId of b.winners) {
         ids.add(winnerId);
@@ -373,6 +439,34 @@ export async function getPublicHallOfFame(client: PublicApiClient | null | undef
       ids.add(r.discord_id);
       if (r.username) fallbackNames.set(r.discord_id, r.username);
       if (r.est_fantome) continue;
+
+      let acc = byPlayer.get(r.discord_id);
+      if (!acc) {
+        acc = {
+          discord_id: r.discord_id,
+          username: r.username,
+          wins: 0,
+          podiums: 0,
+          seasonsPlayed: 0,
+          totalStars: 0,
+          totalCoins: 0,
+          lastWinSeason: null,
+        };
+        byPlayer.set(r.discord_id, acc);
+      } else if (r.username) {
+        acc.username = r.username;
+      }
+      acc.seasonsPlayed += 1;
+      acc.totalStars += r.etoiles;
+      acc.totalCoins += r.pieces;
+      if (r.rank === 1) {
+        acc.wins += 1;
+        acc.lastWinSeason = archive.season_number;
+      }
+      if (r.rank !== null && r.rank <= 3) {
+        acc.podiums += 1;
+      }
+
       if (!maxStarsInSeason || r.etoiles > maxStarsInSeason.value) {
         maxStarsInSeason = { value: r.etoiles, discordId: r.discord_id, seasonNumber: archive.season_number };
       }
@@ -395,20 +489,29 @@ export async function getPublicHallOfFame(client: PublicApiClient | null | undef
 
   const userMeta = await resolveUserMetaMap(client, [...ids], fallbackNames);
 
-  const champions = summary.champions.map(c => {
-    const meta = userMeta.get(c.discord_id);
-    return {
-      ...c,
-      username: meta?.username ?? c.username ?? `Joueur ${c.discord_id.slice(-4)}`,
-      avatarUrl: meta?.avatarUrl ?? null,
-      bonusStarsWon: bonusStarsCountByPlayer.get(c.discord_id) ?? 0,
-    };
-  });
+  const champions = [...byPlayer.values()]
+    .sort((a, b) =>
+      b.wins - a.wins
+      || b.podiums - a.podiums
+      || b.totalStars - a.totalStars
+      || b.totalCoins - a.totalCoins
+      || a.discord_id.localeCompare(b.discord_id),
+    )
+    .map(c => {
+      const meta = userMeta.get(c.discord_id);
+      return {
+        ...c,
+        username: meta?.username ?? c.username ?? `Joueur ${c.discord_id.slice(-4)}`,
+        avatarUrl: meta?.avatarUrl ?? null,
+        bonusStarsWon: bonusStarsCountByPlayer.get(c.discord_id) ?? 0,
+      };
+    });
 
   const topTitleHolder = champions[0] ?? null;
+  const recentArchives = allArchivesDesc.slice(0, HALL_OF_FAME_SEASONS_LIMIT);
 
   return {
-    totalSeasons: summary.totalSeasons,
+    totalSeasons: allArchivesDesc.length,
     uniquePlayers: ids.size,
     records: {
       maxStarsInSeason: maxStarsInSeason
@@ -425,7 +528,7 @@ export async function getPublicHallOfFame(client: PublicApiClient | null | undef
         : null,
     },
     champions,
-    seasons: archives.map(a => ({
+    seasons: recentArchives.map(a => ({
       ...a,
       podium: a.podium.map(p => ({
         ...p,

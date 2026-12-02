@@ -152,19 +152,31 @@ export function PortalMarioView({ season }: { season: PublicSeasonActive }) {
           </div>
 
           <div className="grid grid-cols-4 gap-2">
-            {season.enigma.brackets.map((b, idx) => (
-              <div
-                key={b.tranche}
-                className={`rounded-[10px] py-2.5 text-center ${
-                  isEnigma && idx === 0
-                    ? 'bg-[#45C8FF] text-[#04121A]'
-                    : 'border border-[#232B3A] bg-[#0D1119]/60 text-[#A3ADBF]'
-                }`}
-              >
-                <div className="font-mono-code text-[12px] font-bold">{b.startHour}h</div>
-                <div className="text-[11px] font-semibold">{b.pieces} p.</div>
-              </div>
-            ))}
+            {(() => {
+              const parisHour = Number(
+                new Intl.DateTimeFormat('en-GB', {
+                  timeZone: 'Europe/Paris',
+                  hour: '2-digit',
+                  hour12: false,
+                }).format(new Date(season.serverTime)),
+              );
+              const activeIdx = isEnigma
+                ? season.enigma.brackets.findIndex(b => parisHour >= b.startHour && parisHour < b.endHour)
+                : -1;
+              return season.enigma.brackets.map((b, idx) => (
+                <div
+                  key={b.tranche}
+                  className={`rounded-[10px] py-2.5 text-center ${
+                    isEnigma && idx === activeIdx
+                      ? 'bg-[#45C8FF] text-[#04121A]'
+                      : 'border border-[#232B3A] bg-[#0D1119]/60 text-[#A3ADBF]'
+                  }`}
+                >
+                  <div className="font-mono-code text-[12px] font-bold">{b.startHour}h</div>
+                  <div className="text-[11px] font-semibold">{b.pieces} p.</div>
+                </div>
+              ));
+            })()}
           </div>
 
           {isEnigma ? (

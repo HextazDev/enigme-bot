@@ -43,7 +43,13 @@ export async function readJsonBody(req: IncomingMessage, maxBytes = MAX_JSON_BOD
   return parsed as Record<string, unknown>;
 }
 
+/** Strip leading decorative emojis from Discord labels for clean WebApp typography. */
+export function stripLeadingEmoji(label: string): string {
+  return label.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || label;
+}
+
 export function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+  if (res.headersSent || res.writableEnded) return;
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -54,6 +60,7 @@ export function sendJson(res: ServerResponse, statusCode: number, payload: unkno
 }
 
 export function sendBinary(res: ServerResponse, statusCode: number, contentType: string, data: Buffer): void {
+  if (res.headersSent || res.writableEnded) return;
   res.writeHead(statusCode, {
     'Content-Type': contentType,
     'Content-Length': String(data.length),
@@ -71,6 +78,10 @@ function statusForGameRule(code: string): number {
 }
 
 export function sendError(res: ServerResponse, error: unknown): void {
+  if (res.headersSent || res.writableEnded) {
+    console.error('[ERROR] API interne (après envoi des en-têtes) :', error);
+    return;
+  }
   if (error instanceof HttpApiError) {
     sendJson(res, error.statusCode, {
       error: error.code,

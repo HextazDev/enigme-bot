@@ -3,7 +3,6 @@ import { Enigme, Joueur, Plateau } from '../../db/models';
 import {
   BONUS_STAR_IDS,
   BONUS_STAR_LABELS,
-  BuiltinSeasonPresetId,
   SEASON_PRESETS,
   SEASON_PRESET_LIST,
   SeasonConfigInput,
@@ -35,12 +34,17 @@ import { listSeasonArchives } from '../../services/history';
 import * as saturdayService from '../../services/saturday';
 import { parisClock } from '../../utils/time';
 import { WebRole } from '../auth';
-import { HttpApiError } from '../http';
+import { HttpApiError, stripLeadingEmoji } from '../http';
 import config = require('../../config');
 
 export interface AdminActor {
   discordId: string;
   role: WebRole;
+}
+
+interface StaffActor {
+  discordId: string;
+  role: 'mj' | 'concepteur';
 }
 
 function assertMj(actor: AdminActor): void {
@@ -49,14 +53,10 @@ function assertMj(actor: AdminActor): void {
   }
 }
 
-function assertStaff(actor: AdminActor): void {
+function assertStaff(actor: AdminActor): asserts actor is StaffActor {
   if (actor.role !== 'mj' && actor.role !== 'concepteur') {
     throw new HttpApiError(403, 'FORBIDDEN', 'Accès réservé au Maître du Jeu ou aux Concepteurs.');
   }
-}
-
-function stripLeadingEmoji(label: string): string {
-  return label.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || label;
 }
 
 export async function handleAdminSupervision(actor: AdminActor, client: Client | null | undefined, now: Date) {
@@ -213,33 +213,37 @@ export async function handleAdminPutConfig(
   client: Client | null | undefined,
 ) {
   assertMj(actor);
-  let updatedSeasonConfig = null;
-  let updatedPlanning = null;
+  const input: adminService.CombinedConfigUpdateInput = {};
 
   if (body.seasonConfig !== undefined) {
     const rawCfg = body.seasonConfig;
-    const input: SeasonConfigInput | BuiltinSeasonPresetId =
-      typeof rawCfg === 'string' && isBuiltinPreset(rawCfg)
-        ? rawCfg
-        : (rawCfg as SeasonConfigInput);
-    updatedSeasonConfig = await adminService.updateSeasonConfig(input);
+    input.seasonConfig = typeof rawCfg === 'string' && isBuiltinPreset(rawCfg)
+      ? rawCfg
+      : (rawCfg as SeasonConfigInput);
   }
-
   if (body.resetPlanning === true) {
-    updatedPlanning = client
-      ? await applyPlanningUpdate(client, () => adminService.resetPlanning())
-      : await adminService.resetPlanning();
+    input.resetPlanning = true;
   } else if (body.planning !== undefined) {
-    const planningInput = body.planning as GamePlanningInput;
-    updatedPlanning = client
-      ? await applyPlanningUpdate(client, () => adminService.updatePlanning(planningInput))
-      : await adminService.updatePlanning(planningInput);
+    input.planning = body.planning as GamePlanningInput;
   }
 
-  const plateau = await Plateau.findByPk(1);
+  const wantsPlanning = input.resetPlanning === true || input.planning !== undefined;
+  let updated: { seasonConfig: ReturnType<typeof resolveSeasonConfig>; planning: ReturnType<typeof resolvePlanning> };
+
+  if (wantsPlanning && client) {
+    let result: { seasonConfig: ReturnType<typeof resolveSeasonConfig>; planning: ReturnType<typeof resolvePlanning> } | null = null;
+    await applyPlanningUpdate(client, async () => {
+      result = await adminService.updateConfigAndPlanning(input);
+      return result.planning;
+    }, { wait: false });
+    updated = result!;
+  } else {
+    updated = await adminService.updateConfigAndPlanning(input);
+  }
+
   return {
-    seasonConfig: updatedSeasonConfig ?? resolveSeasonConfig(plateau),
-    planning: updatedPlanning ?? resolvePlanning(plateau),
+    seasonConfig: updated.seasonConfig,
+    planning: updated.planning,
   };
 }
 
@@ -276,27 +280,24 @@ export async function handleAdminGetSaturday(actor: AdminActor) {
 
 export async function handleAdminPutSaturday(actor: AdminActor, body: Record<string, unknown>) {
   assertMj(actor);
-  if (body.rotation !== undefined || body.eventConfigs !== undefined) {
-    const plateau = await Plateau.findByPk(1);
-    const current = resolveSeasonConfig(plateau).saturday;
-    const rotation = Array.isArray(body.rotation)
-      ? body.rotation.map(v => String(v))
-      : current.rotation;
-    const eventConfigs = body.eventConfigs && typeof body.eventConfigs === 'object' && !Array.isArray(body.eventConfigs)
-      ? (body.eventConfigs as Record<string, JsonObject>)
-      : current.eventConfigs;
-    await saturdayService.setSaturdayRotation(rotation, eventConfigs);
+  const input: saturdayService.UpdateSaturdaySettingsInput = {};
+  if (Array.isArray(body.rotation)) {
+    input.rotation = body.rotation.map(v => String(v));
+  }
+  if (body.eventConfigs && typeof body.eventConfigs === 'object' && !Array.isArray(body.eventConfigs)) {
+    input.eventConfigs = body.eventConfigs as Record<string, JsonObject>;
   }
   if (body.clearOverride === true || body.override === null) {
-    await saturdayService.clearSaturdayOverride();
+    input.clearOverride = true;
   } else if (body.override && typeof body.override === 'object' && !Array.isArray(body.override)) {
     const ov = body.override as Record<string, unknown>;
     const eventId = typeof ov.eventId === 'string' ? ov.eventId : '';
     const cfg = ov.config && typeof ov.config === 'object' && !Array.isArray(ov.config)
       ? (ov.config as JsonObject)
       : undefined;
-    await saturdayService.setSaturdayOverride(eventId, cfg);
+    input.override = { eventId, config: cfg };
   }
+  await saturdayService.updateSaturdaySettings(input);
   return handleAdminGetSaturday(actor);
 }
 
@@ -328,6 +329,7 @@ export async function handleAdminListEnigmas(
   ]);
 
   return {
+    serverTime: now.toISOString(),
     role: actor.role,
     formats: listEnigmaFormats().map(f => ({ id: f.id, label: f.label, uiMode: f.uiMode })),
     summary: {
@@ -401,24 +403,6 @@ export async function handleAdminCreateEnigma(actor: AdminActor, body: Record<st
 
 export async function handleAdminUpdateEnigma(actor: AdminActor, id: number, body: Record<string, unknown>) {
   assertStaff(actor);
-  const existing = await enigmaService.getBankEnigma(id);
-  if (!existing) throw new HttpApiError(404, 'NOT_FOUND', `Énigme #${id} introuvable.`);
-
-  if (actor.role === 'concepteur') {
-    if (existing.auteur_id !== actor.discordId) {
-      throw new HttpApiError(403, 'FORBIDDEN', 'Tu ne peux modifier que tes propres propositions.');
-    }
-    if (existing.statut !== 'brouillon' && existing.statut !== 'en_stock') {
-      throw new HttpApiError(403, 'FORBIDDEN', 'Cette proposition est déjà programmée ou publiée et ne peut plus être modifiée.');
-    }
-    if (body.statut !== undefined && body.statut !== 'brouillon' && body.statut !== 'en_stock') {
-      throw new HttpApiError(403, 'FORBIDDEN', 'Un concepteur ne peut enregistrer qu’en statut brouillon ou en_stock.');
-    }
-    if (body.date_programmee !== undefined && body.date_programmee !== null && body.date_programmee !== '') {
-      throw new HttpApiError(403, 'FORBIDDEN', 'Seul le Maître du Jeu peut programmer une date.');
-    }
-  }
-
   return enigmaService.updateBankEnigma(id, {
     ...(body.titre !== undefined ? { titre: String(body.titre) } : {}),
     ...(body.type !== undefined ? { type: String(body.type) } : {}),
@@ -429,22 +413,15 @@ export async function handleAdminUpdateEnigma(actor: AdminActor, id: number, bod
       : {}),
     ...(body.config_override !== undefined ? { config_override: body.config_override as EnigmaConfigOverride | null } : {}),
     ...(body.date_programmee !== undefined
-      ? { date_programmee: actor.role === 'concepteur' ? null : (body.date_programmee === null || body.date_programmee === '' ? null : String(body.date_programmee)) }
+      ? { date_programmee: body.date_programmee === null || body.date_programmee === '' ? null : String(body.date_programmee) }
       : {}),
     ...(body.statut !== undefined ? { statut: body.statut as EnigmaStatus } : {}),
-  });
+  }, actor);
 }
 
 export async function handleAdminDeleteEnigma(actor: AdminActor, id: number) {
   assertStaff(actor);
-  const existing = await enigmaService.getBankEnigma(id);
-  if (!existing) throw new HttpApiError(404, 'NOT_FOUND', `Énigme #${id} introuvable.`);
-  if (actor.role === 'concepteur') {
-    if (existing.auteur_id !== actor.discordId || existing.statut !== 'brouillon') {
-      throw new HttpApiError(403, 'FORBIDDEN', 'Un concepteur ne peut supprimer que ses propres brouillons.');
-    }
-  }
-  await enigmaService.deleteEnigmaFromBank(id);
+  await enigmaService.deleteEnigmaFromBank(id, actor);
   return { deleted: true, id };
 }
 
@@ -459,5 +436,5 @@ export async function handleAdminResetCooldown(actor: AdminActor, body: Record<s
 export async function handleAdminEndSeason(actor: AdminActor, client: Client | null | undefined, now: Date) {
   assertMj(actor);
   if (!client) throw new HttpApiError(503, 'BOT_UNAVAILABLE', 'Client Discord indisponible.');
-  return endSeason(client, Math.random, { now });
+  return endSeason(client, Math.random, { now, awaitAnnounce: false });
 }

@@ -9,12 +9,14 @@ Tout le code applicatif est en **TypeScript strict** (`src/**/*.ts`, compilé da
 * **`src/commands/`** : Commandes slash (`/jouer`, `/stats`, `/plateau`, `/deviner`, `/documentation`, `/settings`, `/admin`, et `/dev` réservée au bot de dev) — présentation uniquement.
 * **`src/discord/`** : `interaction.ts` (frontière : permissions MJ `config.mjUserId`, propriétaire du composant, accusé de réception, verrou, `GameRuleError` → message éphémère), `router.ts`, `admin-interactions.ts`, `channels.ts`, `pending-timers.ts`.
 * **`src/gamemodes/`** : un dossier par mode (`mario_party/`, `ile_defis/`) avec `mode.ts`, `maps/<map>/board.ts`, `variants/`, `rules.ts` / `turn.ts` / `discord.ts` / `endgame.ts`, `mode-interface.ts` et `registry.ts`.
-* **`src/services/`** : `enigma.ts`, `season.ts`, `admin.ts`, `player.ts`.
+* **`src/services/`** : `enigma.ts`, `season.ts`, `admin.ts`, `player.ts`, `saturday.ts`, `history.ts`, `magic-link.ts` (tokens SHA-256, registre `PlaySessionRegistry`).
+* **`src/api/`** : API HTTP interne privée (`server.ts`, `auth.ts`, `http.ts`, `routes/public.ts`, `routes/admin.ts`, `routes/play.ts`) protégée par `Authorization: Bearer <BOT_API_SECRET>` (`timingSafeEqual`), anti-spoil public et RBAC live MJ/Concepteur.
+* **`web/`** : WebApp compagnon Next.js (`App Router`, `output: "standalone"`, `web/Dockerfile`) consommant exclusivement `src/api/` (ne monte jamais SQLite) : portail public, back-office MJ/Concepteur (OAuth2 Discord + cookie `HttpOnly` HMAC + garde CSRF) et `/play/[token]`.
 * **`src/game/`** : `transaction.ts` (verrou global `withGameLock` / `withScheduledLock`), `cron.ts`, `endgame.ts`, `enigma.ts`, `snapshot.ts`.
-* **`src/db/`** : `database.ts`, `models.ts` (`Joueur`, `Plateau`, `TourSnapshot`), `migrations.ts` (versionnées, **jamais** de `sync({ alter: true })`), `backup.ts`.
+* **`src/db/`** : `database.ts`, `models.ts` (`Joueur`, `Plateau`, `TourSnapshot`, `Enigme`, `SeasonArchive`, `MagicLinkToken`), `migrations.ts` (versionnées, **jamais** de `sync({ alter: true })`), `backup.ts`.
 * **`src/domain/`** : `types.ts` (`GameRuleError`, `PendingAction`, `Random`), `persisted.ts` (validation des champs JSON).
 * **`src/utils/`** : `canvas.ts` (rendu du plateau), `remote-image.ts` (avatars sécurisés), `clock.ts` (`gameNow()`, simulable en dev), `time.ts` (heure de Paris), `health.ts`.
-* **`docs/`** : `ARCHITECTURE.md`, `DATABASE.md`, `GAMEPLAY.md`, `OPERATIONS.md`, `TESTING.md`, `SETUP_DEV.md`, et **`EDGE_CASES.md`** (registre vivant des cas limites).
+* **`docs/`** : `ARCHITECTURE.md`, `DATABASE.md`, `GAMEPLAY.md`, `OPERATIONS.md`, `TESTING.md`, `SETUP_DEV.md`, `design/webapp/DESIGN.md`, et **`EDGE_CASES.md`** (registre vivant des cas limites).
 * **`deploy-commands.ts`** : enregistrement des commandes slash (`npm run deploy`).
 
 ---
@@ -79,6 +81,7 @@ Le rituel en 5 phases — cadrage Git & issue → récapitulatif & plan avec **v
 ```bash
 npm start            # Compile (TypeScript -> dist/) puis lance le bot
 npm run deploy       # Enregistre les commandes slash auprès de Discord
+npm --prefix web run dev # Lance la WebApp compagnon en local (port 3000)
 ```
 
 ### 2. Vérification
@@ -87,13 +90,15 @@ npm run typecheck    # tsc --noEmit
 npm run lint         # eslint .
 npm test             # build puis tests (node:test, SQLite en mémoire)
 npm run check        # les trois, comme la CI
+npm --prefix web run typecheck && npm --prefix web run lint && npm --prefix web run build
 ```
 
 ### 3. Base de données & Docker
 ```bash
 npm run db:migrate                      # applique les migrations
 npm run db:backup -- /chemin/backup.sqlite
-docker build -t enigme-bot .            # construit l'image de production
+docker build -t enigme-bot .            # construit l'image du bot
+docker build -t enigme-bot-web ./web    # construit l'image de la WebApp
 ```
 Voir `docs/OPERATIONS.md` avant toute migration ou restauration de base.
 

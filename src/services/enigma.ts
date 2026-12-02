@@ -492,14 +492,24 @@ export async function addEnigmaToBank(input: BankEnigmaInput): Promise<Enigme> {
   }, { transaction })));
 }
 
-/** Delete an enigma from the bank (refuses deleting the currently active enigma). */
-export async function deleteEnigmaFromBank(id: number): Promise<void> {
+export interface EnigmaMutationActor {
+  role: 'mj' | 'concepteur';
+  discordId: string;
+}
+
+/** Delete an enigma from the bank (refuses deleting the currently active enigma; enforces Concepteur scope atomically). */
+export async function deleteEnigmaFromBank(id: number, actor?: EnigmaMutationActor): Promise<void> {
   if (!Number.isSafeInteger(id) || id <= 0) {
     throw new GameRuleError('ENIGMA_ID', "Identifiant d'énigme invalide.");
   }
   return withGameLock('mj', () => sequelize.transaction(async transaction => {
     const enigme = await Enigme.findByPk(id, { transaction });
     if (!enigme) throw new GameRuleError('NOT_FOUND', `Énigme #${id} introuvable dans la banque.`);
+    if (actor?.role === 'concepteur') {
+      if (enigme.auteur_id !== actor.discordId || enigme.statut !== 'brouillon') {
+        throw new GameRuleError('FORBIDDEN', 'Un concepteur ne peut supprimer que ses propres brouillons.');
+      }
+    }
     if (enigme.statut === 'active') {
       throw new GameRuleError('ACTIVE', "Impossible de supprimer l'énigme actuellement active.");
     }
@@ -680,14 +690,32 @@ export interface UpdateBankEnigmaInput {
   statut?: EnigmaStatus;
 }
 
-/** Update an existing bank enigma atomically under the global MJ lock (refuses mutating active or finished enigmas). */
-export async function updateBankEnigma(id: number, patch: UpdateBankEnigmaInput): Promise<BankEnigmaRecord> {
+/** Update an existing bank enigma atomically under the global MJ lock (refuses mutating active or finished enigmas; enforces Concepteur scope atomically). */
+export async function updateBankEnigma(
+  id: number,
+  patch: UpdateBankEnigmaInput,
+  actor?: EnigmaMutationActor,
+): Promise<BankEnigmaRecord> {
   if (!Number.isSafeInteger(id) || id <= 0) {
     throw new GameRuleError('ENIGMA_ID', "Identifiant d'énigme invalide.");
   }
   return withGameLock('mj', () => sequelize.transaction(async transaction => {
     const row = await Enigme.findByPk(id, { transaction });
     if (!row) throw new GameRuleError('NOT_FOUND', `Énigme #${id} introuvable dans la banque.`);
+    if (actor?.role === 'concepteur') {
+      if (row.auteur_id !== actor.discordId) {
+        throw new GameRuleError('FORBIDDEN', 'Tu ne peux modifier que tes propres propositions.');
+      }
+      if (row.statut !== 'brouillon' && row.statut !== 'en_stock') {
+        throw new GameRuleError('FORBIDDEN', 'Cette proposition est déjà programmée ou publiée et ne peut plus être modifiée.');
+      }
+      if (patch.statut !== undefined && patch.statut !== 'brouillon' && patch.statut !== 'en_stock') {
+        throw new GameRuleError('FORBIDDEN', 'Un concepteur ne peut enregistrer qu’en statut brouillon ou en_stock.');
+      }
+      if (patch.date_programmee !== undefined && patch.date_programmee !== null && patch.date_programmee !== '') {
+        throw new GameRuleError('FORBIDDEN', 'Seul le Maître du Jeu peut programmer une date.');
+      }
+    }
     if (row.statut === 'active' || row.statut === 'terminee') {
       throw new GameRuleError('ACTIVE', 'Impossible de modifier une énigme active ou déjà terminée.');
     }

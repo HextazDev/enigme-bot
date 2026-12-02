@@ -455,6 +455,7 @@ export interface AdminSaturdayResponse {
 }
 
 export interface AdminEnigmasListResponse {
+  serverTime: string;
   role: WebRole;
   formats: Array<{ id: string; label: string; uiMode: 'discord' | 'web' }>;
   summary: EnigmaBankSummary;

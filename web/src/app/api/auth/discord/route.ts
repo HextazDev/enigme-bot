@@ -15,7 +15,12 @@ export function GET() {
     return NextResponse.redirect(`${getPublicOrigin()}/admin/login?error=oauth_unconfigured`);
   }
 
-  const state = createOAuthStateToken();
+  let state: string;
+  try {
+    state = createOAuthStateToken();
+  } catch {
+    return NextResponse.redirect(`${getPublicOrigin()}/admin/login?error=oauth_unconfigured`);
+  }
   const params = new URLSearchParams({
     client_id: clientId,
     response_type: 'code',

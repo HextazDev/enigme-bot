@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
 import { deleteAdminEnigma, updateAdminEnigma } from '@/lib/bot-api';
-import { handleBotApiError, readJsonBody } from '@/lib/route-helpers';
+import { assertSameOrigin, handleBotApiError, readJsonBody } from '@/lib/route-helpers';
 
 function parseId(raw: string): number | null {
   if (!/^\d+$/.test(raw)) return null;
@@ -13,6 +13,8 @@ export async function PUT(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const csrf = assertSameOrigin(request);
+  if (csrf) return csrf;
   const session = await getServerSession();
   if (!session || (session.role !== 'mj' && session.role !== 'concepteur')) {
     return NextResponse.json({ error: 'FORBIDDEN', message: 'Accès non autorisé.' }, { status: 403 });
@@ -31,9 +33,11 @@ export async function PUT(
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const csrf = assertSameOrigin(request);
+  if (csrf) return csrf;
   const session = await getServerSession();
   if (!session || (session.role !== 'mj' && session.role !== 'concepteur')) {
     return NextResponse.json({ error: 'FORBIDDEN', message: 'Accès non autorisé.' }, { status: 403 });

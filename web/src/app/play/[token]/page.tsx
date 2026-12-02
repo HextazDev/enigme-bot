@@ -7,14 +7,14 @@ import { BotOfflineScreen } from '@/components/StatusScreens';
 
 export const dynamic = 'force-dynamic';
 
-function expiredReasonFor(scope?: MagicLinkScope): string {
+function fallbackReasonFor(scope?: MagicLinkScope): string {
   switch (scope) {
     case 'motus':
-      return 'Ce Motus a été clôturé à 21:00 et la réponse est tombée.';
+      return 'Ce Motus a été clôturé ou ce lien personnel n’est plus actif.';
     case 'blind_test':
-      return 'Ce Blind Test a été clôturé à 21:00 et le titre a été révélé.';
+      return 'Ce Blind Test a été clôturé ou ce lien personnel n’est plus actif.';
     case 'quiz_duel':
-      return 'Ce Duel de Quiz s’est terminé à 21:00 : le verdict est sur Discord.';
+      return 'Ce Duel de Quiz est terminé ou ce lien personnel n’est plus actif.';
     default:
       return 'Ce lien personnel de jeu a expiré ou n’est plus valide.';
   }
@@ -57,7 +57,7 @@ export default async function MagicLinkPlayPage({
 
   if (apiError || !resolved) {
     const codeLabel = apiError?.status === 403 ? 'ACCÈS BLOQUÉ · 403' : apiError?.status === 401 ? 'LIEN INVALIDE · 401' : 'LIEN EXPIRÉ · 410';
-    const why = apiError?.status === 403 ? apiError.message : expiredReasonFor(apiError?.scope);
+    const why = apiError?.message?.trim() || fallbackReasonFor(apiError?.scope);
 
     return (
       <div className="flex min-h-screen flex-col bg-[#0A0D14]">

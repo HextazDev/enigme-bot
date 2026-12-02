@@ -23,6 +23,14 @@ interface DiscordUserResponse {
   avatar?: string | null;
 }
 
+const DISCORD_OAUTH_TIMEOUT_MS = 8000;
+
+function redirectAuthError(origin: string, errorCode: string): NextResponse {
+  const res = NextResponse.redirect(`${origin}/admin/login?error=${encodeURIComponent(errorCode)}`);
+  res.cookies.delete(OAUTH_STATE_COOKIE_NAME);
+  return res;
+}
+
 export async function GET(request: NextRequest) {
   const origin = getPublicOrigin();
   const code = request.nextUrl.searchParams.get('code');
@@ -30,14 +38,12 @@ export async function GET(request: NextRequest) {
   const expectedState = request.cookies.get(OAUTH_STATE_COOKIE_NAME)?.value;
 
   if (!code || !verifyOAuthStateToken(state, expectedState)) {
-    const fail = NextResponse.redirect(`${origin}/admin/login?error=invalid_state`);
-    fail.cookies.delete(OAUTH_STATE_COOKIE_NAME);
-    return fail;
+    return redirectAuthError(origin, 'invalid_state');
   }
 
   const { clientId, clientSecret, redirectUri } = getDiscordOAuthConfig();
   if (!clientId || !clientSecret) {
-    return NextResponse.redirect(`${origin}/admin/login?error=oauth_unconfigured`);
+    return redirectAuthError(origin, 'oauth_unconfigured');
   }
 
   try {
@@ -52,22 +58,24 @@ export async function GET(request: NextRequest) {
         redirect_uri: redirectUri,
       }),
       cache: 'no-store',
+      signal: AbortSignal.timeout(DISCORD_OAUTH_TIMEOUT_MS),
     });
 
     if (!tokenRes.ok) {
-      return NextResponse.redirect(`${origin}/admin/login?error=oauth_exchange`);
+      return redirectAuthError(origin, 'oauth_exchange');
     }
     const tokenJson = (await tokenRes.json()) as DiscordTokenResponse;
     if (!tokenJson.access_token) {
-      return NextResponse.redirect(`${origin}/admin/login?error=oauth_exchange`);
+      return redirectAuthError(origin, 'oauth_exchange');
     }
 
     const userRes = await fetch('https://discord.com/api/users/@me', {
       headers: { Authorization: `Bearer ${tokenJson.access_token}` },
       cache: 'no-store',
+      signal: AbortSignal.timeout(DISCORD_OAUTH_TIMEOUT_MS),
     });
     if (!userRes.ok) {
-      return NextResponse.redirect(`${origin}/admin/login?error=oauth_user`);
+      return redirectAuthError(origin, 'oauth_user');
     }
 
     const user = (await userRes.json()) as DiscordUserResponse;
@@ -100,6 +108,6 @@ export async function GET(request: NextRequest) {
     });
     return response;
   } catch {
-    return NextResponse.redirect(`${origin}/admin/login?error=oauth_failed`);
+    return redirectAuthError(origin, 'oauth_failed');
   }
 }
