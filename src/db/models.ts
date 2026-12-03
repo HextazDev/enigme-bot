@@ -188,6 +188,19 @@ export class QuizRun extends Model<InferAttributes<QuizRun>, InferCreationAttrib
   declare choice_seed: CreationOptional<string | null>;
 }
 
+export class EnigmaAttempt extends Model<InferAttributes<EnigmaAttempt>, InferCreationAttributes<EnigmaAttempt>> {
+  declare id: CreationOptional<number>;
+  declare enigme_id: number;
+  declare discord_id: string;
+  declare attempts: CreationOptional<string[]>;
+  declare solved: CreationOptional<boolean>;
+  declare reward_pieces: CreationOptional<number>;
+  declare bonus_die: CreationOptional<string | null>;
+  declare completed_at: CreationOptional<Date | null>;
+  declare created_at: Date;
+  declare updated_at: Date;
+}
+
 export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCreationAttributes<TourSnapshot>> {
   declare id: CreationOptional<number>;
   declare discord_id: CreationOptional<string>;
@@ -741,6 +754,99 @@ MagicLinkToken.addHook('afterFind', result => {
   }
 });
 
+EnigmaAttempt.init({
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
+  },
+  enigme_id: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+  },
+  discord_id: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  attempts: {
+    type: DataTypes.JSON,
+    allowNull: false,
+    defaultValue: [],
+  },
+  solved: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
+  reward_pieces: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+  },
+  bonus_die: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    defaultValue: null,
+  },
+  completed_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    defaultValue: null,
+  },
+  created_at: {
+    type: DataTypes.DATE,
+    allowNull: false,
+  },
+  updated_at: {
+    type: DataTypes.DATE,
+    allowNull: false,
+  },
+}, {
+  sequelize,
+  modelName: 'EnigmaAttempt',
+  tableName: 'enigma_attempts',
+  timestamps: false,
+  indexes: [
+    { unique: true, name: 'enigma_attempts_enigme_player', fields: ['enigme_id', 'discord_id'] },
+    { name: 'enigma_attempts_enigme_id', fields: ['enigme_id'] },
+  ],
+});
+
+function validateEnigmaAttemptWrite(attempt: EnigmaAttempt): void {
+  integer(attempt.enigme_id, 'enigme_id', 1);
+  if (typeof attempt.discord_id !== 'string' || !attempt.discord_id.trim()) {
+    throw new TypeError('discord_id est obligatoire sur EnigmaAttempt.');
+  }
+  strings(attempt.attempts ?? [], 'attempts');
+  integer(attempt.reward_pieces ?? 0, 'reward_pieces', 0);
+  if (
+    attempt.bonus_die !== null
+    && attempt.bonus_die !== undefined
+    && attempt.bonus_die !== 'gold'
+    && attempt.bonus_die !== 'silver'
+    && attempt.bonus_die !== 'bronze'
+    && attempt.bonus_die !== 'chocolat'
+  ) {
+    throw new TypeError(`bonus_die invalide : ${String(attempt.bonus_die)}`);
+  }
+}
+
+EnigmaAttempt.addHook('beforeCreate', attempt => {
+  if (!(attempt instanceof EnigmaAttempt)) return;
+  validateEnigmaAttemptWrite(attempt);
+});
+EnigmaAttempt.addHook('beforeUpdate', attempt => {
+  if (!(attempt instanceof EnigmaAttempt)) return;
+  validateEnigmaAttemptWrite(attempt);
+});
+EnigmaAttempt.addHook('afterFind', result => {
+  for (const attempt of Array.isArray(result) ? result : [result]) {
+    if (!(attempt instanceof EnigmaAttempt)) continue;
+    if (Object.hasOwn(attempt.dataValues, 'attempts')) strings(attempt.attempts, 'attempts');
+    if (Object.hasOwn(attempt.dataValues, 'reward_pieces')) integer(attempt.reward_pieces, 'reward_pieces', 0);
+  }
+});
+
 export { sequelize };
 
 /** SQLite JSON is untrusted even when the TypeScript model has a precise type. */
@@ -814,6 +920,9 @@ function validateEnigmeWrite(enigme: Enigme): void {
   enigme.config_override = validateConfigOverride(enigme.config_override ?? null, false);
   const format = requireEnigmaFormat(enigme.type);
   enigme.payload = format.validatePayload(enigme.payload);
+  if (format.validateAnswer) {
+    enigme.reponse_principale = format.validateAnswer(enigme.reponse_principale, enigme.payload);
+  }
 }
 
 Enigme.addHook('beforeCreate', enigme => {

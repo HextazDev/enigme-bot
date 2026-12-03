@@ -71,10 +71,16 @@ export interface MagicLinkRevokeFilter {
 /** JSON-serializable response body of a play session handler (sent as-is by the internal API). */
 export type PlaySessionPayload = object;
 
+export interface PlaySessionContext {
+  client?: {
+    users?: Pick<import('discord.js').Client['users'], 'cache' | 'fetch'>;
+  } | null;
+}
+
 export interface PlaySessionHandler {
   readonly scope: MagicLinkScope;
-  getState(session: ResolvedMagicLink, now: Date): Promise<PlaySessionPayload>;
-  handleAction(session: ResolvedMagicLink, payload: JsonObject, now: Date): Promise<PlaySessionPayload>;
+  getState(session: ResolvedMagicLink, now: Date, context?: PlaySessionContext): Promise<PlaySessionPayload>;
+  handleAction(session: ResolvedMagicLink, payload: JsonObject, now: Date, context?: PlaySessionContext): Promise<PlaySessionPayload>;
 }
 
 const playHandlers = new Map<MagicLinkScope, PlaySessionHandler>();
@@ -115,7 +121,10 @@ function toResolved(row: MagicLinkToken): ResolvedMagicLink {
   };
 }
 
-/** Create a magic-link token inside an existing SQL transaction (stores only SHA-256 hash). */
+/**
+ * Generate a cryptographically random magic-link token inside an existing SQL transaction.
+ * Stores only its SHA-256 hash; raw tokens are never persisted or logged.
+ */
 export async function createMagicLinkTokenInTransaction(
   transaction: Transaction,
   input: CreateMagicLinkInput,

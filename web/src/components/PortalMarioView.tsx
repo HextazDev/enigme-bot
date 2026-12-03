@@ -181,8 +181,14 @@ export function PortalMarioView({ season }: { season: PublicSeasonActive }) {
 
           {isEnigma ? (
             <div className="text-[13px] text-[#A3ADBF]">
-              {season.enigma.winnersCount} joueur{season.enigma.winnersCount > 1 ? 's ont' : ' a'} déjà trouvé. Réponds sur Discord avec{' '}
-              <span className="font-mono-code text-[#E8ECF4]">/deviner</span>.
+              {season.enigma.winnersCount} joueur{season.enigma.winnersCount > 1 ? 's ont' : ' a'} déjà trouvé.{' '}
+              {season.enigma.type === 'motus' || season.enigma.uiMode === 'web' ? (
+                <>Clique sur « Jouer au Motus » dans le salon énigme Discord pour obtenir ton lien personnel.</>
+              ) : (
+                <>
+                  Réponds sur Discord avec <span className="font-mono-code text-[#E8ECF4]">/deviner</span>.
+                </>
+              )}
             </div>
           ) : (
             <div className="text-[13px] text-[#A3ADBF]">

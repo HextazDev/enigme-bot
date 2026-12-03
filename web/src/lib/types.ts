@@ -146,6 +146,7 @@ export interface PublicSeasonActive {
   enigma: {
     status: string;
     type: string;
+    uiMode?: 'discord' | 'web';
     title: string | null;
     statement: string | null;
     winnersCount: number;
@@ -292,6 +293,10 @@ export interface BankEnigmaRecord {
     enonce?: string;
     indices?: [string | null, string | null, string | null];
     autoValidate?: boolean;
+    maxAttempts?: number;
+    revealFirstLetter?: boolean;
+    rewardsByAttempt?: number[];
+    participationReward?: number;
     [key: string]: unknown;
   };
   reponse_principale: string;
@@ -595,4 +600,43 @@ export interface AuthSessionUser {
   username: string;
   avatarUrl: string | null;
   role: WebRole;
+}
+
+export type MotusLetterStatus = 'correct' | 'present' | 'absent';
+
+export interface MotusEvaluatedAttempt {
+  word: string;
+  statuses: MotusLetterStatus[];
+}
+
+export interface MotusPlayState {
+  enigmaId: number;
+  titre: string;
+  wordLength: number;
+  firstLetter: string | null;
+  revealFirstLetter: boolean;
+  maxAttempts: number;
+  rewardsByAttempt: number[];
+  participationReward: number;
+  attempts: MotusEvaluatedAttempt[];
+  solved: boolean;
+  completed: boolean;
+  rewardPieces: number;
+  bonusDie: string | null;
+  bonusDieLabel: string | null;
+  winnerRank: number | null;
+  completedAt: string | null;
+  secretWord: string | null;
+  expiresAt: string;
+  closeHour: number;
+  gameMode: string;
+  bonusDiceEnabled: boolean;
+  currentBracketTranche: string;
+  currentBracketBonusDie: string | null;
+  serverTime: string;
+  player: {
+    discordId: string;
+    username: string;
+    avatarUrl: string | null;
+  };
 }

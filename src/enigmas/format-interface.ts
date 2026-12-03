@@ -34,12 +34,22 @@ export interface EnigmaPublishContext<TPayload extends JsonObject = JsonObject> 
   configOverride: EnigmaConfigOverride | null;
 }
 
+export interface EnigmaCloseAttempt {
+  discord_id: string;
+  attempts: readonly string[];
+  solved: boolean;
+  reward_pieces: number;
+  bonus_die: string | null;
+  completed_at: Date | string | null;
+}
+
 export interface EnigmaCloseContext<TPayload extends JsonObject = JsonObject> {
   enigmaId: number | null;
   titre: string | null;
   payload: TPayload | null;
   reponsePrincipale: string;
   gagnants: readonly JsonObject[];
+  attempts?: readonly EnigmaCloseAttempt[];
   gameMode: string;
   planning: GamePlanning;
   roleEnigmeId: string | undefined;
@@ -63,6 +73,7 @@ export interface EnigmaFormat<TPayload extends JsonObject = JsonObject> {
   readonly uiMode: EnigmaUiMode;
   readonly defaultConfig: EnigmaFormatDefaultConfig;
   validatePayload(raw: unknown): TPayload;
+  validateAnswer?(answer: string, payload: TPayload): string;
   publish(ctx: EnigmaPublishContext<TPayload>): string | MessageCreateOptions;
   close(ctx: EnigmaCloseContext<TPayload>): string | MessageCreateOptions;
   evaluateGuess?(

@@ -2,12 +2,16 @@ import { ids } from './custom-ids';
 import { execute as showGameMenu } from '../commands/jouer';
 import { editGameReply } from './game-view';
 import { afterGameAction } from '../game/transaction';
-import { AttachmentBuilder, ButtonInteraction, ChatInputCommandInteraction, Collection, Interaction, MessageFlags } from 'discord.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, ChatInputCommandInteraction, Collection, Interaction, MessageFlags } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
+import { isMarioBonusDie } from '../domain/dice';
+import { formatHour } from '../domain/schedule';
 import { GameRuleError } from '../domain/types';
+import { PLAY_ENIGMA_WEB_BUTTON_ID } from '../enigmas/formats/motus';
 import { handleModalPari, handlePari, handleQuizPlay, handleYoshiPick } from '../game/cron';
 import { getActiveBoardCases, getActiveInteractions } from '../gamemodes/registry';
 import { guessCooldownRemaining, marioBonusDieLabel, rejectProposal, validateAnswer, diceLabel } from '../services/enigma';
+import { createMotusMagicLinkForPlayer } from '../services/motus';
 import { BOARD_IMAGE_EXTENSION, generateBoardImage } from '../utils/canvas';
 import { enigmaChannel } from './channels';
 import * as admin from './admin-interactions';
@@ -108,6 +112,47 @@ async function remindGuess(i: ButtonInteraction): Promise<void> {
   });
 }
 
+async function playEnigmaWeb(i: ButtonInteraction): Promise<void> {
+  const issued = await createMotusMagicLinkForPlayer(i.user.id, gameNow());
+  const closeLabel = formatHour(issued.closeHour);
+  if (issued.kind === 'already_completed') {
+    const score = issued.solved
+      ? `trouvé en **${issued.attemptsUsed}/${issued.maxAttempts}**`
+      : `terminé sans trouver (**X/${issued.maxAttempts}**)`;
+    const ile = issued.gameMode === 'ile_defis';
+    const reward = ile
+      ? (issued.solved && issued.bonusDie ? ` — **${diceLabel(issued.bonusDie)}**` : '')
+      : (issued.rewardPieces > 0
+        ? ` — **+${issued.rewardPieces} pièce${issued.rewardPieces > 1 ? 's' : ''}**`
+          + (issued.solved && isMarioBonusDie(issued.bonusDie) ? ` + **${marioBonusDieLabel(issued.bonusDie)}**` : '')
+        : '');
+    await afterGameAction(() => i.followUp({
+      content: `✅ Tu as déjà complété le Motus du jour (${score}${reward}) !\nLe mot secret et le récapitulatif seront publiés à **${closeLabel}**.`,
+      flags: MessageFlags.Ephemeral,
+    }));
+    return;
+  }
+
+  if (!issued.link.url) {
+    throw new GameRuleError('WEB_UNAVAILABLE', "La WebApp n'est pas configurée sur cette instance.");
+  }
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setLabel('🎮 Ouvrir mon Motus')
+      .setStyle(ButtonStyle.Link)
+      .setURL(issued.link.url),
+  );
+  const progressLine = issued.attemptsUsed > 0
+    ? `\nTa partie reprendra à l'essai **${issued.attemptsUsed + 1}/${issued.maxAttempts}**.`
+    : '';
+  await afterGameAction(() => i.followUp({
+    content: `🔐 Voici ton **lien personnel** pour le Motus du jour (valable jusqu'à **${closeLabel}**, ne le partage pas).${progressLine}`,
+    components: [row],
+    flags: MessageFlags.Ephemeral,
+  }));
+}
+
 export function createDispatcher(commands: CommandRegistry) {
   return async function dispatchInteraction(interaction: Interaction): Promise<void> {
     if (interaction.isChatInputCommand()) {
@@ -133,6 +178,7 @@ export function createDispatcher(commands: CommandRegistry) {
       if (id === 'jouer_menu') return showGameMenu(interaction);
       if (id === 'voir_plateau') return showBoard(interaction);
       if (id === 'inventaire') return showInventory(interaction);
+      if (id === PLAY_ENIGMA_WEB_BUTTON_ID) return playEnigmaWeb(interaction);
       if (id.startsWith('pari_')) return handlePari(interaction);
       if (id.startsWith('sat_yoshi_pick_')) return handleYoshiPick(interaction);
       if (id === 'sat_quiz_play') return handleQuizPlay(interaction);

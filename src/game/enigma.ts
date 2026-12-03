@@ -9,7 +9,7 @@ import config = require('../config');
 export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
   const closed = await finishEnigmaWithDetails();
   if (!closed) return;
-  const { plateau, activeEnigme, notifyPlateauOpenIds } = closed;
+  const { plateau, activeEnigme, notifyPlateauOpenIds, attempts } = closed;
   const planning = resolvePlanning(plateau);
   const closeLabel = formatHour(planning.enigma.closeHour);
   const format = (activeEnigme ? getEnigmaFormat(activeEnigme.type) : null) ?? requireEnigmaFormat('texte');
@@ -19,6 +19,7 @@ export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
     payload: activeEnigme?.payload ?? null,
     reponsePrincipale: activeEnigme?.reponse_principale ?? plateau.enigme_reponse ?? '',
     gagnants: plateau.enigme_gagnants,
+    attempts,
     gameMode: plateau.game_mode,
     planning,
     roleEnigmeId: config.roleEnigmeId,

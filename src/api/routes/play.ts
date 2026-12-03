@@ -1,5 +1,6 @@
 import { JsonObject } from '../../domain/types';
 import {
+  PlaySessionContext,
   createMagicLinkToken,
   getPlaySessionHandler,
   isMagicLinkScope,
@@ -29,10 +30,10 @@ export async function handleCreateMagicToken(body: Record<string, unknown>, now:
   return created;
 }
 
-export async function handleGetPlaySession(rawToken: string, now: Date) {
+export async function handleGetPlaySession(rawToken: string, now: Date, context?: PlaySessionContext) {
   const session = await resolveMagicLinkToken(rawToken, now);
   const handler = getPlaySessionHandler(session.scope);
-  const state = handler ? await handler.getState(session, now) : null;
+  const state = handler ? await handler.getState(session, now, context) : null;
   return {
     session,
     handlerReady: Boolean(handler),
@@ -40,12 +41,17 @@ export async function handleGetPlaySession(rawToken: string, now: Date) {
   };
 }
 
-export async function handlePostPlayAction(rawToken: string, body: Record<string, unknown>, now: Date) {
+export async function handlePostPlayAction(
+  rawToken: string,
+  body: Record<string, unknown>,
+  now: Date,
+  context?: PlaySessionContext,
+) {
   const session = await resolveMagicLinkToken(rawToken, now);
   const handler = getPlaySessionHandler(session.scope);
   if (!handler) {
     throw new HttpApiError(501, 'GAME_NOT_INSTALLED', `Le module de jeu "${session.scope}" n'est pas encore activé sur cette instance.`);
   }
-  const result = await handler.handleAction(session, body as JsonObject, now);
+  const result = await handler.handleAction(session, body as JsonObject, now, context);
   return { session, result };
 }
