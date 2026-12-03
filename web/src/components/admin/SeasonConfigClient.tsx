@@ -2,7 +2,35 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { AdminConfigResponse, BuiltinSeasonPresetId, GamePlanning, SeasonConfig } from '@/lib/types';
+import type { AdminConfigResponse, BuiltinSeasonPresetId, GamePlanning, HomestretchRules, SeasonConfig } from '@/lib/types';
+
+// Mirrors of src/domain/season-config.ts (web/ never imports the bot): HOMESTRETCH_MAX_TURNS, the
+// lastPlaceBonus.pieces bound and homestretchThreshold(). Keep them in step; the bot validates on save anyway.
+const HOMESTRETCH_MAX_TURNS = 10;
+const HOMESTRETCH_MAX_BONUS_PIECES = 1000;
+
+/** First turn of the Dernière Ligne Droite, capped to the season length; null when disabled (`turns: 0`). */
+function homestretchThreshold(turns: number, maxTours: number): number | null {
+  const capped = Math.min(turns, maxTours);
+  return capped <= 0 ? null : Math.max(1, maxTours - capped + 1);
+}
+
+function Switch({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onToggle}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${checked ? 'bg-[#45C8FF]' : 'bg-[#232B3A]'}`}
+    >
+      <span
+        className={`absolute top-1 h-5 w-5 rounded-full bg-[#0A0D14] transition-transform ${checked ? 'left-6' : 'left-1 bg-[#8A94A8]'}`}
+      />
+    </button>
+  );
+}
 
 export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }) {
   const router = useRouter();
@@ -55,6 +83,16 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
     setCfg(prev => {
       const next = structuredClone(prev);
       next.events[key] = !next.events[key];
+      next.preset = 'custom';
+      return next;
+    });
+    setDirty(true);
+  }
+
+  function updateHomestretch(patch: (current: HomestretchRules) => HomestretchRules) {
+    setCfg(prev => {
+      const next = structuredClone(prev);
+      next.homestretch = patch(next.homestretch);
       next.preset = 'custom';
       return next;
     });
@@ -204,8 +242,8 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
               { label: 'Étoiles bonus', desc: 'Tirées parmi les catégories actives', value: cfg.season.bonusStarsCount, unit: '', onChange: (v: string) => updateNumber('season', 'bonusStarsCount', v) },
               { label: 'Prix de l’Étoile', desc: 'Achat sur la case Étoile', value: cfg.economy.starPrice, unit: 'pièces', onChange: (v: string) => updateNumber('economy', 'starPrice', v) },
               { label: 'Étoile via Boo', desc: 'Vol d’une Étoile à un joueur', value: cfg.economy.booStarPrice, unit: 'pièces', onChange: (v: string) => updateNumber('economy', 'booStarPrice', v) },
-              { label: 'Case bleue', desc: 'Gain doublé aux derniers tours', value: cfg.economy.blueCoins, unit: 'pièces', onChange: (v: string) => updateNumber('economy', 'blueCoins', v) },
-              { label: 'Case rouge', desc: 'Perte doublée aux derniers tours', value: cfg.economy.redCoins, unit: 'pièces', onChange: (v: string) => updateNumber('economy', 'redCoins', v) },
+              { label: 'Case bleue', desc: 'Doublable en Dernière Ligne Droite', value: cfg.economy.blueCoins, unit: 'pièces', onChange: (v: string) => updateNumber('economy', 'blueCoins', v) },
+              { label: 'Case rouge', desc: 'Doublable en Dernière Ligne Droite', value: cfg.economy.redCoins, unit: 'pièces', onChange: (v: string) => updateNumber('economy', 'redCoins', v) },
               { label: 'Inventaire', desc: 'Objets portés au maximum (1–5)', value: cfg.economy.inventoryLimit, unit: 'objets', onChange: (v: string) => updateNumber('economy', 'inventoryLimit', v) },
             ].map(row => (
               <div key={row.label} className="flex items-center justify-between gap-3 border-b border-[#1A202C] py-2.5 last:border-b-0">
@@ -282,6 +320,90 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
                 </div>
               );
             })}
+          </div>
+
+          {/* Dernière Ligne Droite */}
+          <div className="card-surface flex flex-col gap-1 p-5">
+            <h2 className="m-0 mb-2 text-[15px] font-semibold">Dernière Ligne Droite</h2>
+            <div className="flex items-center justify-between gap-3 border-b border-[#1A202C] py-2.5">
+              <div>
+                <div className="text-[14px] font-semibold">Durée</div>
+                <div className="text-[12px] text-[#8A94A8]">
+                  {homestretchThreshold(cfg.homestretch.turns, cfg.season.maxTours) === null
+                    ? 'Désactivée (0 tour)'
+                    : `Tours ${homestretchThreshold(cfg.homestretch.turns, cfg.season.maxTours)} à ${cfg.season.maxTours}, annonce solennelle au premier tour`}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={HOMESTRETCH_MAX_TURNS}
+                  value={cfg.homestretch.turns}
+                  onChange={e => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n)) updateHomestretch(h => ({ ...h, turns: Math.trunc(n) }));
+                  }}
+                  className="font-display h-10 w-18 rounded-[10px] border border-[#2E3849] bg-[#0A0D14] text-center text-[20px] font-bold text-[#E8ECF4]"
+                />
+                <span className="w-11 text-[12px] text-[#8A94A8]">tours</span>
+              </div>
+            </div>
+            {([
+              ['doubleBlueRed', 'Bleues & Rouges ×2', `+${cfg.economy.blueCoins * 2} / -${cfg.economy.redCoins * 2} pièces`],
+              ['blackMarketShop', 'Marché Noir en boutique', 'Objets exclusifs ajoutés aux boutiques quotidiennes'],
+            ] as const).map(([key, label, desc]) => (
+              <div key={key} className="flex items-center justify-between gap-3 border-b border-[#1A202C] py-2.5">
+                <div>
+                  <div className="text-[14px] font-semibold">{label}</div>
+                  <div className="text-[12px] text-[#8A94A8]">{desc}</div>
+                </div>
+                <Switch checked={cfg.homestretch[key]} label={label} onToggle={() => updateHomestretch(h => ({ ...h, [key]: !h[key] }))} />
+              </div>
+            ))}
+            <div className="flex items-center justify-between gap-3 border-b border-[#1A202C] py-2.5">
+              <div>
+                <div className="text-[14px] font-semibold">Coup de pouce du dernier</div>
+                <div className="text-[12px] text-[#8A94A8]">Une seule fois, au(x) dernier(s) actif(s) du classement</div>
+              </div>
+              <Switch
+                checked={cfg.homestretch.lastPlaceBonus.enabled}
+                label="Coup de pouce du dernier"
+                onToggle={() => updateHomestretch(h => ({ ...h, lastPlaceBonus: { ...h.lastPlaceBonus, enabled: !h.lastPlaceBonus.enabled } }))}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 border-b border-[#1A202C] py-2.5">
+              <div>
+                <div className="text-[14px] font-semibold">Pièces offertes</div>
+                <div className="text-[12px] text-[#8A94A8]">Montant du coup de pouce</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={HOMESTRETCH_MAX_BONUS_PIECES}
+                  disabled={!cfg.homestretch.lastPlaceBonus.enabled}
+                  value={cfg.homestretch.lastPlaceBonus.pieces}
+                  onChange={e => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n)) updateHomestretch(h => ({ ...h, lastPlaceBonus: { ...h.lastPlaceBonus, pieces: Math.min(HOMESTRETCH_MAX_BONUS_PIECES, Math.max(0, Math.trunc(n))) } }));
+                  }}
+                  className="font-display h-10 w-18 rounded-[10px] border border-[#2E3849] bg-[#0A0D14] text-center text-[20px] font-bold text-[#E8ECF4] disabled:opacity-45"
+                />
+                <span className="w-11 text-[12px] text-[#8A94A8]">pièces</span>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <div>
+                <div className="text-[14px] font-semibold">Objet aléatoire</div>
+                <div className="text-[12px] text-[#8A94A8]">En plus des pièces, si l’inventaire a de la place</div>
+              </div>
+              <Switch
+                checked={cfg.homestretch.lastPlaceBonus.giveRandomItem}
+                label="Objet aléatoire du coup de pouce"
+                onToggle={() => updateHomestretch(h => ({ ...h, lastPlaceBonus: { ...h.lastPlaceBonus, giveRandomItem: !h.lastPlaceBonus.giveRandomItem } }))}
+              />
+            </div>
           </div>
         </div>
 

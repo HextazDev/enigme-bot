@@ -9,6 +9,7 @@ import {
   resolvePlanning,
 } from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
+import { HomestretchEntry, enterHomestretchIfDue } from '../gamemodes/mario_party/homestretch';
 import { Random, pick } from '../domain/types';
 import { EnigmaConfigOverride, EnigmaMediaPlan } from '../enigmas/format-interface';
 import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
@@ -92,6 +93,7 @@ export type Transition =
       seasonConfig: ReturnType<typeof resolveSeasonConfig>;
       planning: GamePlanning;
       lowStock: LowStockAlert | null;
+      homestretch: HomestretchEntry | null;
     }
   | {
       kind: 'no_enigma';
@@ -101,6 +103,7 @@ export type Transition =
       seasonConfig: ReturnType<typeof resolveSeasonConfig>;
       planning: GamePlanning;
       lowStock: LowStockAlert | null;
+      homestretch: HomestretchEntry | null;
     };
 
 /** Enigma publication time: publish programmed/planned/stock enigma and lock the board, or keep it open for another turn. */
@@ -218,6 +221,7 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
         mode_data: nextModeData,
       });
       plateau.tour += 1;
+      const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction);
       await plateau.save({ transaction });
 
       const rewards = resolveEffectiveRewards(plateau, selectedBank);
@@ -239,6 +243,7 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
         seasonConfig: cfg,
         planning,
         lowStock,
+        homestretch,
       };
     }
 
@@ -254,6 +259,8 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
     plateau.active_enigme_id = null;
+    // This transition ends the season when it reaches maxTours (see seasonOver below): no homestretch entry then.
+    const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction, plateau.tour >= maxTours);
     await plateau.save({ transaction });
 
     const remaining = await countAvailableBankEnigmas(transaction, todayKey);
@@ -269,20 +276,24 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
       seasonConfig: cfg,
       planning,
       lowStock,
+      homestretch,
     };
   });
 }
 
 /** Black market day (or MJ): no enigma, the board opens with the black market. Idempotent per Paris calendar day. */
-export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: boolean; tour: number; seasonOver: boolean }> {
+export interface BlackMarketOpening { opened: boolean; tour: number; seasonOver: boolean; homestretch: HomestretchEntry | null }
+
+export async function openBlackMarket(now: Date = gameNow(), random: Random = Math.random): Promise<BlackMarketOpening> {
   const today = parisDateKey(now);
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
-    if (!plateau || !isSeasonActive(plateau) || !modeSupportsSaturdayEvents(plateau)) return { opened: false, tour: plateau?.tour ?? 0, seasonOver: false };
+    if (!plateau || !isSeasonActive(plateau) || !modeSupportsSaturdayEvents(plateau)) return { opened: false, tour: plateau?.tour ?? 0, seasonOver: false, homestretch: null };
     const cfg = resolveSeasonConfig(plateau);
-    if (!cfg.events.sundayBlackMarket) return { opened: false, tour: plateau.tour, seasonOver: false };
-    if (plateau.mode_data.marche_noir_date === today) return { opened: false, tour: plateau.tour, seasonOver: false };
-    for (const j of await Joueur.findAll({ transaction })) {
+    if (!cfg.events.sundayBlackMarket) return { opened: false, tour: plateau.tour, seasonOver: false, homestretch: null };
+    if (plateau.mode_data.marche_noir_date === today) return { opened: false, tour: plateau.tour, seasonOver: false, homestretch: null };
+    const players = await Joueur.findAll({ transaction });
+    for (const j of players) {
       j.a_le_droit_de_jouer = !j.est_fantome;
       resetDaily(j);
       await j.save({ transaction });
@@ -290,8 +301,10 @@ export async function openBlackMarket(now: Date = gameNow()): Promise<{ opened: 
     plateau.tour += 1;
     plateau.enigme_resolue = true;
     plateau.mode_data = { ...plateau.mode_data, marche_noir_date: today };
+    const seasonOver = plateau.tour >= cfg.season.maxTours;
+    const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction, seasonOver);
     await plateau.save({ transaction });
-    return { opened: true, tour: plateau.tour, seasonOver: plateau.tour >= cfg.season.maxTours };
+    return { opened: true, tour: plateau.tour, seasonOver, homestretch };
   });
 }
 

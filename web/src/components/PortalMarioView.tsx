@@ -98,7 +98,7 @@ export function PortalMarioView({ season }: { season: PublicSeasonActive }) {
                       ? '#B48CFF'
                       : t === season.tour
                         ? '#E8ECF4'
-                        : t >= season.lastTurnsThreshold
+                        : season.lastTurnsThreshold !== null && t >= season.lastTurnsThreshold
                           ? '#2E2440'
                           : '#232B3A',
                 }}
@@ -106,9 +106,12 @@ export function PortalMarioView({ season }: { season: PublicSeasonActive }) {
             ))}
           </div>
 
-          <div className="text-[12px] text-[#8A94A8]">
-            Tours {season.lastTurnsThreshold} à {season.maxTours} : cases bleues et rouges doublées.
-          </div>
+          {season.lastTurnsThreshold !== null ? (
+            <div className="text-[12px] text-[#8A94A8]">
+              Dernière Ligne Droite : tours {season.lastTurnsThreshold} à {season.maxTours}
+              {season.rules.homestretch.doubleBlueRed ? ' (cases bleues et rouges doublées)' : ''}.
+            </div>
+          ) : null}
         </div>
 
         {/* Live moment / countdown card */}

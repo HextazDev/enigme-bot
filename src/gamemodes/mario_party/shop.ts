@@ -50,13 +50,17 @@ function buildSundayPool(seasonConfig: SeasonConfig): string[] {
   return [...base, ...extra];
 }
 
-/** Today's offer is drawn once per player and kept until the 17h reset. Saved by the caller. */
+/**
+ * Today's offer is drawn once per player and kept until the 17h reset. Saved by the caller.
+ * `includeBlackMarket` (Dernière Ligne Droite) adds the enabled black market items to the rare tier of a normal day.
+ */
 export async function prepareShop(
   joueur: Joueur,
   transaction: Transaction,
   random: Random,
   isSunday: boolean,
   seasonConfig: SeasonConfig = DEFAULT_SEASON_CONFIG,
+  includeBlackMarket = false,
 ): Promise<Item[]> {
   if (joueur.boutique_du_jour.length) {
     return joueur.boutique_du_jour
@@ -65,6 +69,11 @@ export async function prepareShop(
   }
   const sundayPool = isSunday ? buildSundayPool(seasonConfig) : [];
   const normal = isSunday ? { tiers: { 1: [], 2: [], 3: [] } as Record<1 | 2 | 3, string[]>, all: [] as string[] } : buildNormalTiers(seasonConfig);
+  if (!isSunday && includeBlackMarket) {
+    const extras = buildSundayPool(seasonConfig).filter(key => !normal.all.includes(key));
+    normal.tiers[3] = [...normal.tiers[3], ...extras];
+    normal.all = [...normal.all, ...extras];
+  }
   const eligible = isSunday ? sundayPool : normal.all;
   if (!eligible.length) {
     joueur.boutique_du_jour = [];

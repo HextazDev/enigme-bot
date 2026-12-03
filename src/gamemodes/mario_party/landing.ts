@@ -2,7 +2,7 @@ import { LandingEvent } from './events';
 import { pick, at } from '../../domain/types';
 import { FindOptions, Transaction } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
-import { lastTurnsThreshold, resolveEnabledStandardItems, resolveSeasonConfig } from '../../domain/season-config';
+import { isHomestretchTurn, resolveEnabledStandardItems, resolveSeasonConfig } from '../../domain/season-config';
 import { BoardCase, Random, Trap } from '../../domain/types';
 
 export interface LandingInput {
@@ -132,10 +132,10 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
         }
     };
 
-    // Multiplicateur fin de partie (tours 26 à 30 = x2 pour une saison de 30 tours)
-    const isLastTurns = plateau && plateau.tour >= lastTurnsThreshold(seasonConfig.season.maxTours);
-    const blueGain = seasonConfig.economy.blueCoins * (isLastTurns ? 2 : 1);
-    const redLoss = seasonConfig.economy.redCoins * (isLastTurns ? 2 : 1);
+    // Dernière Ligne Droite : cases Bleues/Rouges doublées si l'effet est activé (tours 26 à 30 par défaut)
+    const doubled = !!plateau && seasonConfig.homestretch.doubleBlueRed && isHomestretchTurn(seasonConfig, plateau.tour);
+    const blueGain = seasonConfig.economy.blueCoins * (doubled ? 2 : 1);
+    const redLoss = seasonConfig.economy.redCoins * (doubled ? 2 : 1);
     const inventoryLimit = seasonConfig.economy.inventoryLimit;
     const enabledStandardItems = () => resolveEnabledStandardItems(seasonConfig);
 

@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
 import { Client } from 'discord.js';
+import { compareStarScore } from '../../domain/ranking';
 import { Enigme, Joueur, Plateau, SeasonArchive } from '../../db/models';
 import {
   BONUS_STAR_LABELS,
-  lastTurnsThreshold,
+  homestretchThreshold,
   resolveAllItems,
   resolveSeasonConfig,
 } from '../../domain/season-config';
@@ -151,7 +152,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
     if (!mode.hasStars) {
       return b.position - a.position || a.discord_id.localeCompare(b.discord_id);
     }
-    return b.etoiles - a.etoiles || b.pieces - a.pieces || a.discord_id.localeCompare(b.discord_id);
+    return compareStarScore(a, b) || a.discord_id.localeCompare(b.discord_id);
   });
 
   const rankings = sortedActive.map((p, idx) => {
@@ -177,7 +178,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
   });
 
   const ghosts = [...ghostPlayers]
-    .sort((a, b) => b.etoiles - a.etoiles || b.pieces - a.pieces || a.discord_id.localeCompare(b.discord_id))
+    .sort((a, b) => compareStarScore(a, b) || a.discord_id.localeCompare(b.discord_id))
     .map(p => {
       const meta = userMeta.get(p.discord_id)!;
       return {
@@ -250,7 +251,8 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
     startedAt: plateau.season_started_at ? new Date(plateau.season_started_at).toISOString() : null,
     tour: plateau.tour,
     maxTours,
-    lastTurnsThreshold: lastTurnsThreshold(maxTours),
+    // Dernière Ligne Droite (Mario Party only): first homestretch turn, null when disabled or not applicable.
+    lastTurnsThreshold: plateau.game_mode === 'mario_party' ? homestretchThreshold(seasonConfig) : null,
     mode: {
       id: mode.id,
       name: mode.name,
@@ -307,6 +309,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
       inventoryLimit: seasonConfig.economy.inventoryLimit,
       enigmaRewards: seasonConfig.economy.enigmaRewards,
       events: seasonConfig.events,
+      homestretch: seasonConfig.homestretch,
       items: resolvedItems,
     },
     planning,
@@ -645,7 +648,7 @@ export async function getPublicPlayerProfile(client: PublicApiClient | null | un
     const cfg = resolveSeasonConfig(plateau);
     const activePlayers = allPlayers.filter(p => !p.est_fantome).sort((a, b) => (
       mode.hasStars
-        ? (b.etoiles - a.etoiles || b.pieces - a.pieces || a.discord_id.localeCompare(b.discord_id))
+        ? (compareStarScore(a, b) || a.discord_id.localeCompare(b.discord_id))
         : (b.position - a.position || a.discord_id.localeCompare(b.discord_id))
     ));
     const idx = activePlayers.findIndex(p => p.discord_id === discordId);
