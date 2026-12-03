@@ -1,0 +1,261 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Op, Transaction } from 'sequelize';
+import { EnigmaMedia, EnigmaMediaMime, sequelize } from '../db/models';
+import { createCanvas, loadImage } from 'canvas';
+import { GameRuleError } from '../domain/types';
+import { ENIGMA_MEDIA_ID_RE as MEDIA_ID_RE, EnigmaMediaReference } from '../enigmas/format-interface';
+import { projectRoot } from '../runtime/paths';
+import config = require('../config');
+
+/**
+ * Enigma media storage (images today, audio of #51 later):
+ * - files live under DATA_DIR/uploads/images/<uuid>.<ext>, never under a user-supplied name;
+ * - the type comes from magic bytes only (PNG, JPEG, WebP), size and pixel count are bounded;
+ * - PNG/JPEG are re-encoded through canvas (drops EXIF/text chunks and any trailing payload),
+ *   WebP (not decodable by node-canvas) has its EXIF/XMP chunks removed at the RIFF level.
+ */
+
+export const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Decompression-bomb guard: refuse images whose header declares more pixels / a longer side. */
+export const MAX_IMAGE_PIXELS = 40_000_000;
+export const MAX_IMAGE_SIDE = 10_000;
+
+const EXTENSIONS: Record<EnigmaMediaMime, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+};
+
+export interface StoredMedia {
+  id: string;
+  mime: EnigmaMediaMime;
+  size: number;
+}
+
+export interface MediaActor {
+  role: 'mj' | 'concepteur';
+  discordId: string;
+}
+
+export function maxImageBytes(): number {
+  return config.mediaMaxImageBytes ?? DEFAULT_MAX_IMAGE_BYTES;
+}
+
+export function mediaExtension(mime: EnigmaMediaMime): string {
+  return EXTENSIONS[mime];
+}
+
+/** Read lazily so DATA_DIR is honoured even when set after module load (tests, CLI). */
+export function mediaRoot(): string {
+  return path.resolve(process.env.DATA_DIR || projectRoot, 'uploads', 'images');
+}
+
+/** Absolute path of a media file; refuses anything that is not a canonical media UUID or escapes the root. */
+export function mediaFilePath(id: string, mime: EnigmaMediaMime, root: string = mediaRoot()): string {
+  if (typeof id !== 'string' || !MEDIA_ID_RE.test(id)) {
+    throw new GameRuleError('MEDIA_ID', 'Identifiant de média invalide.');
+  }
+  const resolvedRoot = path.resolve(root);
+  const file = path.resolve(resolvedRoot, `${id}.${mediaExtension(mime)}`);
+  if (path.dirname(file) !== resolvedRoot) {
+    throw new GameRuleError('MEDIA_ID', 'Chemin de média hors du dossier autorisé.');
+  }
+  return file;
+}
+
+export function detectImageMime(data: Buffer): EnigmaMediaMime | null {
+  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return 'image/png';
+  }
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
+  if (
+    data.length >= 12
+    && data.subarray(0, 4).toString('latin1') === 'RIFF'
+    && data.subarray(8, 12).toString('latin1') === 'WEBP'
+  ) return 'image/webp';
+  return null;
+}
+
+function invalid(message: string): GameRuleError {
+  return new GameRuleError('MEDIA_INVALID', message);
+}
+
+function pngDimensions(data: Buffer): { width: number; height: number } {
+  if (data.length < 33 || data.subarray(12, 16).toString('latin1') !== 'IHDR') throw invalid('Image PNG illisible.');
+  return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+}
+
+function jpegDimensions(data: Buffer): { width: number; height: number } {
+  let offset = 2;
+  while (offset + 4 <= data.length) {
+    if (data[offset] !== 0xff) throw invalid('Image JPEG illisible.');
+    const marker = data[offset + 1]!;
+    if (marker === 0xff) { offset += 1; continue; }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { offset += 2; continue; }
+    if (marker === 0xd9 || marker === 0xda) break;
+    const length = data.readUInt16BE(offset + 2);
+    if (length < 2) throw invalid('Image JPEG illisible.');
+    const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    if (isSof) {
+      if (offset + 9 > data.length) break;
+      return { height: data.readUInt16BE(offset + 5), width: data.readUInt16BE(offset + 7) };
+    }
+    offset += 2 + length;
+  }
+  throw invalid('Image JPEG illisible (dimensions introuvables).');
+}
+
+function assertSaneDimensions({ width, height }: { width: number; height: number }): void {
+  if (width <= 0 || height <= 0 || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS) {
+    throw invalid(`Dimensions d'image refusées (${width}×${height}, max ${MAX_IMAGE_SIDE} px de côté).`);
+  }
+}
+
+interface RiffChunk { type: string; start: number; end: number }
+
+function readRiffChunks(data: Buffer): RiffChunk[] {
+  if (data.length < 20) throw invalid('Image WebP illisible.');
+  const declared = data.readUInt32LE(4) + 8;
+  if (declared > data.length || declared < 20) throw invalid('Image WebP tronquée.');
+  const chunks: RiffChunk[] = [];
+  let offset = 12;
+  while (offset < declared) {
+    if (offset + 8 > declared) throw invalid('Image WebP tronquée.');
+    const type = data.subarray(offset, offset + 4).toString('latin1');
+    const size = data.readUInt32LE(offset + 4);
+    const end = offset + 8 + size + (size % 2);
+    if (offset + 8 + size > declared) throw invalid('Image WebP tronquée.');
+    chunks.push({ type, start: offset, end: Math.min(end, declared) });
+    offset = end;
+  }
+  if (!chunks.some(c => c.type === 'VP8 ' || c.type === 'VP8L' || c.type === 'VP8X')) {
+    throw invalid('Image WebP sans flux image.');
+  }
+  return chunks;
+}
+
+/** Remove EXIF/XMP chunks of a WebP file, clear their VP8X flags and rewrite the RIFF size. */
+export function stripWebpMetadata(data: Buffer): Buffer {
+  const kept = readRiffChunks(data)
+    .filter(c => c.type !== 'EXIF' && c.type !== 'XMP ')
+    .map(c => Buffer.from(data.subarray(c.start, c.end)));
+  const vp8x = kept.find(c => c.subarray(0, 4).toString('latin1') === 'VP8X');
+  if (vp8x && vp8x.length >= 9) vp8x[8] = vp8x[8]! & ~0x0c;
+  const body = Buffer.concat([Buffer.from('WEBP', 'latin1'), ...kept]);
+  const header = Buffer.alloc(8);
+  header.write('RIFF', 0, 'latin1');
+  header.writeUInt32LE(body.length, 4);
+  return Buffer.concat([header, body]);
+}
+
+const PNG_IEND = Buffer.from([0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+const JPEG_EOI = Buffer.from([0xff, 0xd9]);
+
+/** Decoders tolerate truncated files (partial render): require the format's end marker explicitly. */
+function assertComplete(data: Buffer, mime: 'image/png' | 'image/jpeg'): void {
+  const complete = mime === 'image/png' ? data.includes(PNG_IEND) : data.lastIndexOf(JPEG_EOI) > 2;
+  if (!complete) throw invalid('Image tronquée ou incomplète.');
+}
+
+async function reencode(data: Buffer, mime: 'image/png' | 'image/jpeg'): Promise<Buffer> {
+  assertSaneDimensions(mime === 'image/png' ? pngDimensions(data) : jpegDimensions(data));
+  assertComplete(data, mime);
+  let image: Awaited<ReturnType<typeof loadImage>>;
+  try {
+    image = await loadImage(data);
+  } catch {
+    throw invalid('Image illisible ou corrompue.');
+  }
+  assertSaneDimensions({ width: image.width, height: image.height });
+  const canvas = createCanvas(image.width, image.height);
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  return mime === 'image/png'
+    ? canvas.toBuffer('image/png')
+    : canvas.toBuffer('image/jpeg', { quality: 0.92 });
+}
+
+/** Validate an uploaded image and return a metadata-free copy (throws GameRuleError MEDIA_*). */
+export async function sanitizeImage(
+  data: Buffer,
+  maxBytes: number = maxImageBytes(),
+): Promise<{ data: Buffer; mime: EnigmaMediaMime }> {
+  if (data.length > maxBytes) {
+    throw new GameRuleError('MEDIA_TOO_LARGE', `Image trop volumineuse (max ${Math.floor(maxBytes / 1024)} Ko).`);
+  }
+  const mime = detectImageMime(data);
+  if (!mime) throw new GameRuleError('MEDIA_TYPE', 'Format non pris en charge : PNG, JPEG ou WebP uniquement.');
+  if (mime === 'image/webp') return { data: stripWebpMetadata(data), mime };
+  return { data: await reencode(data, mime), mime };
+}
+
+/** Sanitize, write atomically (temp file + rename) and register an uploaded image. */
+export async function storeImage(
+  raw: Buffer,
+  uploadedBy: string,
+  options: { maxBytes?: number } = {},
+): Promise<StoredMedia> {
+  if (typeof uploadedBy !== 'string' || !uploadedBy.trim()) {
+    throw new GameRuleError('FORBIDDEN', 'Auteur du média requis.');
+  }
+  const { data, mime } = await sanitizeImage(raw, options.maxBytes ?? maxImageBytes());
+  const id = randomUUID();
+  const root = mediaRoot();
+  const file = mediaFilePath(id, mime, root);
+  await fs.mkdir(root, { recursive: true });
+  const temp = path.join(root, `.${id}.tmp`);
+  await fs.writeFile(temp, data, { flag: 'wx', mode: 0o640 });
+  try {
+    await fs.rename(temp, file);
+    await sequelize.transaction(async transaction => {
+      await EnigmaMedia.create({ id, kind: 'image', mime, size: data.length, uploaded_by: uploadedBy }, { transaction });
+    });
+  } catch (error) {
+    await fs.rm(temp, { force: true });
+    await fs.rm(file, { force: true });
+    throw error;
+  }
+  console.log(`[ADMIN] Média ${id} enregistré (${mime}, ${data.length} octets).`);
+  return { id, mime, size: data.length };
+}
+
+/** Load a registered media file; null (with a warning) when unknown, invalid or missing on disk. */
+export async function readMedia(id: string): Promise<{ record: EnigmaMedia; mime: EnigmaMediaMime; data: Buffer } | null> {
+  if (typeof id !== 'string' || !MEDIA_ID_RE.test(id)) return null;
+  const record = await EnigmaMedia.findByPk(id);
+  if (!record) return null;
+  try {
+    const data = await fs.readFile(mediaFilePath(id, record.mime));
+    return { record, mime: record.mime, data };
+  } catch (error) {
+    console.warn(`[WARN] Fichier du média ${id} introuvable sur le disque :`, error);
+    return null;
+  }
+}
+
+/**
+ * Check the media referenced by an enigma payload, inside the caller's transaction:
+ * every id must be registered, a Concepteur may only use their own uploads (or ids already
+ * attached to the enigma), and grid images must be decodable by the bot (PNG/JPEG).
+ */
+export async function assertMediaReferences(
+  references: readonly EnigmaMediaReference[],
+  options: { actor?: MediaActor | null; alreadyAttached?: readonly string[]; transaction?: Transaction } = {},
+): Promise<void> {
+  if (!references.length) return;
+  const ids = [...new Set(references.map(r => r.id))];
+  const rows = await EnigmaMedia.findAll({ where: { id: { [Op.in]: ids } }, transaction: options.transaction });
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const attached = new Set(options.alreadyAttached ?? []);
+  for (const ref of references) {
+    const row = byId.get(ref.id);
+    if (!row) throw new GameRuleError('MEDIA_MISSING', 'Un média joint est introuvable : renvoie le fichier.');
+    if (options.actor?.role === 'concepteur' && row.uploaded_by !== options.actor.discordId && !attached.has(ref.id)) {
+      throw new GameRuleError('FORBIDDEN', 'Tu ne peux joindre que les fichiers que tu as envoyés.');
+    }
+    if (ref.requiresDecoding && row.mime === 'image/webp') {
+      throw new GameRuleError('MEDIA_TYPE', 'La grille « 4 images » accepte uniquement des images PNG ou JPEG.');
+    }
+  }
+}

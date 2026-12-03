@@ -31,6 +31,8 @@ npm run db:backup -- /chemin/backup.sqlite
 
 La commande utilise `VACUUM INTO`, puis `PRAGMA integrity_check` sur la copie. Elle refuse d'écraser un fichier existant. Une sauvegarde n'est pas une simple copie à chaud du fichier principal SQLite : des écritures peuvent se trouver dans le WAL. Protéger les sauvegardes comme les données du bot ; elles contiennent notamment les réponses d'énigmes.
 
+Les images d'énigmes (#66) ne sont **pas** dans SQLite : elles vivent sous `DATA_DIR/uploads/images/`. Sauvegarder ce dossier avec la base (même moment, mêmes protections : il contient notamment les images originales secrètes des silhouettes). Un fichier absent au moment de publier n'empêche pas la publication (le message part sans lui, avec une alerte MJ).
+
 ## Migrer une base existante
 
 1. Arrêter le conteneur du bot et conserver une sauvegarde vérifiée.

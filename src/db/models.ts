@@ -201,6 +201,21 @@ export class EnigmaAttempt extends Model<InferAttributes<EnigmaAttempt>, InferCr
   declare updated_at: Date;
 }
 
+export const ENIGMA_MEDIA_KINDS = ['image'] as const;
+export type EnigmaMediaKind = (typeof ENIGMA_MEDIA_KINDS)[number];
+export const ENIGMA_MEDIA_MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export type EnigmaMediaMime = (typeof ENIGMA_MEDIA_MIMES)[number];
+
+/** Registry of uploaded enigma media files (stored on disk as DATA_DIR/uploads/images/<id>.<ext>). */
+export class EnigmaMedia extends Model<InferAttributes<EnigmaMedia>, InferCreationAttributes<EnigmaMedia>> {
+  declare id: string;
+  declare kind: EnigmaMediaKind;
+  declare mime: EnigmaMediaMime;
+  declare size: number;
+  declare uploaded_by: string;
+  declare created_at: CreationOptional<Date>;
+}
+
 export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCreationAttributes<TourSnapshot>> {
   declare id: CreationOptional<number>;
   declare discord_id: CreationOptional<string>;
@@ -844,6 +859,41 @@ EnigmaAttempt.addHook('afterFind', result => {
     if (!(attempt instanceof EnigmaAttempt)) continue;
     if (Object.hasOwn(attempt.dataValues, 'attempts')) strings(attempt.attempts, 'attempts');
     if (Object.hasOwn(attempt.dataValues, 'reward_pieces')) integer(attempt.reward_pieces, 'reward_pieces', 0);
+  }
+});
+
+EnigmaMedia.init({
+  id: { type: DataTypes.STRING(36), primaryKey: true, allowNull: false },
+  kind: { type: DataTypes.STRING, allowNull: false },
+  mime: { type: DataTypes.STRING, allowNull: false },
+  size: { type: DataTypes.INTEGER, allowNull: false },
+  uploaded_by: { type: DataTypes.STRING, allowNull: false },
+  created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+}, {
+  sequelize,
+  modelName: 'EnigmaMedia',
+  tableName: 'enigma_media',
+  timestamps: false,
+  indexes: [{ name: 'enigma_media_uploaded_by', fields: ['uploaded_by'] }],
+});
+
+function assertEnigmaMediaRow(row: EnigmaMedia, partial = false): void {
+  const has = (key: keyof EnigmaMedia) => !partial || Object.hasOwn(row.dataValues, key);
+  if (has('kind') && !(ENIGMA_MEDIA_KINDS as readonly string[]).includes(row.kind)) {
+    throw new TypeError(`Type de média invalide : ${String(row.kind)}`);
+  }
+  if (has('mime') && !(ENIGMA_MEDIA_MIMES as readonly string[]).includes(row.mime)) {
+    throw new TypeError(`Type MIME de média invalide : ${String(row.mime)}`);
+  }
+  if (has('size')) integer(row.size, 'size', 1);
+}
+
+EnigmaMedia.addHook('beforeCreate', row => {
+  if (row instanceof EnigmaMedia) assertEnigmaMediaRow(row);
+});
+EnigmaMedia.addHook('afterFind', result => {
+  for (const row of Array.isArray(result) ? result : [result]) {
+    if (row instanceof EnigmaMedia) assertEnigmaMediaRow(row, true);
   }
 });
 

@@ -26,6 +26,7 @@ import { YOSHI_RUNNERS, minBetAmount, stopYoshiCommentaryTimers } from '../satur
 import { requireSaturdayEvent } from '../saturday/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
+import { attachEnigmaMedia } from './enigma-media';
 import { afterGameAction, withGameLock, withScheduledLock } from './transaction';
 import { gameNow } from '../utils/clock';
 import { parisClock, parisDateKey } from '../utils/time';
@@ -135,8 +136,8 @@ async function notifyLowStock(client: ChannelHost, lowStock: season.LowStockAler
 }
 
 /** Enigma publication time: publish the enigma and lock the board, or keep it open without enigma. */
-export async function handle17hTransition(client: CronClient): Promise<void> {
-  const result = await season.dailyTransition();
+export async function handle17hTransition(client: CronClient, now: Date = gameNow()): Promise<void> {
+  const result = await season.dailyTransition(now);
   if (result.kind === 'skip') {
     console.log('[CRON] Transition quotidienne : aucune transition (saison en attente, terminée ou sans joueur).');
     return;
@@ -164,10 +165,11 @@ export async function handle17hTransition(client: CronClient): Promise<void> {
       rolePing: rolePing(),
       configOverride: result.enigmaConfigOverride,
     });
+    const publishMedia = format.mediaPlan?.(result.enigmaPayload, 'publish') ?? null;
     await afterGameAction(async () => {
       const channel = await enigmaChannel(client);
       if (channel) {
-        await channel.send(publishPayload);
+        await channel.send(await attachEnigmaMedia(client, publishPayload, publishMedia, `publication du tour ${result.tour}`));
       } else console.warn('[WARN] Salon énigme indisponible : énigme publiée en base uniquement.');
       let lock = `⏰ **Fin du tour de jeu !** Le plateau est maintenant verrouillé jusqu'à ${closeLabel} (résolution de l'énigme).\n`;
       if (result.forgotten.length) {
@@ -264,7 +266,9 @@ export async function publishHint(client: ChannelHost, index: 1 | 2 | 3): Promis
     try {
       const channel = await enigmaChannel(client);
       if (!channel) throw new Error(`Salon énigme indisponible pour l'indice ${index}`);
-      await channel.send(`${rolePing()}💡 **Indice ${index} (${formatHour(hour)}) :** ${claimed.text}`);
+      const body = claimed.text ?? '🖼️ Une nouvelle image est révélée dans la grille !';
+      const text = `${rolePing()}💡 **Indice ${index} (${formatHour(hour)}) :** ${body}`;
+      await channel.send(await attachEnigmaMedia(client, text, claimed.media, `indice ${index}`));
       console.log(`[CRON] Indice ${index} publié.`);
     } catch (error) {
       console.warn(`[WARN] Indice ${index} non publié, remise en attente :`, error);

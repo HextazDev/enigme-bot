@@ -1,4 +1,6 @@
 import { afterGameAction } from './transaction';
+import { attachEnigmaMedia } from './enigma-media';
+import { enigmaMediaPlan } from '../services/enigma';
 import { formatHour, resolvePlanning } from '../domain/schedule';
 import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
 import { finishEnigmaWithDetails, diceLabel } from '../services/enigma';
@@ -25,6 +27,7 @@ export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
     roleEnigmeId: config.roleEnigmeId,
     diceLabel,
   });
+  const closeMedia = activeEnigme ? enigmaMediaPlan(format, activeEnigme.payload, 'close') : null;
 
   let signalAnnouncementDone!: () => void;
   const announcementSettled = new Promise<void>(resolve => {
@@ -40,7 +43,7 @@ export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
           console.warn('[WARN] Énigme clôturée, salon indisponible pour l’annonce.');
           return;
         }
-        await channel.send(message);
+        await channel.send(await attachEnigmaMedia(client, message, closeMedia, "clôture de l'énigme"));
         console.log(`[CRON] Énigme terminée à ${closeLabel}, plateau ouvert.`);
       } finally {
         signalAnnouncementDone();

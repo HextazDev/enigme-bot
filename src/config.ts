@@ -37,6 +37,10 @@ const config = {
     botApiHost: process.env.BOT_API_HOST?.trim() || '127.0.0.1',
     botApiSecret: process.env.BOT_API_SECRET?.trim() || '',
     webPublicUrl: process.env.WEB_PUBLIC_URL?.trim() || '',
+    // Max size of an uploaded enigma image (bytes, default 5 MB).
+    mediaMaxImageBytes: process.env.MEDIA_MAX_IMAGE_BYTES?.trim()
+      ? Number(process.env.MEDIA_MAX_IMAGE_BYTES.trim())
+      : 5 * 1024 * 1024,
 };
 
 function validateConfig(): void {
@@ -58,6 +62,9 @@ function validateConfig(): void {
     if (config.botApiSecret.length < 16) {
       throw new Error('Configuration invalide : BOT_API_SECRET doit contenir au moins 16 caractères lorsque BOT_API_PORT est défini');
     }
+  }
+  if (!Number.isSafeInteger(config.mediaMaxImageBytes) || config.mediaMaxImageBytes <= 0) {
+    throw new Error('Configuration invalide : MEDIA_MAX_IMAGE_BYTES doit être un entier > 0');
   }
   if (config.webPublicUrl) {
     try {

@@ -161,6 +161,19 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 | `statut` | STRING | NOT NULL, défaut `"en_stock"` (`brouillon`, `en_stock`, `planifiee`, `active`, `terminee`) |
 | `auteur_id` | STRING | nullable, défaut `null` |
 
+### `enigma_media` (migration 016, #66)
+
+Registre des fichiers joints aux énigmes (images ; mutualisable avec l'audio de #51). Le fichier est stocké hors base sous `DATA_DIR/uploads/images/<id>.<ext>` ; `enigmes.payload.media` ne contient que l'identifiant opaque.
+
+| Colonne | Type | Défaut / contrainte |
+|---|---|---|
+| `id` | STRING(36) | PK, UUID v4 minuscule (`crypto.randomUUID()`) |
+| `kind` | STRING | NOT NULL (`image`) |
+| `mime` | STRING | NOT NULL (`image/png`, `image/jpeg`, `image/webp`, déterminé par magic bytes) |
+| `size` | INTEGER | NOT NULL, ≥ 1 (octets après nettoyage des métadonnées) |
+| `uploaded_by` | STRING | NOT NULL, Discord ID de l'envoyeur (index `enigma_media_uploaded_by`, contrôle Concepteur) |
+| `created_at` | DATE | NOT NULL, défaut maintenant |
+
 ### `tour_snapshots`
 
 | Colonne | Type | Défaut / contrainte |
@@ -243,6 +256,8 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `009-saturday-events` : ajoute `plateau.saturday_state` (état persistant des événements du samedi).
 - `010-remind-plateau-open` : ajoute `joueurs.auto_remind_plateau_open` (préférence d’alerte MP à l’ouverture du plateau).
 - `011-enigma-bonus-die` : ajoute `joueurs.de_bonus_enigme` et `tour_snapshots.de_bonus_enigme` (dé bonus d’énigme Mario Party + restauration snapshot).
+- `012-magic-link-tokens` à `015-enigma-attempts` : liens magiques, Grand Quiz et essais d'énigmes web (voir `src/db/migrations.ts`).
+- `016-enigma-media` : crée la table `enigma_media` (registre des images d'énigmes, #66).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).

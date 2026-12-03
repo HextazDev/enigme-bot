@@ -33,6 +33,20 @@ Deux modes sont disponibles au lancement d'une saison (`/admin start`) : **Mario
 - Récompense selon l'heure de la proposition : **10 / 7 / 4 / 2 pièces** (17h-18h, 18h-19h, 19h-20h, 20h-21h). En Mario Party (si `events.enigmaBonusDice` est actif, réglable via `/admin config events`), s'ajoute un **2e dé bonus** pour le tour suivant : **Dé d'Or (1–10)** sur la 1re tranche, **Dé d'Argent (1–6)** sur la 2e, **Dé de Bronze (1–3)** sur la 3e, aucun sur la 4e (expiré à la prochaine transition 17h ou au Marché Noir s'il n'est pas utilisé). Sur l'île : **Dé d'Or / d'Argent / de Bronze / en Chocolat**.
 - Une réponse validée l'est une seule fois. Une réponse non conforme coûte 1 pièce. Le MJ peut valider après 21h (récompense seule, pas de tour supplémentaire).
 
+### Énigmes en images (format Texte, #66)
+
+Une énigme Texte peut joindre **un** média, préparé depuis le back-office (bloc « Média joint ») ; on y répond toujours avec `/deviner` et les récompenses restent celles des tranches horaires.
+
+| Disposition | 17h | Indices 1-3 | 21h |
+| :--- | :--- | :--- | :--- |
+| **Image** | l'image est jointe à l'énoncé | inchangés | inchangée |
+| **Silhouette** | la silhouette fournie par le MJ est jointe | inchangés | l'image originale est jointe à la réponse si « Révéler l'image originale à la clôture » est active (par défaut), sinon elle n'est jamais publiée |
+| **4 images** (2 à 4) | grille 2×2 : image 1 visible, autres cases masquées | **Révélation progressive** (par défaut) : chaque indice republie la grille avec une image de plus ; le texte d'indice devient facultatif. Les indices au-delà du nombre d'images ne révèlent rien | inchangée |
+
+- Option « Révélation progressive » désactivée : la grille complète est publiée à 17h, les indices redeviennent du texte seul.
+- Les cases masquées sont des aplats numérotés (aucun flou de l'image cachée) ; les fichiers joints portent des noms neutres (`enigme.png`, `grille-indice-2.png`, `reponse.png`).
+- Formats : PNG, JPEG ou WebP (5 Mo max par défaut, `MEDIA_MAX_IMAGE_BYTES`) ; la grille « 4 images » accepte PNG et JPEG uniquement (elle est dessinée par le bot).
+
 ---
 
 ## 🎲 Mario Party

@@ -28,8 +28,10 @@ function assertValidFormat(format: unknown): asserts format is EnigmaFormat<Json
   if (candidate.evaluateGuess !== undefined && typeof candidate.evaluateGuess !== 'function') {
     throw new TypeError(`Le format "${candidate.id}" : evaluateGuess doit être une fonction.`);
   }
-  if (candidate.extractMirror !== undefined && typeof candidate.extractMirror !== 'function') {
-    throw new TypeError(`Le format "${candidate.id}" : extractMirror doit être une fonction.`);
+  for (const optional of ['extractMirror', 'mediaPlan', 'mediaReferences'] as const) {
+    if (candidate[optional] !== undefined && typeof candidate[optional] !== 'function') {
+      throw new TypeError(`Le format "${candidate.id}" : ${optional} doit être une fonction.`);
+    }
   }
 }
 

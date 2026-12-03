@@ -2,11 +2,14 @@ import http, { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { Client } from 'discord.js';
 import { gameNow } from '../utils/clock';
 import { resolveActorRole, verifyBearerSecret } from './auth';
-import { HttpApiError, readJsonBody, sendBinary, sendError, sendJson } from './http';
+import { HttpApiError, readJsonBody, readRawBody, sendBinary, sendError, sendJson } from './http';
+import { maxImageBytes } from '../services/media';
 import {
   handleAdminCreateEnigma,
   handleAdminCreateQuizQuestion,
   handleAdminDeleteEnigma,
+  handleAdminGetMedia,
+  handleAdminUploadMedia,
   handleAdminDeleteQuizQuestion,
   handleAdminEndSeason,
   handleAdminGetConfig,
@@ -193,6 +196,23 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
           sendJson(res, 200, await handleAdminDeleteEnigma(actor, id));
           return;
         }
+      }
+      if (pathname === '/internal/admin/media' && method === 'POST') {
+        // RBAC before reading the body: unauthorized callers never get to stream an upload.
+        const actor = await resolveAdminActor(req, client);
+        if (actor.role !== 'mj' && actor.role !== 'concepteur') {
+          throw new HttpApiError(403, 'FORBIDDEN', 'Accès réservé au Maître du Jeu ou aux Concepteurs.');
+        }
+        const data = await readRawBody(req, maxImageBytes());
+        sendJson(res, 201, await handleAdminUploadMedia(actor, data));
+        return;
+      }
+      const mediaIdMatch = /^\/internal\/admin\/media\/([^/]+)$/.exec(pathname);
+      if (mediaIdMatch && method === 'GET') {
+        const actor = await resolveAdminActor(req, client);
+        const media = await handleAdminGetMedia(actor, decodeSegment(mediaIdMatch[1]!));
+        sendBinary(res, 200, media.contentType, media.data);
+        return;
       }
       if (pathname === '/internal/admin/quiz-questions') {
         const actor = await resolveAdminActor(req, client);
