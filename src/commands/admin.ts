@@ -29,7 +29,7 @@ import {
 import { GameRuleError, JsonObject } from '../domain/types';
 import { MAX_TEXTE_ENONCE_LENGTH } from '../enigmas/formats/texte';
 import { endSeason } from '../game/endgame';
-import { applyPlanningUpdate, handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
+import { announceHomestretch, applyPlanningUpdate, handleSaturday10hBets, handleSunday11hBlackMarket } from '../game/cron';
 import { getActiveMode, getAllModes } from '../gamemodes/registry';
 import { validateYoshiRaceConfig } from '../saturday/events/yoshi-race';
 import { getSaturdayEvent, listSaturdayEvents } from '../saturday/registry';
@@ -659,9 +659,10 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       return;
     }
     case 'lancer_enigme': {
-      const { tour, maxTours } = await adminService.skipEnigma();
+      const { tour, maxTours, homestretch } = await adminService.skipEnigma();
       console.log(`[ADMIN] Tour incrémenté sans énigme (${tour}/${maxTours}) par ${interaction.user.id}.`);
       await editReply(interaction, `📣 **Tour ${tour}/${maxTours}** : Le tour a été incrémenté exceptionnellement sans énigme. Le plateau est ouvert.`);
+      await announceHomestretch(interaction.client, homestretch);
       return;
     }
     case 'stop': {

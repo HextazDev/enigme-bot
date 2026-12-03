@@ -66,8 +66,8 @@ Une énigme Texte peut joindre **un** média, préparé depuis le back-office (b
 
 | Case | Effet à l'arrivée |
 | :--- | :--- |
-| Bleue | +3 pièces (+6 aux tours 26 à 30) + **15 % de chance** de trouver un **Dé Spécial MP10** (si `events.specialDice` est actif ; si l'inventaire est plein, menu privé 60 s pour choisir lequel des 4 objets supprimer, sinon le dé trouvé reste sur la case). |
-| Rouge | -3 pièces (-6 aux tours 26 à 30), jamais sous 0. |
+| Bleue | +3 pièces (+6 pendant la Dernière Ligne Droite) + **15 % de chance** de trouver un **Dé Spécial MP10** (si `events.specialDice` est actif ; si l'inventaire est plein, menu privé 60 s pour choisir lequel des 4 objets supprimer, sinon le dé trouvé reste sur la case). |
+| Rouge | -3 pièces (-6 pendant la Dernière Ligne Droite), jamais sous 0. |
 | Verte | Déclenche un **mini-jeu interactif** (Les 3 Coffres ou Stop-ou-Encore, si `events.miniGames` est actif ; sinon neutre). |
 | Chance | 50 % bonus aléatoire (+5/+10/+15 pièces, objet, vol de 5 pièces, sac plein) ou 50 % **mini-jeu interactif** (si `events.miniGames` est actif). |
 | Malchance | Au hasard : -5/-10 pièces, perte d'un objet, dé limité à 3, ou roulette de Bowser. |
@@ -105,6 +105,17 @@ Une énigme Texte peut joindre **un** média, préparé depuis le back-office (b
 | 🎁 Packs Promo 1 / 2 | 15 / 25 | Champignon + Tuyau / Dé pipé + Miroir (2 places libres requises). |
 
 Les joueurs de la moitié basse du classement voient plus souvent les objets rares en boutique.
+
+### 🏁 Dernière Ligne Droite (`SeasonConfig.homestretch`)
+
+Les **`turns` derniers tours** de la saison (5 par défaut, réglable de 0 à 10 ; `0` la désactive ; plafonnée à la durée de la saison) : du tour 26 au tour 30 pour une saison de 30 tours. Les effets sont opt-in :
+
+- **Annonce solennelle** dans le salon du plateau au premier tour de la Dernière Ligne Droite (transition de 17h, ouverture du Marché Noir ou `/admin lancer_enigme`), une seule fois par saison. Elle ne liste que les effets activés. Si le seuil a été sauté (`/admin tour`), elle a lieu à la transition suivante.
+- `doubleBlueRed` (défaut : oui) : cases Bleues et Rouges doublées (+6 / -6 par défaut).
+- `lastPlaceBonus` (défaut : oui, 10 pièces + objet aléatoire) : coup de pouce **unique**, attribué à l'annonce au(x) joueur(s) actif(s) dernier(s) du classement (Étoiles puis pièces ; tous les ex æquo). Les fantômes en sont exclus et il n'y a pas de « dernier » avec moins de 2 joueurs actifs. L'objet standard aléatoire n'est donné que s'il reste une place dans l'inventaire.
+- `blackMarketShop` (défaut : oui) : les objets activés du Marché Noir rejoignent le palier rare des boutiques quotidiennes jusqu'à la fin de la saison. Le dimanche, le Marché Noir reste exclusif.
+
+Réglable depuis le back-office (Configuration de saison) ; consultable dans `/documentation`.
 
 ### Week-end
 

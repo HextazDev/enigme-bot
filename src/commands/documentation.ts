@@ -13,7 +13,7 @@ import {
 } from '../domain/schedule';
 import {
   BONUS_STAR_LABELS,
-  lastTurnsThreshold,
+  homestretchThreshold,
   resolveAllItems,
   resolveSeasonConfig,
 } from '../domain/season-config';
@@ -28,7 +28,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const planning = resolvePlanning(plateau);
   const rewards = cfg.economy.enigmaRewards;
   const rewardsSlash = rewards.join('/');
-  const threshold = lastTurnsThreshold(cfg.season.maxTours);
+  const threshold = homestretchThreshold(cfg);
+  const doubledFrom = threshold !== null && cfg.homestretch.doubleBlueRed ? threshold : null;
   const bonusNames = cfg.season.enabledBonusStars.map(id => BONUS_STAR_LABELS[id]).join(', ');
 
   const publishLabel = formatHour(planning.enigma.publishHour);
@@ -85,8 +86,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     .setColor('#2ecc71')
     .setDescription(
       `🟩 **Verte / Départ** : ${cfg.events.miniGames ? 'La case **Verte** déclenche un **mini-jeu interactif** (Les 3 Coffres ou Stop-ou-Encore) ; Départ est neutre.' : 'Case neutre.'}\n`
-      + `🟦 **Bleue** : +${cfg.economy.blueCoins} pièces (passe à **+${cfg.economy.blueCoins * 2} pièces** dès le tour ${threshold})${blueSpecialDoc}\n`
-      + `🟥 **Rouge** : -${cfg.economy.redCoins} pièces (passe à **-${cfg.economy.redCoins * 2} pièces** dès le tour ${threshold}).\n`
+      + `🟦 **Bleue** : +${cfg.economy.blueCoins} pièces${doubledFrom !== null ? ` (passe à **+${cfg.economy.blueCoins * 2} pièces** dès le tour ${doubledFrom})` : ''}${blueSpecialDoc}\n`
+      + `🟥 **Rouge** : -${cfg.economy.redCoins} pièces${doubledFrom !== null ? ` (passe à **-${cfg.economy.redCoins * 2} pièces** dès le tour ${doubledFrom})` : ''}.\n`
       + `🍀 **Chance** : ${cfg.events.miniGames ? '50 % bonus aléatoire (pièces, objet, vol, sac plein) ou 50 % **mini-jeu interactif** (🎁 3 Coffres ou 🎲 Stop-ou-Encore, 60 s).' : 'Bonus aléatoire (pièces, objet, vol, sac plein).'}\n`
       + `🌩️ **Malchance** : Malus aléatoire (perte de pièces, objet, dé limité${cfg.events.bowser ? ', TP Bowser' : ''}).\n`
       + `👻 **Boo** : Permet de voler des pièces (gratuit) ou une Étoile (coûte **${cfg.economy.booStarPrice} pièces**) à un autre joueur. *(Il suffit de passer devant)*\n`
@@ -113,6 +114,17 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
         : '*Le Marché Noir est désactivé pour cette saison.*'),
     );
 
+  const homestretchEffects = [
+    cfg.homestretch.doubleBlueRed ? 'cases Bleues et Rouges doublées' : null,
+    cfg.homestretch.blackMarketShop ? 'objets du Marché Noir ajoutés aux boutiques' : null,
+    cfg.homestretch.lastPlaceBonus.enabled
+      ? `coup de pouce unique pour le(s) dernier(s) du classement (+${cfg.homestretch.lastPlaceBonus.pieces} pièces${cfg.homestretch.lastPlaceBonus.giveRandomItem ? ' et un objet aléatoire' : ''})`
+      : null,
+  ].filter((effect): effect is string => effect !== null);
+  const homestretchDoc = threshold === null
+    ? '*Désactivée pour cette saison.*'
+    : `Du tour **${threshold}** au tour **${cfg.season.maxTours}**, annoncée solennellement au premier tour : ${homestretchEffects.length ? homestretchEffects.join(', ') : 'aucun effet spécial'}.`;
+
   const embedEvents = new EmbedBuilder()
     .setTitle('📅 Événements Spéciaux')
     .setColor('#9b59b6')
@@ -126,7 +138,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       + `🏴‍☠️ **${bmDayCap} (Marché Noir dès ${bmOpenLabel})**\n`
       + (cfg.events.sundayBlackMarket
         ? `Le ${bmDayLabel}, il n'y a pas d'énigme. La boutique classique est remplacée par le Marché Noir avec des objets exclusifs.`
-        : `*Le Marché Noir du ${bmDayLabel} est désactivé pour cette saison.*`),
+        : `*Le Marché Noir du ${bmDayLabel} est désactivé pour cette saison.*`)
+      + `\n\n🏁 **Dernière Ligne Droite**\n`
+      + homestretchDoc,
     );
 
   const embedCommands = new EmbedBuilder()

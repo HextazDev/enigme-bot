@@ -2,7 +2,7 @@ import { LandingEvent } from './events';
 import { saveTurnSnapshot } from '../../game/snapshot';
 import { at } from '../../domain/types';
 import { marioPending } from '../../domain/persisted';
-import { resolveEnabledSpecialDice, resolveEnabledStandardItems, resolveSeasonConfig } from '../../domain/season-config';
+import { isHomestretchTurn, resolveEnabledSpecialDice, resolveEnabledStandardItems, resolveSeasonConfig } from '../../domain/season-config';
 import { Op, Transaction } from 'sequelize';
 import { Joueur, Plateau, sequelize } from '../../db/models';
 import { BoardCase, ChestKind, GameRuleError, Item, MarioDropItemPending, MarioMinigamePending, MarioPending, PushYourLuckStage, Random, isTrap, newToken, pick, randomInt } from '../../domain/types';
@@ -79,7 +79,8 @@ async function move(state: State, actor: Actor, resume: MarioStop | null, transa
     const pending: MarioPending = { type: result.stop, case: result.position, token: newToken(options.random) };
     joueur.action_en_attente = pending;
     const isSundayMarket = isBlackMarketDay(options.now, resolvePlanning(plateau)) && seasonConfig.events.sundayBlackMarket;
-    const shop = result.stop === 'boutique' ? await prepareShop(joueur, transaction, options.random, isSundayMarket, seasonConfig) : [];
+    const homestretchMarket = seasonConfig.homestretch.blackMarketShop && isHomestretchTurn(seasonConfig, plateau.tour);
+    const shop = result.stop === 'boutique' ? await prepareShop(joueur, transaction, options.random, isSundayMarket, seasonConfig, homestretchMarket) : [];
     await joueur.save({ transaction });
     return { kind: 'stopped', stop: result.stop, caseId: result.position, shop, pending, joueur, plateau, walked };
   }
@@ -167,7 +168,8 @@ export async function recoverLegacyPending(options: Options = {}): Promise<strin
       if (!stop) continue;
       joueur.action_en_attente = { type: stop, case: joueur.position, token: newToken(opts.random) };
       const isSundayMarket = isBlackMarketDay(opts.now, planning) && seasonConfig.events.sundayBlackMarket;
-      if (stop === 'boutique') await prepareShop(joueur, transaction, opts.random, isSundayMarket, seasonConfig);
+      const homestretchMarket = seasonConfig.homestretch.blackMarketShop && isHomestretchTurn(seasonConfig, plateau.tour);
+      if (stop === 'boutique') await prepareShop(joueur, transaction, opts.random, isSundayMarket, seasonConfig, homestretchMarket);
       await joueur.save({ transaction });
       recovered.push(joueur.discord_id);
     }

@@ -3,7 +3,7 @@ import { Client } from 'discord.js';
 import { Enigme, Joueur, Plateau, SeasonArchive } from '../../db/models';
 import {
   BONUS_STAR_LABELS,
-  lastTurnsThreshold,
+  homestretchThreshold,
   resolveAllItems,
   resolveSeasonConfig,
 } from '../../domain/season-config';
@@ -250,7 +250,8 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
     startedAt: plateau.season_started_at ? new Date(plateau.season_started_at).toISOString() : null,
     tour: plateau.tour,
     maxTours,
-    lastTurnsThreshold: lastTurnsThreshold(maxTours),
+    // Dernière Ligne Droite (Mario Party only): first homestretch turn, null when disabled or not applicable.
+    lastTurnsThreshold: plateau.game_mode === 'mario_party' ? homestretchThreshold(seasonConfig) : null,
     mode: {
       id: mode.id,
       name: mode.name,
@@ -307,6 +308,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
       inventoryLimit: seasonConfig.economy.inventoryLimit,
       enigmaRewards: seasonConfig.economy.enigmaRewards,
       events: seasonConfig.events,
+      homestretch: seasonConfig.homestretch,
       items: resolvedItems,
     },
     planning,

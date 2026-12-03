@@ -22,6 +22,7 @@ import {
 import { GameRuleError } from '../domain/types';
 import { requireEnigmaFormat } from '../enigmas/registry';
 import { getActiveInteractions } from '../gamemodes/registry';
+import { HomestretchEntry, formatHomestretchAnnouncement } from '../gamemodes/mario_party/homestretch';
 import { resolveSaturdayState } from '../saturday/event-interface';
 import { YOSHI_RUNNERS, minBetAmount, stopYoshiCommentaryTimers } from '../saturday/events/yoshi-race';
 import { requireSaturdayEvent } from '../saturday/registry';
@@ -63,6 +64,12 @@ async function announceGhosts(client: ChannelHost, ghosts: string[], ghostAfterD
   for (const id of ghosts) {
     await announce(client, `👻 **<@${id}>** ne donne plus de nouvelles depuis ${ghostAfterDays} tours et s'est transformé(e) en fantôme ! Son personnage est maintenant bloqué jusqu'à son possible réveil.`);
   }
+}
+/** Dernière Ligne Droite entry (committed by the turn transition): public announcement, post-commit. */
+export async function announceHomestretch(client: ChannelHost, entry: HomestretchEntry | null): Promise<void> {
+  if (!entry) return;
+  await announce(client, `${rolePing()}${formatHomestretchAnnouncement(entry, id => `<@${id}>`)}`);
+  console.log(`[GAME] Dernière Ligne Droite annoncée au tour ${entry.tour}/${entry.maxTours} (${entry.recipients.length} coup(s) de pouce).`);
 }
 async function username(client: ChannelHost, id: string): Promise<string> {
   if (!client.users) return `Joueur inconnu (ID: ${id})`;
@@ -181,6 +188,7 @@ export async function handle17hTransition(client: CronClient, now: Date = gameNo
       await announce(client, lock);
       console.log(`[CRON] Énigme du Tour ${result.tour} publiée à ${publishLabel} (type=${result.enigmaType}).`);
     });
+    await announceHomestretch(client, result.homestretch);
     await notifyLowStock(client, result.lowStock);
     return;
   }
@@ -190,6 +198,7 @@ export async function handle17hTransition(client: CronClient, now: Date = gameNo
   }
   console.warn("[WARN] Aucune énigme programmée aujourd'hui : le plateau reste ouvert.");
   await announce(client, `${rolePing()}⚠️ **Aucune énigme n'a été programmée aujourd'hui !** Le plateau reste ouvert. N'oubliez pas d'utiliser \`/admin programmer_enigme\` demain.`);
+  await announceHomestretch(client, result.homestretch);
   await notifyLowStock(client, result.lowStock);
 }
 
@@ -260,6 +269,7 @@ export async function handleSunday11hBlackMarket(client: CronClient, manual = fa
     return true;
   }
   await announce(client, `${rolePing()}🛍️ **LE MARCHÉ NOIR EST OUVERT !${manual ? ' (Action manuelle du MJ)' : ''}** 🛍️\nLe plateau est déverrouillé, aucune énigme aujourd'hui. Les boutiques proposent des objets dévastateurs exclusifs ! Utilisez \`/jouer\` pour en profiter !`);
+  await announceHomestretch(client, result.homestretch);
   return true;
 }
 

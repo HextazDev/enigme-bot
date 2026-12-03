@@ -182,23 +182,23 @@ test('SeasonConfig drives maxTours, ghostAfterDays, starPrice, booStarPrice, blu
   await admin.giveItem('p1', '🍄 Champignon');
   await assert.rejects(admin.giveItem('p1', '🍄 Champignon'), code('FULL'));
 
-  // Custom blue/red coins + doubling at lastTurnsThreshold(12) === 9 + disabled Bowser/Coup du Sort
+  // Custom blue/red coins + doubling from the Dernière Ligne Droite (5 turns of 12 => tour 8) + disabled Bowser/Coup du Sort
   const b = await Plateau.findByPk(1);
   const p1 = await Joueur.findByPk('p1');
   p1.pieces = 10;
-  b.tour = 8;
+  b.tour = 7;
   await sequelize.transaction(async t => {
     await applyLanding({ joueur: p1, plateau: b, caseArrivee: { id: 2, x: 0, y: 0, type: 'Bleue', name: 'Bleue', next: [3] }, actor: { id: 'p1', username: 'P1' }, trap: null, chooseStar: async () => 5, random: () => 0.1 }, t);
   });
-  assert.equal(p1.pieces, 16, 'blueCoins = 6 before lastTurnsThreshold');
+  assert.equal(p1.pieces, 16, 'blueCoins = 6 before the homestretch threshold');
 
   await sequelize.transaction(async t => {
     await applyLanding({ joueur: p1, plateau: b, caseArrivee: { id: 3, x: 0, y: 0, type: 'Rouge', name: 'Rouge', next: [4] }, actor: { id: 'p1', username: 'P1' }, trap: null, chooseStar: async () => 5, random: () => 0.1 }, t);
   });
-  assert.equal(p1.pieces, 12, 'redCoins = 4 before lastTurnsThreshold');
+  assert.equal(p1.pieces, 12, 'redCoins = 4 before the homestretch threshold');
 
-  // At tour 9 (lastTurnsThreshold(12) = 9): blue (+12) and red (-8) are doubled
-  b.tour = 9;
+  // At tour 8 (homestretchThreshold = 12 - 5 + 1): blue (+12) and red (-8) are doubled
+  b.tour = 8;
   await sequelize.transaction(async t => {
     await applyLanding({ joueur: p1, plateau: b, caseArrivee: { id: 2, x: 0, y: 0, type: 'Bleue', name: 'Bleue', next: [3] }, actor: { id: 'p1', username: 'P1' }, trap: null, chooseStar: async () => 5, random: () => 0.1 }, t);
   });

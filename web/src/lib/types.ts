@@ -128,7 +128,8 @@ export interface PublicSeasonActive {
   startedAt: string | null;
   tour: number;
   maxTours: number;
-  lastTurnsThreshold: number;
+  /** First turn of the Dernière Ligne Droite; null when disabled or outside Mario Party. */
+  lastTurnsThreshold: number | null;
   mode: {
     id: string;
     name: string;
@@ -202,6 +203,7 @@ export interface PublicSeasonActive {
       specialDice: boolean;
       enigmaBonusDice: boolean;
     };
+    homestretch: HomestretchRules;
     items: PublicSeasonItem[];
   };
   planning: GamePlanning;
@@ -367,6 +369,13 @@ export interface AdminSupervisionResponse {
   }>;
 }
 
+export interface HomestretchRules {
+  turns: number;
+  doubleBlueRed: boolean;
+  lastPlaceBonus: { enabled: boolean; pieces: number; giveRandomItem: boolean };
+  blackMarketShop: boolean;
+}
+
 export interface SeasonConfig {
   preset: SeasonPresetId;
   season: {
@@ -398,6 +407,7 @@ export interface SeasonConfig {
     rotation: string[];
     eventConfigs: Record<string, Record<string, unknown>>;
   };
+  homestretch: HomestretchRules;
 }
 
 export interface AdminSeasonOptionsResponse {

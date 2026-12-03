@@ -24,6 +24,7 @@ import { Enigme, Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
 import { GameRuleError, Random, isTrap } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { getActiveBoardCases, getActiveMode, getMode } from '../gamemodes/registry';
+import { HomestretchEntry, enterHomestretchIfDue } from '../gamemodes/mario_party/homestretch';
 import { isSaturdayEventOpen } from './saturday';
 import { revokeMagicLinksInTransaction } from './magic-link';
 import { cancelOpenQuizSessionsInTransaction } from './quiz';
@@ -414,7 +415,7 @@ export async function setTour(tour: number): Promise<void> {
 }
 
 /** Exceptional MJ action: start a turn without enigma. */
-export async function skipEnigma(): Promise<{ tour: number; maxTours: number }> {
+export async function skipEnigma(random: Random = Math.random): Promise<{ tour: number; maxTours: number; homestretch: HomestretchEntry | null }> {
   return run(async transaction => {
     const plateau = await requireBoard(transaction);
     if (plateau.enigme_status === 'season_ended') throw new GameRuleError('CLOSED', 'Aucune saison en cours.');
@@ -443,8 +444,11 @@ export async function skipEnigma(): Promise<{ tour: number; maxTours: number }> 
     plateau.tour += 1;
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
+    const cfg = resolveSeasonConfig(plateau);
+    const players = await Joueur.findAll({ transaction });
+    const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction);
     await plateau.save({ transaction });
-    return { tour: plateau.tour, maxTours: resolveSeasonConfig(plateau).season.maxTours };
+    return { tour: plateau.tour, maxTours: cfg.season.maxTours, homestretch };
   });
 }
 

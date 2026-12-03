@@ -57,6 +57,27 @@ export interface EventRules {
   enigmaBonusDice: boolean;
 }
 
+export interface LastPlaceBonusRules {
+  enabled: boolean;
+  pieces: number;
+  giveRandomItem: boolean;
+}
+
+/** Dernière Ligne Droite (Homestretch): the last `turns` turns of the season, with opt-in effects. `turns: 0` disables it. */
+export interface HomestretchRules {
+  turns: number;
+  doubleBlueRed: boolean;
+  lastPlaceBonus: LastPlaceBonusRules;
+  blackMarketShop: boolean;
+}
+
+export interface HomestretchInput {
+  turns?: number;
+  doubleBlueRed?: boolean;
+  lastPlaceBonus?: Partial<LastPlaceBonusRules>;
+  blackMarketShop?: boolean;
+}
+
 export interface SaturdaySeasonConfig {
   rotation: string[];
   eventConfigs: Record<string, JsonObject>;
@@ -69,6 +90,7 @@ export interface SeasonConfig {
   items: Record<string, ItemRule>;
   events: EventRules;
   saturday: SaturdaySeasonConfig;
+  homestretch: HomestretchRules;
 }
 
 export interface SeasonConfigInput {
@@ -78,6 +100,7 @@ export interface SeasonConfigInput {
   items?: Record<string, Partial<ItemRule>>;
   events?: Partial<EventRules>;
   saturday?: Partial<SaturdaySeasonConfig>;
+  homestretch?: HomestretchInput;
 }
 
 export interface ResolvedItem extends Item {
@@ -88,17 +111,29 @@ export interface ResolvedItem extends Item {
 
 const VALID_PRESETS: readonly SeasonPresetId[] = ['standard', 'turbo', 'chaos', 'custom'];
 const BUILTIN_PRESETS: readonly BuiltinSeasonPresetId[] = ['standard', 'turbo', 'chaos'];
-const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events', 'saturday']);
+const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events', 'saturday', 'homestretch']);
 const SEASON_KEYS = new Set(['maxTours', 'ghostAfterDays', 'bonusStarsCount', 'enabledBonusStars']);
 const ECONOMY_KEYS = new Set(['starPrice', 'booStarPrice', 'blueCoins', 'redCoins', 'inventoryLimit', 'enigmaRewards']);
 const EVENT_KEYS = new Set(['hiddenBlocks', 'saturdayBets', 'sundayBlackMarket', 'bowser', 'coupDuSort', 'miniGames', 'specialDice', 'enigmaBonusDice']);
 const SATURDAY_KEYS = new Set(['rotation', 'eventConfigs']);
 const ITEM_RULE_KEYS = new Set(['enabled', 'price', 'sundayOnly']);
+const HOMESTRETCH_KEYS = new Set(['turns', 'doubleBlueRed', 'lastPlaceBonus', 'blackMarketShop']);
+const LAST_PLACE_BONUS_KEYS = new Set(['enabled', 'pieces', 'giveRandomItem']);
+export const HOMESTRETCH_MAX_TURNS = 10;
 
 function defaultItemsMap(): Record<string, ItemRule> {
   const entries: Record<string, ItemRule> = {};
   for (const key of Object.keys(ITEMS)) entries[key] = { enabled: true };
   return entries;
+}
+
+function defaultHomestretch(): HomestretchRules {
+  return {
+    turns: 5,
+    doubleBlueRed: true,
+    lastPlaceBonus: { enabled: true, pieces: 10, giveRandomItem: true },
+    blackMarketShop: true,
+  };
 }
 
 function defaultSaturdayConfig(): SaturdaySeasonConfig {
@@ -136,6 +171,7 @@ export const DEFAULT_SEASON_CONFIG: SeasonConfig = {
     enigmaBonusDice: true,
   },
   saturday: defaultSaturdayConfig(),
+  homestretch: defaultHomestretch(),
 };
 
 export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
@@ -173,6 +209,7 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
       enigmaBonusDice: true,
     },
     saturday: defaultSaturdayConfig(),
+    homestretch: defaultHomestretch(),
   },
   chaos: {
     preset: 'chaos',
@@ -210,6 +247,7 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
       enigmaBonusDice: true,
     },
     saturday: defaultSaturdayConfig(),
+    homestretch: defaultHomestretch(),
   },
 };
 
@@ -308,6 +346,7 @@ function matchesBuiltinPreset(cfg: SeasonConfig, preset: BuiltinSeasonPresetId):
     const b = ref.items[key];
     if (a?.enabled !== b?.enabled || a?.price !== b?.price || a?.sundayOnly !== b?.sundayOnly) return false;
   }
+  if (JSON.stringify(cfg.homestretch) !== JSON.stringify(ref.homestretch)) return false;
   const cfgEventKeys = Object.keys(cfg.saturday.eventConfigs).sort();
   const refEventKeys = Object.keys(ref.saturday.eventConfigs).sort();
   if (
@@ -337,6 +376,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     && input.items === undefined
     && input.events === undefined
     && input.saturday === undefined
+    && input.homestretch === undefined
   ) {
     preset = 'standard';
   }
@@ -462,6 +502,23 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     }
   }
 
+  // Homestretch section (absent in historical JSON: base defaults apply)
+  const homestretchRaw = input.homestretch === undefined ? {} : asObject(input.homestretch, 'homestretch');
+  assertAllowedKeys(homestretchRaw, HOMESTRETCH_KEYS, 'homestretch');
+  const bonusRaw = homestretchRaw.lastPlaceBonus === undefined ? {} : asObject(homestretchRaw.lastPlaceBonus, 'homestretch.lastPlaceBonus');
+  assertAllowedKeys(bonusRaw, LAST_PLACE_BONUS_KEYS, 'homestretch.lastPlaceBonus');
+  const baseBonus = base.homestretch.lastPlaceBonus;
+  const homestretch: HomestretchRules = {
+    turns: homestretchRaw.turns === undefined ? base.homestretch.turns : boundedInt(homestretchRaw.turns, 'homestretch.turns', 0, HOMESTRETCH_MAX_TURNS),
+    doubleBlueRed: homestretchRaw.doubleBlueRed === undefined ? base.homestretch.doubleBlueRed : bool(homestretchRaw.doubleBlueRed, 'homestretch.doubleBlueRed'),
+    lastPlaceBonus: {
+      enabled: bonusRaw.enabled === undefined ? baseBonus.enabled : bool(bonusRaw.enabled, 'homestretch.lastPlaceBonus.enabled'),
+      pieces: bonusRaw.pieces === undefined ? baseBonus.pieces : boundedInt(bonusRaw.pieces, 'homestretch.lastPlaceBonus.pieces', 0, 1000),
+      giveRandomItem: bonusRaw.giveRandomItem === undefined ? baseBonus.giveRandomItem : bool(bonusRaw.giveRandomItem, 'homestretch.lastPlaceBonus.giveRandomItem'),
+    },
+    blackMarketShop: homestretchRaw.blackMarketShop === undefined ? base.homestretch.blackMarketShop : bool(homestretchRaw.blackMarketShop, 'homestretch.blackMarketShop'),
+  };
+
   const normalized: SeasonConfig = {
     preset,
     season: { maxTours, ghostAfterDays, bonusStarsCount, enabledBonusStars },
@@ -469,6 +526,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     items,
     events,
     saturday: { rotation, eventConfigs },
+    homestretch,
   };
   if (isBuiltinPreset(preset) && !matchesBuiltinPreset(normalized, preset)) {
     normalized.preset = 'custom';
@@ -570,8 +628,15 @@ export function resolveEnabledSpecialDice(cfg: SeasonConfig = DEFAULT_SEASON_CON
   return resolveAllItems(cfg).filter(i => i.enabled && Boolean(i.dropOnly));
 }
 
-/** Turn number from which Blue/Red case coin gains and losses are doubled (26 for 30 tours). */
-export function lastTurnsThreshold(maxTours: number): number {
-  const boostTurns = Math.min(5, Math.max(1, Math.floor(maxTours / 3)));
-  return Math.max(1, maxTours - boostTurns + 1);
+/** First turn of the Dernière Ligne Droite (26 for 5 turns out of 30), capped to the season length; null when disabled. */
+export function homestretchThreshold(cfg: SeasonConfig): number | null {
+  const turns = Math.min(cfg.homestretch.turns, cfg.season.maxTours);
+  if (turns <= 0) return null;
+  return Math.max(1, cfg.season.maxTours - turns + 1);
+}
+
+/** True when `tour` belongs to the Dernière Ligne Droite of this season. */
+export function isHomestretchTurn(cfg: SeasonConfig, tour: number): boolean {
+  const threshold = homestretchThreshold(cfg);
+  return threshold !== null && tour >= threshold;
 }
