@@ -1,5 +1,5 @@
 import { afterGameAction } from './transaction';
-import { attachEnigmaMedia } from './enigma-media';
+import { sendEnigmaMessage } from './enigma-media';
 import { enigmaMediaPlan } from '../services/enigma';
 import { formatHour, resolvePlanning } from '../domain/schedule';
 import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
@@ -43,7 +43,7 @@ export async function triggerEnigmaEnd(client: ChannelHost): Promise<void> {
           console.warn('[WARN] Énigme clôturée, salon indisponible pour l’annonce.');
           return;
         }
-        await channel.send(await attachEnigmaMedia(client, message, closeMedia, "clôture de l'énigme"));
+        await sendEnigmaMessage(client, channel, message, closeMedia, "clôture de l'énigme");
         console.log(`[CRON] Énigme terminée à ${closeLabel}, plateau ouvert.`);
       } finally {
         signalAnnouncementDone();

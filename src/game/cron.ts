@@ -27,7 +27,7 @@ import { YOSHI_RUNNERS, minBetAmount, stopYoshiCommentaryTimers } from '../satur
 import { requireSaturdayEvent } from '../saturday/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
-import { attachEnigmaMedia } from './enigma-media';
+import { sendEnigmaMessage } from './enigma-media';
 import { afterGameAction, withGameLock, withScheduledLock } from './transaction';
 import { gameNow } from '../utils/clock';
 import { parisClock, parisDateKey } from '../utils/time';
@@ -170,7 +170,7 @@ export async function handle17hTransition(client: CronClient, now: Date = gameNo
     await afterGameAction(async () => {
       const channel = await enigmaChannel(client);
       if (channel) {
-        await channel.send(await attachEnigmaMedia(client, publishPayload, publishMedia, `publication du tour ${result.tour}`));
+        await sendEnigmaMessage(client, channel, publishPayload, publishMedia, `publication du tour ${result.tour}`);
       } else console.warn('[WARN] Salon énigme indisponible : énigme publiée en base uniquement.');
       let lock = `⏰ **Fin du tour de jeu !** Le plateau est maintenant verrouillé jusqu'à ${closeLabel} (résolution de l'énigme).\n`;
       if (result.forgotten.length) {
@@ -274,7 +274,7 @@ export async function publishHint(client: ChannelHost, index: 1 | 2 | 3): Promis
       if (!channel) throw new Error(`Salon énigme indisponible pour l'indice ${index}`);
       const body = claimed.text ?? '🖼️ Une nouvelle image est révélée dans la grille !';
       const text = `${rolePing()}💡 **Indice ${index} (${formatHour(hour)}) :** ${body}`;
-      await channel.send(await attachEnigmaMedia(client, text, claimed.media, `indice ${index}`));
+      await sendEnigmaMessage(client, channel, text, claimed.media, `indice ${index}`);
       console.log(`[CRON] Indice ${index} publié.`);
     } catch (error) {
       console.warn(`[WARN] Indice ${index} non publié, remise en attente :`, error);

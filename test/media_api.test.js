@@ -7,7 +7,8 @@ process.env.DATA_DIR = MEDIA_DATA_DIR;
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { sequelize, Plateau } = require('../src/db/models');
+const { sequelize, Plateau, Enigme } = require('../src/db/models');
+const { withGameLock } = require('../src/game/transaction');
 const { createCanvas } = require('canvas');
 const { migrate } = require('../src/db/migrations');
 const { createInternalApiServer } = require('../src/api/server');
@@ -138,6 +139,41 @@ test('MEDIA-12: GET /internal/admin/media/:id serves previews to the MJ and to t
   assert.equal((await download('u1', designerUpload.json.id)).status, 403);
   assert.equal((await download('test-mj', '../../database.sqlite')).status, 404);
   assert.equal((await download('test-mj', '11111111-1111-4111-8111-111111111111')).status, 404);
+});
+
+test('MEDIA-12: an oversized streamed body gets a clean 413 (request drained, no connection reset)', async () => {
+  config.mediaMaxImageBytes = 64;
+  const res = await upload('test-mj', Buffer.alloc(4 * 1024 * 1024, 1), 'application/octet-stream');
+  assert.equal(res.status, 413);
+  assert.equal(res.json.error, 'MEDIA_TOO_LARGE');
+});
+
+test('MEDIA-12: an upload while a game operation holds the lock answers 409 BUSY', async () => {
+  let release;
+  const held = withGameLock('player-turn', () => new Promise(resolve => { release = resolve; }));
+  try {
+    const res = await upload('test-mj', png());
+    assert.equal(res.status, 409);
+    assert.equal(res.json.error, 'BUSY');
+  } finally {
+    release();
+    await held;
+  }
+});
+
+test('MEDIA-12: a Concepteur previews media the MJ attached to their own proposal, not others', async () => {
+  const mjUpload = await upload('test-mj', png('#0000ff'));
+  await Enigme.create({
+    titre: 'Proposition',
+    type: 'texte',
+    payload: { enonce: 'Qui ?', indices: [null, null, null], autoValidate: false, media: { layout: 'image', imageId: mjUpload.json.id } },
+    reponse_principale: 'Phare',
+    synonymes_acceptes: [],
+    statut: 'brouillon',
+    auteur_id: 'designer-1',
+  });
+  assert.equal((await download('designer-1', mjUpload.json.id)).status, 200, 'author of the proposal');
+  assert.equal((await download('designer-2', mjUpload.json.id)).status, 404, 'other concepteur');
 });
 
 test('MEDIA-12: public endpoints never serve media', async () => {

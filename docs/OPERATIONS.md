@@ -88,5 +88,5 @@ Le test `backup.test.js` vérifie sauvegarde et relecture indépendante. Un exer
     --env-file web/.env \
     enigme-bot-web
   ```
-* **Variables requises** : `BOT_API_PORT` / `BOT_API_HOST=0.0.0.0` / `BOT_API_SECRET` / `WEB_PUBLIC_URL` côté bot ; `WEB_PUBLIC_URL`, `BOT_API_URL`, `BOT_API_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `NEXTAUTH_SECRET` côté WebApp (voir `web/.env.example`). Déclarer `<WEB_PUBLIC_URL>/api/auth/callback/discord` dans le Discord Developer Portal (onglet OAuth2).
+* **Variables requises** : `BOT_API_PORT` / `BOT_API_HOST=0.0.0.0` / `BOT_API_SECRET` / `WEB_PUBLIC_URL` côté bot ; `WEB_PUBLIC_URL`, `BOT_API_URL`, `BOT_API_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `NEXTAUTH_SECRET` côté WebApp (voir `web/.env.example`). `MEDIA_MAX_IMAGE_BYTES` (optionnel, 5 Mo par défaut) se règle à la même valeur des deux côtés : la WebApp l'utilise comme limite d'entrée et pour l'affichage, le bot la revérifie. Déclarer `<WEB_PUBLIC_URL>/api/auth/callback/discord` dans le Discord Developer Portal (onglet OAuth2).
 

@@ -16,14 +16,21 @@ import config = require('../config');
  * Enigma media storage (images today, audio of #51 later):
  * - files live under DATA_DIR/uploads/images/<uuid>.<ext>, never under a user-supplied name;
  * - the type comes from magic bytes only (PNG, JPEG, WebP), size and pixel count are bounded;
- * - PNG/JPEG are re-encoded through canvas (drops EXIF/text chunks and any trailing payload),
- *   WebP (not decodable by node-canvas) has its EXIF/XMP chunks removed at the RIFF level.
+ * - PNG/JPEG are re-encoded through canvas (drops EXIF/text chunks and any trailing payload) and
+ *   downscaled to MAX_STORED_IMAGE_SIDE, one upload at a time: canvas drawing/encoding is synchronous,
+ *   so a full-resolution re-encode of a huge image would stall the event loop (Discord 3 s rule) for seconds;
+ * - WebP (not decodable by node-canvas) keeps only its allow-listed RIFF chunks;
+ * - the stored file never exceeds MAX_STORED_IMAGE_BYTES, so Discord always accepts it as an attachment.
  */
 
 export const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** Decompression-bomb guard: refuse images whose header declares more pixels / a longer side. */
-export const MAX_IMAGE_PIXELS = 40_000_000;
+export const MAX_IMAGE_PIXELS = 24_000_000;
 export const MAX_IMAGE_SIDE = 10_000;
+/** Longest side of a stored PNG/JPEG (Discord previews and the 480 px grid cells never need more). */
+export const MAX_STORED_IMAGE_SIDE = 2048;
+/** Stored file cap, below Discord's attachment limit for servers without boost (10 MiB). */
+export const MAX_STORED_IMAGE_BYTES = 8 * 1024 * 1024;
 
 const EXTENSIONS: Record<EnigmaMediaMime, string> = {
   'image/png': 'png',
@@ -43,7 +50,7 @@ export interface MediaActor {
 }
 
 export function maxImageBytes(): number {
-  return config.mediaMaxImageBytes ?? DEFAULT_MAX_IMAGE_BYTES;
+  return config.mediaMaxImageBytes;
 }
 
 export function mediaExtension(mime: EnigmaMediaMime): string {
@@ -112,7 +119,9 @@ function jpegDimensions(data: Buffer): { width: number; height: number } {
 
 function assertSaneDimensions({ width, height }: { width: number; height: number }): void {
   if (width <= 0 || height <= 0 || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS) {
-    throw invalid(`Dimensions d'image refusées (${width}×${height}, max ${MAX_IMAGE_SIDE} px de côté).`);
+    throw invalid(
+      `Dimensions d'image refusées (${width}×${height}, max ${MAX_IMAGE_SIDE} px de côté et ${MAX_IMAGE_PIXELS / 1_000_000} MP) : réduis l'image.`,
+    );
   }
 }
 
@@ -139,10 +148,13 @@ function readRiffChunks(data: Buffer): RiffChunk[] {
   return chunks;
 }
 
-/** Remove EXIF/XMP chunks of a WebP file, clear their VP8X flags and rewrite the RIFF size. */
+/** Image-bearing WebP chunks: everything else (EXIF, XMP, unknown or custom chunks) is dropped. */
+const WEBP_KEPT_CHUNKS = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
+
+/** Keep only allow-listed WebP chunks, clear the VP8X EXIF/XMP flags and rewrite the RIFF size. */
 export function stripWebpMetadata(data: Buffer): Buffer {
   const kept = readRiffChunks(data)
-    .filter(c => c.type !== 'EXIF' && c.type !== 'XMP ')
+    .filter(c => WEBP_KEPT_CHUNKS.has(c.type))
     .map(c => Buffer.from(data.subarray(c.start, c.end)));
   const vp8x = kept.find(c => c.subarray(0, 4).toString('latin1') === 'VP8X');
   if (vp8x && vp8x.length >= 9) vp8x[8] = vp8x[8]! & ~0x0c;
@@ -172,8 +184,11 @@ async function reencode(data: Buffer, mime: 'image/png' | 'image/jpeg'): Promise
     throw invalid('Image illisible ou corrompue.');
   }
   assertSaneDimensions({ width: image.width, height: image.height });
-  const canvas = createCanvas(image.width, image.height);
-  canvas.getContext('2d').drawImage(image, 0, 0);
+  const scale = Math.min(1, MAX_STORED_IMAGE_SIDE / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const canvas = createCanvas(width, height);
+  canvas.getContext('2d').drawImage(image, 0, 0, width, height);
   return mime === 'image/png'
     ? canvas.toBuffer('image/png')
     : canvas.toBuffer('image/jpeg', { quality: 0.92 });
@@ -189,11 +204,29 @@ export async function sanitizeImage(
   }
   const mime = detectImageMime(data);
   if (!mime) throw new GameRuleError('MEDIA_TYPE', 'Format non pris en charge : PNG, JPEG ou WebP uniquement.');
-  if (mime === 'image/webp') return { data: stripWebpMetadata(data), mime };
-  return { data: await reencode(data, mime), mime };
+  const cleaned = mime === 'image/webp' ? stripWebpMetadata(data) : await serialized(() => reencode(data, mime));
+  if (cleaned.length > MAX_STORED_IMAGE_BYTES) {
+    throw new GameRuleError(
+      'MEDIA_TOO_LARGE',
+      `Image trop lourde une fois nettoyée (max ${Math.floor(MAX_STORED_IMAGE_BYTES / 1024)} Ko) : exporte-la en JPEG ou réduis-la.`,
+    );
+  }
+  return { data: cleaned, mime };
 }
 
-/** Sanitize, write atomically (temp file + rename) and register an uploaded image. */
+/** One canvas re-encode at a time: bounds peak memory and keeps event-loop stalls short and isolated. */
+let reencodeQueue: Promise<unknown> = Promise.resolve();
+function serialized<T>(task: () => Promise<T>): Promise<T> {
+  const run = reencodeQueue.then(task, task);
+  reencodeQueue = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * Sanitize, write atomically (temp file + rename) and register an uploaded image.
+ * Sanitizing and file I/O stay outside the game lock; only the registry INSERT takes it (fail-fast:
+ * GameBusyError -> 409 BUSY), so it never races a player turn or a cron on SQLite.
+ */
 export async function storeImage(
   raw: Buffer,
   uploadedBy: string,
@@ -211,9 +244,9 @@ export async function storeImage(
   await fs.writeFile(temp, data, { flag: 'wx', mode: 0o640 });
   try {
     await fs.rename(temp, file);
-    await sequelize.transaction(async transaction => {
-      await EnigmaMedia.create({ id, kind: 'image', mime, size: data.length, uploaded_by: uploadedBy }, { transaction });
-    });
+    await withGameLock('media-upload', () => EnigmaMedia.create({
+      id, kind: 'image', mime, size: data.length, uploaded_by: uploadedBy,
+    }));
   } catch (error) {
     await fs.rm(temp, { force: true });
     await fs.rm(file, { force: true });

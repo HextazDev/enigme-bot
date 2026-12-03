@@ -434,13 +434,18 @@ export async function handleAdminUploadMedia(actor: AdminActor, data: Buffer) {
 }
 
 /**
- * Back-office preview of an uploaded image: the MJ sees every file, a Concepteur only their own uploads.
- * Unknown, foreign or invalid ids all answer 404 (no existence oracle).
+ * Back-office preview of an uploaded image: the MJ sees every file, a Concepteur their own uploads
+ * and the media attached to their own proposals. Unknown, foreign or invalid ids all answer 404 (no existence oracle).
  */
 export async function handleAdminGetMedia(actor: AdminActor, id: string) {
   assertStaff(actor);
   const loaded = await mediaService.readMedia(id);
-  if (!loaded || (actor.role === 'concepteur' && loaded.record.uploaded_by !== actor.discordId)) {
+  const visible = loaded !== null && (
+    actor.role !== 'concepteur'
+    || loaded.record.uploaded_by === actor.discordId
+    || await enigmaService.isMediaAttachedToAuthoredEnigma(id, actor.discordId)
+  );
+  if (!loaded || !visible) {
     throw new HttpApiError(404, 'NOT_FOUND', 'Média introuvable.');
   }
   return { contentType: loaded.mime, data: loaded.data };
