@@ -259,7 +259,8 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
     plateau.active_enigme_id = null;
-    const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction);
+    // This transition ends the season when it reaches maxTours (see seasonOver below): no homestretch entry then.
+    const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction, plateau.tour >= maxTours);
     await plateau.save({ transaction });
 
     const remaining = await countAvailableBankEnigmas(transaction, todayKey);
@@ -300,9 +301,10 @@ export async function openBlackMarket(now: Date = gameNow(), random: Random = Ma
     plateau.tour += 1;
     plateau.enigme_resolue = true;
     plateau.mode_data = { ...plateau.mode_data, marche_noir_date: today };
-    const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction);
+    const seasonOver = plateau.tour >= cfg.season.maxTours;
+    const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction, seasonOver);
     await plateau.save({ transaction });
-    return { opened: true, tour: plateau.tour, seasonOver: plateau.tour >= cfg.season.maxTours, homestretch };
+    return { opened: true, tour: plateau.tour, seasonOver, homestretch };
   });
 }
 

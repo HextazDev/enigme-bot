@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { Client } from 'discord.js';
+import { compareStarScore } from '../../domain/ranking';
 import { Enigme, Joueur, Plateau, SeasonArchive } from '../../db/models';
 import {
   BONUS_STAR_LABELS,
@@ -151,7 +152,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
     if (!mode.hasStars) {
       return b.position - a.position || a.discord_id.localeCompare(b.discord_id);
     }
-    return b.etoiles - a.etoiles || b.pieces - a.pieces || a.discord_id.localeCompare(b.discord_id);
+    return compareStarScore(a, b) || a.discord_id.localeCompare(b.discord_id);
   });
 
   const rankings = sortedActive.map((p, idx) => {
@@ -177,7 +178,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
   });
 
   const ghosts = [...ghostPlayers]
-    .sort((a, b) => b.etoiles - a.etoiles || b.pieces - a.pieces || a.discord_id.localeCompare(b.discord_id))
+    .sort((a, b) => compareStarScore(a, b) || a.discord_id.localeCompare(b.discord_id))
     .map(p => {
       const meta = userMeta.get(p.discord_id)!;
       return {
@@ -647,7 +648,7 @@ export async function getPublicPlayerProfile(client: PublicApiClient | null | un
     const cfg = resolveSeasonConfig(plateau);
     const activePlayers = allPlayers.filter(p => !p.est_fantome).sort((a, b) => (
       mode.hasStars
-        ? (b.etoiles - a.etoiles || b.pieces - a.pieces || a.discord_id.localeCompare(b.discord_id))
+        ? (compareStarScore(a, b) || a.discord_id.localeCompare(b.discord_id))
         : (b.position - a.position || a.discord_id.localeCompare(b.discord_id))
     ));
     const idx = activePlayers.findIndex(p => p.discord_id === discordId);

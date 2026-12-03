@@ -1,6 +1,7 @@
 import { Transaction } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
 import { SeasonConfig, homestretchThreshold, resolveEnabledStandardItems } from '../../domain/season-config';
+import { compareStarScore } from '../../domain/ranking';
 import { Random, pick } from '../../domain/types';
 
 export interface HomestretchRecipient {
@@ -31,8 +32,8 @@ const MARKER_KEY = 'homestretch_announced_tour';
 function lastPlacePlayers(players: Joueur[]): Joueur[] {
   const active = players.filter(j => !j.est_fantome);
   if (active.length < 2) return [];
-  const worst = active.reduce((min, j) => (j.etoiles < min.etoiles || (j.etoiles === min.etoiles && j.pieces < min.pieces) ? j : min));
-  return active.filter(j => j.etoiles === worst.etoiles && j.pieces === worst.pieces);
+  const worst = active.reduce((min, j) => (compareStarScore(j, min) > 0 ? j : min));
+  return active.filter(j => compareStarScore(j, worst) === 0);
 }
 
 /**
@@ -40,6 +41,10 @@ function lastPlacePlayers(players: Joueur[]): Joueur[] {
  * `plateau.tour` was incremented. Idempotent through `plateau.mode_data.homestretch_announced_tour` (reset by
  * startSeason) and late-tolerant: a threshold skipped by `/admin tour` is entered at the next transition.
  * Writes the boosted players; the caller saves `plateau`.
+ *
+ * `closesSeason`: the caller ends the season right after this transition (no-enigma or black market transition
+ * reaching `maxTours`). Nothing is entered then: no turn is left to play and an unannounced boost would only
+ * reshuffle the final ranking (AUD-GAME-01, HOME-05).
  */
 export async function enterHomestretchIfDue(
   plateau: Plateau,
@@ -47,8 +52,9 @@ export async function enterHomestretchIfDue(
   cfg: SeasonConfig,
   random: Random,
   transaction: Transaction,
+  closesSeason = false,
 ): Promise<HomestretchEntry | null> {
-  if (plateau.game_mode !== 'mario_party') return null;
+  if (plateau.game_mode !== 'mario_party' || closesSeason) return null;
   const threshold = homestretchThreshold(cfg);
   if (threshold === null || plateau.tour < threshold) return null;
   if (typeof plateau.mode_data[MARKER_KEY] === 'number') return null;
@@ -88,10 +94,13 @@ export async function enterHomestretchIfDue(
 
 /** Public announcement listing only the enabled effects. `nameOf` resolves a Discord id to a display name. */
 export function formatHomestretchAnnouncement(entry: HomestretchEntry, nameOf: (discordId: string) => string): string {
+  // A late entry (threshold skipped by `/admin tour`) announces the turns actually left, not the configured duration.
   const remaining = entry.maxTours - entry.tour + 1;
+  const span = remaining === 1 ? 'le **dernier tour**' : `les **${remaining} derniers tours**`;
+  const late = entry.tour > entry.threshold ? `, commencée depuis le tour ${entry.threshold}` : '';
   const lines = [
     '🏁 **DERNIÈRE LIGNE DROITE !** 🏁',
-    `Nous entrons dans les **${entry.turns} derniers tours** de la saison (tour ${entry.tour}/${entry.maxTours}, encore ${remaining} tour(s) à jouer). Tout peut encore basculer !`,
+    `Nous entrons dans ${span} de la saison (tour ${entry.tour}/${entry.maxTours}${late}). Tout peut encore basculer !`,
   ];
   const { doubleBlueRed, lastPlaceBonus, blackMarketShop } = entry.effects;
   if (doubleBlueRed) lines.push(`🔵🔴 Les cases Bleues et Rouges sont doublées : **+${doubleBlueRed.blue}** / **-${doubleBlueRed.red}** pièces.`);

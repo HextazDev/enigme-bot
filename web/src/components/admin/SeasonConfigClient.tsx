@@ -4,7 +4,16 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { AdminConfigResponse, BuiltinSeasonPresetId, GamePlanning, HomestretchRules, SeasonConfig } from '@/lib/types';
 
+// Mirrors of src/domain/season-config.ts (web/ never imports the bot): HOMESTRETCH_MAX_TURNS, the
+// lastPlaceBonus.pieces bound and homestretchThreshold(). Keep them in step; the bot validates on save anyway.
 const HOMESTRETCH_MAX_TURNS = 10;
+const HOMESTRETCH_MAX_BONUS_PIECES = 1000;
+
+/** First turn of the Dernière Ligne Droite, capped to the season length; null when disabled (`turns: 0`). */
+function homestretchThreshold(turns: number, maxTours: number): number | null {
+  const capped = Math.min(turns, maxTours);
+  return capped <= 0 ? null : Math.max(1, maxTours - capped + 1);
+}
 
 function Switch({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => void }) {
   return (
@@ -320,9 +329,9 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
               <div>
                 <div className="text-[14px] font-semibold">Durée</div>
                 <div className="text-[12px] text-[#8A94A8]">
-                  {cfg.homestretch.turns === 0
+                  {homestretchThreshold(cfg.homestretch.turns, cfg.season.maxTours) === null
                     ? 'Désactivée (0 tour)'
-                    : `Tours ${Math.max(1, cfg.season.maxTours - Math.min(cfg.homestretch.turns, cfg.season.maxTours) + 1)} à ${cfg.season.maxTours}, annonce solennelle au premier tour`}
+                    : `Tours ${homestretchThreshold(cfg.homestretch.turns, cfg.season.maxTours)} à ${cfg.season.maxTours}, annonce solennelle au premier tour`}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -372,11 +381,12 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
                 <input
                   type="number"
                   min={0}
+                  max={HOMESTRETCH_MAX_BONUS_PIECES}
                   disabled={!cfg.homestretch.lastPlaceBonus.enabled}
                   value={cfg.homestretch.lastPlaceBonus.pieces}
                   onChange={e => {
                     const n = Number(e.target.value);
-                    if (Number.isFinite(n)) updateHomestretch(h => ({ ...h, lastPlaceBonus: { ...h.lastPlaceBonus, pieces: Math.max(0, Math.trunc(n)) } }));
+                    if (Number.isFinite(n)) updateHomestretch(h => ({ ...h, lastPlaceBonus: { ...h.lastPlaceBonus, pieces: Math.min(HOMESTRETCH_MAX_BONUS_PIECES, Math.max(0, Math.trunc(n))) } }));
                   }}
                   className="font-display h-10 w-18 rounded-[10px] border border-[#2E3849] bg-[#0A0D14] text-center text-[20px] font-bold text-[#E8ECF4] disabled:opacity-45"
                 />

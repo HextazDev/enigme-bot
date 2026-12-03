@@ -257,3 +257,71 @@ test('HOME-04: with includeBlackMarket, black market items join the rare tier of
   const normal = await sequelize.transaction(t => shop.prepareShop(joueur, t, () => 0.99, false, cfg, false));
   assert.ok(normal.every(item => !blackMarketIds.has(item.id)), 'outside homestretch the normal shop is unchanged');
 });
+
+// --- HOME-05 : entrée qui coïnciderait avec la clôture de saison (AUD-GAME-01) ---
+
+test('HOME-05: a no-enigma transition that ends the season never enters the homestretch (no silent boost)', async () => {
+  await setup({ tour: 29, season_config: cfgWith({ turns: 1 }) });
+  await Joueur.bulkCreate([{ discord_id: 'p1', etoiles: 1 }, { discord_id: 'p2', pieces: 2 }]);
+  const result = await season.dailyTransition(WED_17H, () => 0);
+  assert.equal(result.kind, 'no_enigma');
+  assert.equal(result.seasonOver, true);
+  assert.equal(result.homestretch, null);
+  const p2 = await Joueur.findByPk('p2');
+  assert.equal(p2.pieces, 2, 'the final ranking is not changed by an unannounced boost');
+  assert.deepEqual(p2.inventaire, []);
+  assert.equal((await Plateau.findByPk(1)).mode_data.homestretch_announced_tour, undefined);
+});
+
+test('HOME-05: a late entry landing on the closing turn (skipped threshold) grants nothing either', async () => {
+  await setup({ tour: 29 });
+  await Joueur.bulkCreate([{ discord_id: 'p1', etoiles: 1 }, { discord_id: 'p2', pieces: 2 }]);
+  const result = await season.dailyTransition(WED_17H, () => 0);
+  assert.equal(result.seasonOver, true);
+  assert.equal(result.homestretch, null);
+  assert.equal((await Joueur.findByPk('p2')).pieces, 2);
+});
+
+test('HOME-05: a black market opening that ends the season never enters the homestretch', async () => {
+  await setup({ tour: 29, season_config: cfgWith({ turns: 1 }) });
+  await Joueur.bulkCreate([{ discord_id: 'p1', etoiles: 1 }, { discord_id: 'p2', pieces: 2 }]);
+  const bm = await season.openBlackMarket(SUN_11H, () => 0);
+  assert.equal(bm.opened, true);
+  assert.equal(bm.seasonOver, true);
+  assert.equal(bm.homestretch, null);
+  assert.equal((await Joueur.findByPk('p2')).pieces, 2);
+});
+
+test('HOME-05: the MJ skip to the last turn keeps the board open, so the homestretch is still entered', async () => {
+  await setup({ tour: 29, season_config: cfgWith({ turns: 1 }) });
+  await Joueur.bulkCreate([{ discord_id: 'p1', etoiles: 1 }, { discord_id: 'p2', pieces: 2 }]);
+  const skipped = await admin.skipEnigma(() => 0);
+  assert.equal(skipped.tour, 30);
+  assert.equal(skipped.homestretch.tour, 30);
+  assert.equal((await Joueur.findByPk('p2')).pieces, 12);
+});
+
+// --- HOME-06 : annonce d'une entrée tardive (AUD-CLN-01) ---
+
+test('HOME-06: a late entry announces the turns actually left, not the configured duration', () => {
+  const entry = {
+    tour: 28, threshold: 26, turns: 5, maxTours: 30,
+    effects: { doubleBlueRed: null, lastPlaceBonus: null, blackMarketShop: false },
+    recipients: [],
+  };
+  const text = formatHomestretchAnnouncement(entry, id => id);
+  assert.doesNotMatch(text, /5 derniers tours/);
+  assert.match(text, /3 derniers tours/);
+  assert.match(text, /depuis le tour 26/);
+  assert.match(text, /tour 28\/30/);
+});
+
+test('HOME-06: the last turn alone is announced in the singular', () => {
+  const text = formatHomestretchAnnouncement({
+    tour: 30, threshold: 30, turns: 1, maxTours: 30,
+    effects: { doubleBlueRed: null, lastPlaceBonus: null, blackMarketShop: false },
+    recipients: [],
+  }, id => id);
+  assert.match(text, /dernier tour/);
+  assert.doesNotMatch(text, /derniers tours/);
+});
