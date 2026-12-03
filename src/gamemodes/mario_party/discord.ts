@@ -222,9 +222,13 @@ async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome
   else await editGameReply(target, { content: text });
 }
 
-/** After a post-landing choice (chest, Stop-ou-Encore, dropped die): the settled landing may start a duel set-up. */
-async function settleDuel(client: Client, actor: turn.Actor, duel: DuelStep | null, target: GameComponent | null, privateText: string): Promise<void> {
+/**
+ * Private screen after a post-landing choice (chest, Stop-ou-Encore, dropped die): the result alone, or the result
+ * followed by the duel set-up the settled landing started. One edit, so the duel prompt is never overwritten.
+ */
+async function showSettled(client: Client, actor: turn.Actor, duel: DuelStep | null, target: GameComponent | null, privateText: string): Promise<void> {
   if (duel) await presentDuelStep(client, actor, duel, target, privateText);
+  else await editGameReply(target, { content: privateText, components: [] });
 }
 const continuing = (actor: turn.Actor, move: turn.MoveOutcome) =>
   move.walked > 0 ? `🚶 **<@${actor.id}>** continue de ${move.walked} case(s)` : `📍 **<@${actor.id}>** reprend sur sa case`;
@@ -245,22 +249,22 @@ async function expire(client: Client, actor: turn.Actor, token: string, target: 
   if (expired.type === 'coffres') {
     const text = formatChestMessages(actor.id, expired.outcome, true);
     await announce(client, text.publicText);
-    await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
-    await settleDuel(client, actor, expired.duel, target, text.privateText);
+    if (expired.duel) await presentDuelStep(client, actor, expired.duel, target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    else await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
     return;
   }
   if (expired.type === 'stop_ou_encore') {
     const text = formatPushMessages(actor.id, expired.resolution, expired.joueur.pieces, true);
     await announce(client, text.publicText);
-    await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
-    await settleDuel(client, actor, expired.duel, target, text.privateText);
+    if (expired.duel) await presentDuelStep(client, actor, expired.duel, target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    else await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
     return;
   }
   if (expired.type === 'drop_item') {
     const text = formatDroppedItemMessages(actor.id, expired, true);
     await announce(client, text.publicText);
-    await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
-    await settleDuel(client, actor, expired.duel, target, text.privateText);
+    if (expired.duel) await presentDuelStep(client, actor, expired.duel, target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    else await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
     return;
   }
   const messages: Record<MarioStop, string> = {
@@ -386,17 +390,15 @@ async function handle(i: GameComponent): Promise<boolean> {
     const result = await turn.resolveDroppedItem(actor, selectedValue(i.values), {}, token);
     clearPendingTimer(actor.id);
     const text = formatDroppedItemMessages(actor.id, result, false);
-    await editGameReply(i, { content: `${text.privateText}${carriedOverNotice(result.joueur)}`, components: [] });
     await announce(i.client, text.publicText);
-    await settleDuel(i.client, actor, result.duel, i, text.privateText);
+    await showSettled(i.client, actor, result.duel, i, `${text.privateText}${carriedOverNotice(result.joueur)}`);
   } else if (id.startsWith('chest_')) {
     const choice = ids.chest.decode(id);
     const result = await turn.chooseChest(actor, choice);
     clearPendingTimer(actor.id);
     const text = formatChestMessages(actor.id, result.outcome, false);
-    await editGameReply(i, { content: `${text.privateText}${carriedOverNotice(result.joueur)}`, components: [] });
     await announce(i.client, text.publicText);
-    await settleDuel(i.client, actor, result.duel, i, text.privateText);
+    await showSettled(i.client, actor, result.duel, i, `${text.privateText}${carriedOverNotice(result.joueur)}`);
   } else if (id.startsWith('minigame_stop_') || id.startsWith('minigame_continue_')) {
     const isStop = id.startsWith('minigame_stop_');
     const stage = isStop ? ids.pushStop.decode(id) : ids.pushContinue.decode(id);
@@ -408,9 +410,8 @@ async function handle(i: GameComponent): Promise<boolean> {
     } else {
       clearPendingTimer(actor.id);
       const text = formatPushMessages(actor.id, result.resolution, result.joueur.pieces, false);
-      await editGameReply(i, { content: `${text.privateText}${carriedOverNotice(result.joueur)}`, components: [] });
       await announce(i.client, text.publicText);
-      await settleDuel(i.client, actor, result.duel, i, text.privateText);
+      await showSettled(i.client, actor, result.duel, i, `${text.privateText}${carriedOverNotice(result.joueur)}`);
     }
   } else if (id === 'unblock_fantome') {
     const unblocked = await turn.unblockGhost(actor.id);

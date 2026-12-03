@@ -262,6 +262,10 @@ test('DUEL-03: a Duel space without opponent or without coins is skipped cleanly
   await Joueur.update({ pieces: 0 }, { where: { discord_id: 'a' } });
   assert.equal((await plan('a')).reason, 'no_coins');
   assert.equal(await coins('b'), 5);
+  await Joueur.update({ pieces: 5 }, { where: { discord_id: 'a' } });
+  await Joueur.create({ discord_id: 'c', pieces: 5, position: 41, est_fantome: false });
+  await BoardDuel.create({ tour: 10, challenger_id: 'a', opponent_id: 'c', minigame_id: 'quiz_1v1', stake: 1, pot: 2, status: 'open', created_at: T0 });
+  assert.equal((await plan('a')).reason, 'busy', 'a challenger already in an open duel is told so');
   await teardown();
 });
 
@@ -334,12 +338,39 @@ test('DUEL-06: QCM bank too small => instant dice duel (1d6 each), pot paid at o
   await seedQuestions(2);
   const step = await plan('a', 'Duel', { random: seq([0, 0.99, 0]) });
   assert.equal(step.start.mode, 'dice');
-  assert.deepEqual(step.start.fallback, { available: 2, required: 5 });
+  assert.deepEqual(step.start.fallback, { available: 2, required: 5, reserved: 0, alert: true });
   assert.deepEqual([step.start.dice.challengerRoll, step.start.dice.opponentRoll], [1, 6]);
   assert.deepEqual([await coins('a'), await coins('b')], [20, 40]);
   const duel = await BoardDuel.findByPk(step.start.duel.id);
   assert.deepEqual([duel.status, duel.minigame_id, duel.winner_id, duel.quiz_session_id], ['resolved', 'dice_1v1', 'b', null]);
   assert.equal(await QuizQuestion.count({ where: { statut: 'archivee' } }), 0);
+  await teardown();
+});
+
+test('DUEL-06: the questions of the next Saturday Grand Quiz are reserved: a duel that would starve it falls back to dice', async () => {
+  const season_config = { preset: 'custom', saturday: { rotation: ['quiz_duel'], eventConfigs: { quiz_duel: { questionCount: 6 } } } };
+  await setupBoard({ season_config, players: [{ discord_id: 'a', pieces: 30 }, { discord_id: 'b', pieces: 30, position: 40 }] });
+  await seedQuestions(10);
+  const step = await plan('a', 'Duel', { random: seq([0.5]) });
+  assert.equal(step.start.mode, 'dice', '10 in stock < 5 (duel) + 6 (Saturday)');
+  assert.deepEqual(step.start.fallback, { available: 10, required: 5, reserved: 6, alert: true });
+  assert.equal(await QuizQuestion.count({ where: { statut: 'en_stock' } }), 10, 'the Saturday stock is untouched');
+  await seedQuestions(1);
+  assert.equal((await plan('b', 'Duel')).start.mode, 'quiz', '11 in stock is enough for both');
+  await teardown();
+});
+
+test('DUEL-06: the MJ alert of the dice fallback is sent once per turn', async () => {
+  await setupBoard({ players: [{ discord_id: 'a', pieces: 30 }, { discord_id: 'b', pieces: 30, position: 40 }, { discord_id: 'c', pieces: 30, position: 41 }] });
+  const duelAgainst = async (challenger, opponent) => {
+    const step = await plan(challenger, 'Duel', { random: seq([0.5]) });
+    if (step.kind !== 'pending') return step;
+    return boardDuel.chooseDuelTarget(challenger, step.pending.token, opponent, { random: seq([0.5]), now: T0 });
+  };
+  assert.equal((await duelAgainst('a', 'b')).start.fallback.alert, true);
+  assert.equal((await duelAgainst('c', 'a')).start.fallback.alert, false, 'same turn: no second alert');
+  await Plateau.update({ tour: 11 }, { where: { id: 1 } });
+  assert.equal((await duelAgainst('b', 'c')).start.fallback.alert, true, 'next turn: alert again');
   await teardown();
 });
 
@@ -474,18 +505,47 @@ test('DUEL-11: undoTurn of the challenger cancels his open duel without double r
   await teardown();
 });
 
-test('DUEL-11: undoTurn is refused when the duel is resolved (DUEL_RESOLVED) or for an opponent whose snapshot predates the escrow (DUEL_INVOLVED)', async () => {
+const snapshotOf = id => sequelize.transaction(async t => saveTurnSnapshot(await Joueur.findByPk(id, { transaction: t }), await Plateau.findByPk(1, { transaction: t }), t));
+const totalCoins = async () => (await Joueur.findAll()).reduce((sum, j) => sum + j.pieces, 0);
+
+test('DUEL-11: undoTurn of an opponent whose snapshot predates the escrow cancels the duel without creating coins', async () => {
   await setupBoard({ players: [{ discord_id: 'a', pieces: 30 }, { discord_id: 'b', pieces: 30, position: 40 }] });
   await seedQuestions(5);
-  for (const id of ['a', 'b']) {
-    await sequelize.transaction(async t => saveTurnSnapshot(await Joueur.findByPk(id, { transaction: t }), await Plateau.findByPk(1, { transaction: t }), t));
-  }
+  await snapshotOf('b');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const { start } = await plan('a');
+  await admin.undoTurn('b');
+  assert.equal((await BoardDuel.findByPk(start.duel.id)).status, 'cancelled');
+  assert.deepEqual([await coins('a'), await coins('b')], [30, 30], 'both restored to their pre-escrow balance, once');
+  await teardown();
+});
+
+test('DUEL-11: undoTurn of a third player restores both duellists: their open duel is cancelled, no coins are created at the deadline', async () => {
+  await setupBoard({ players: [{ discord_id: 'x', pieces: 0, position: 60 }, { discord_id: 'a', pieces: 30 }, { discord_id: 'b', pieces: 30, position: 40 }] });
+  await seedQuestions(5);
+  await snapshotOf('x');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const { start } = await plan('a');
+  assert.equal(start.duel.opponentId, 'b');
+  await playRound('a', 3, 1000);
+  await admin.undoTurn('x');
+  assert.equal((await BoardDuel.findByPk(start.duel.id)).status, 'cancelled');
+  assert.equal(await totalCoins(), 60, 'the escrowed pot is not paid on top of the restored balances');
+  await sequelize.transaction(t => boardDuel.settleOpenDuelsInTransaction(t, WED_17H));
+  assert.equal(await totalCoins(), 60, 'nothing left to settle');
+  await teardown();
+});
+
+test('DUEL-11: undoTurn is refused when a duel was settled after the snapshot, even between two other players (DUEL_RESOLVED)', async () => {
+  await setupBoard({ players: [{ discord_id: 'x', pieces: 0, position: 60 }, { discord_id: 'a', pieces: 30 }, { discord_id: 'b', pieces: 30, position: 40 }] });
+  await seedQuestions(5);
+  for (const id of ['x', 'a']) await snapshotOf(id);
   await new Promise(resolve => setTimeout(resolve, 5));
   await plan('a');
-  await assert.rejects(admin.undoTurn('b'), code('DUEL_INVOLVED'));
   await playRound('a', 1, 1000);
   await playRound('b', 2, 1000);
   await assert.rejects(admin.undoTurn('a'), code('DUEL_RESOLVED'));
+  await assert.rejects(admin.undoTurn('x'), code('DUEL_RESOLVED'));
   assert.equal(await TourSnapshot.count(), 2, 'refused undo keeps the snapshots');
   await teardown();
 });
@@ -582,6 +642,8 @@ test('DUEL-14: the stake modal button is declared in opensModal; the router walk
       editReply: async payload => { calls.push(payload); },
     };
     await assert.rejects(dispatch(submit), code('STAKE'));
+    submit.fields.getTextInputValue = () => '12abc';
+    await assert.rejects(dispatch(submit), code('STAKE'), 'digits only');
     submit.fields.getTextInputValue = () => '5';
     await dispatch(submit);
     await drainGameQueue();
@@ -594,6 +656,12 @@ test('DUEL-14: the stake modal button is declared in opensModal; the router walk
     clearAllPendingTimers();
     await teardown();
   }
+});
+
+test('DUEL-14: the stake input is sized on the cap, whatever its number of digits (no hidden 4-digit limit)', () => {
+  const { stakeMaxLength } = require('../src/gamemodes/mario_party/duel-discord');
+  assert.equal(stakeMaxLength(12), 2);
+  assert.equal(stakeMaxLength(12345), 5);
 });
 
 test('DUEL-14: the target select menu, the duel button (magic link) and announcements of settled duels', async () => {

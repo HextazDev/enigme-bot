@@ -948,6 +948,7 @@ Plateau.addHook('afterFind', result => {
     if (plateau.game_mode === 'ile_defis') parseIslandBoardData(data);
     else if (data.paris_ouverts !== undefined && typeof data.paris_ouverts !== 'boolean') throw new TypeError('État des paris invalide');
     if (data.marche_noir_date !== undefined && typeof data.marche_noir_date !== 'string') throw new TypeError('Date Marché Noir invalide');
+    if (data.duel_bank_alert_tour !== undefined) integer(data.duel_bank_alert_tour, 'duel_bank_alert_tour', 0);
     if (data.propositions_jugees !== undefined) strings(data.propositions_jugees, 'propositions jugées');
     if (data.last_winner_id !== undefined && data.last_winner_id !== null && typeof data.last_winner_id !== 'string') throw new TypeError('Vainqueur précédent invalide');
   }

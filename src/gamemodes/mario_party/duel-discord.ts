@@ -18,6 +18,9 @@ type DuelClient = ChannelHost & Pick<Client, 'users'>;
 const button = (id: string, label: string, style: ButtonStyle) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 const mention = (id: string) => `<@${id}>`;
 const coins = (n: number) => `${n} pièce${n > 1 ? 's' : ''}`;
+/** A stake never exceeds a balance: the input is sized on the cap, and the submit accepts that many digits at most. */
+const STAKE_MAX_DIGITS = String(Number.MAX_SAFE_INTEGER).length;
+export const stakeMaxLength = (cap: number) => Math.min(String(cap).length, STAKE_MAX_DIGITS);
 
 export const DUEL_PLAY_BUTTON_LABEL = '⚔️ Jouer mon Duel';
 export function duelPlayRow(): ActionRowBuilder<ButtonBuilder> {
@@ -99,9 +102,14 @@ export async function presentDuelStep(client: DuelClient, actor: DuelActor, step
   }
   clearPendingTimer(actor.id);
   if (step.kind === 'skipped') {
-    const why = step.reason === 'no_coins' ? "tu n'as plus de pièce à miser" : "aucun adversaire n'est disponible (actif, avec des pièces et sans duel en cours)";
-    await announce(client, `⚔️ Case Duel : ${mention(actor.id)} ne trouve personne à défier, le duel est annulé.`);
-    await editGameReply(target, { content: `${head}⚔️ Pas de duel : ${why}.` });
+    const why: Record<boardDuel.DuelSkipReason, string> = {
+      no_coins: "tu n'as plus de pièce à miser",
+      busy: 'tu as déjà un duel en cours ce tour-ci',
+      no_opponent: "aucun adversaire n'est disponible (actif, avec des pièces et sans duel en cours)",
+    };
+    // Only a real lack of opponent is public news; a broke or busy challenger is told privately.
+    if (step.reason === 'no_opponent') await announce(client, `⚔️ Case Duel : ${mention(actor.id)} ne trouve personne à défier, le duel est annulé.`);
+    await editGameReply(target, { content: `${head}⚔️ Pas de duel : ${why[step.reason]}.` });
     return;
   }
   const { start } = step;
@@ -109,8 +117,12 @@ export async function presentDuelStep(client: DuelClient, actor: DuelActor, step
   const stakeText = `mise **${coins(duel.stake)}** chacun (pot **${coins(duel.pot)}**)`;
   if (start.mode === 'dice') {
     await announce(client, `⚔️ **DUEL !** ${mention(duel.challengerId)} défie ${mention(duel.opponentId)} — ${stakeText}.\n🎲 Duel de dés : ${mention(duel.challengerId)} **${start.dice.challengerRoll}** vs ${mention(duel.opponentId)} **${start.dice.opponentRoll}** !\n${verdictLine(start.resolution)}`);
-    await alertMj(client, `⚠️ **Banque QCM insuffisante pour un Duel 1v1** (${start.fallback.available}/${start.fallback.required} questions en stock) : repli automatique sur un duel de dés. Pensez à alimenter la banque QCM.`);
-    await editGameReply(target, { content: `${head}🎲 La banque de questions est vide : duel de dés instantané !\n${verdictLine(start.resolution)}` });
+    const { available, required, reserved, alert } = start.fallback;
+    if (alert) {
+      const reserve = reserved > 0 ? ` dont ${reserved} réservées au Grand Quiz de samedi` : '';
+      await alertMj(client, `⚠️ **Banque QCM insuffisante pour un Duel 1v1** (${available} questions en stock${reserve}, ${required} nécessaires par duel) : repli automatique sur des duels de dés jusqu'à la fin du tour. Pensez à alimenter la banque QCM.`);
+    }
+    await editGameReply(target, { content: `${head}🎲 Pas assez de questions en stock : duel de dés instantané !\n${verdictLine(start.resolution)}` });
     return;
   }
   await announce(client, `⚔️ **DUEL !** ${mention(duel.challengerId)} défie ${mention(duel.opponentId)} — ${stakeText}.\n🧠 Quiz 1v1 (${start.questionCount} questions) sur la WebApp : chacun joue sa manche avec \`/jouer\` → « ${DUEL_PLAY_BUTTON_LABEL} ». Verdict dès que les deux ont joué, sinon à la fin du tour (forfait).`);
@@ -181,7 +193,7 @@ export async function handleDuelComponent(i: GameComponent): Promise<boolean> {
     const token = ids.duelStakeModal.decode(id);
     const bounds = await boardDuel.duelStakeBounds(actor.id, token);
     const input = new TextInputBuilder().setCustomId('stake').setLabel(`Mise (1 à ${bounds.cap} pièces)`.slice(0, 45))
-      .setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(String(bounds.cap).length).setValue(String(bounds.defaultStake));
+      .setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(stakeMaxLength(bounds.cap)).setValue(String(bounds.defaultStake));
     await i.showModal(new ModalBuilder().setCustomId(ids.duelStakeSubmit.encode(token)).setTitle('Mise du duel')
       .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input)));
     return true;
@@ -193,7 +205,8 @@ export async function handleDuelComponent(i: GameComponent): Promise<boolean> {
 export async function handleDuelStakeModal(i: ModalSubmitInteraction): Promise<void> {
   const token = ids.duelStakeSubmit.decode(i.customId);
   const raw = i.fields.getTextInputValue('stake').trim();
-  if (!/^\d{1,4}$/.test(raw)) throw new GameRuleError('STAKE', 'La mise doit être un nombre entier de pièces.');
+  // Digits only, as long as the modal allows; the escrow re-checks 1..cap against the balances re-read in its transaction.
+  if (!/^\d+$/.test(raw) || raw.length > STAKE_MAX_DIGITS) throw new GameRuleError('STAKE', 'La mise doit être un nombre entier de pièces.');
   const actor = { id: i.user.id, username: i.user.username };
   await presentDuelStep(i.client, actor, await boardDuel.chooseDuelStake(actor.id, token, numericChoice(raw)), i);
 }

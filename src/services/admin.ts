@@ -308,8 +308,9 @@ export async function undoTurn(userId: string): Promise<{ tour: number }> {
     if (snapshot.mode_data !== null && snapshot.mode_data !== undefined) validatePlayerModeData(snapshot.mode_data);
     if (snapshot.plateau_mode_data !== null && snapshot.plateau_mode_data !== undefined) record(snapshot.plateau_mode_data, 'plateau mode_data snapshot');
     const restoredBonusDie = validateMarioBonusDie(snapshot.de_bonus_enigme);
-    // Board duels started or settled after this snapshot (#74): cancel, or refuse to protect the escrowed coins.
-    await undoDuelsInTransaction(userId, plateau.tour, new Date(snapshot.timestamp), new Set(otherSnapshots.map(o => o.discord_id)), transaction, gameNow());
+    // Board duels started or settled after this snapshot (#74), whoever duels: the whole board is restored below.
+    const restoredIds = new Set([userId, ...otherSnapshots.map(o => o.discord_id)]);
+    await undoDuelsInTransaction(plateau.tour, new Date(snapshot.timestamp), restoredIds, transaction, gameNow());
     Object.assign(joueur, {
       position: snapshot.position ?? joueur.position, temp_choix_direction: snapshot.temp_choix_direction ?? null,
       pieces: snapshot.pieces ?? joueur.pieces, etoiles: snapshot.etoiles ?? joueur.etoiles, inventaire: snapshot.inventaire ?? [],
