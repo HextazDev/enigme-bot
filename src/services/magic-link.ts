@@ -68,10 +68,13 @@ export interface MagicLinkRevokeFilter {
   discordId?: string;
 }
 
+/** JSON-serializable response body of a play session handler (sent as-is by the internal API). */
+export type PlaySessionPayload = object;
+
 export interface PlaySessionHandler {
   readonly scope: MagicLinkScope;
-  getState(session: ResolvedMagicLink, now: Date): Promise<JsonObject>;
-  handleAction(session: ResolvedMagicLink, payload: JsonObject, now: Date): Promise<JsonObject>;
+  getState(session: ResolvedMagicLink, now: Date): Promise<PlaySessionPayload>;
+  handleAction(session: ResolvedMagicLink, payload: JsonObject, now: Date): Promise<PlaySessionPayload>;
 }
 
 const playHandlers = new Map<MagicLinkScope, PlaySessionHandler>();

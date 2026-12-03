@@ -184,6 +184,8 @@ export class QuizRun extends Model<InferAttributes<QuizRun>, InferCreationAttrib
   declare score: CreationOptional<number>;
   declare total_time_ms: CreationOptional<number>;
   declare completed: CreationOptional<boolean>;
+  /** Per-run secret seed shuffling the display order of choices (anti answer-sharing). Null = original order. */
+  declare choice_seed: CreationOptional<string | null>;
 }
 
 export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCreationAttributes<TourSnapshot>> {
@@ -893,6 +895,7 @@ QuizRun.init({
   score: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   total_time_ms: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   completed: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  choice_seed: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
 }, {
   sequelize,
   modelName: 'QuizRun',

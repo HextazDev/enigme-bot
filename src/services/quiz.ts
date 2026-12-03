@@ -1,4 +1,5 @@
-import { Transaction, WhereOptions } from 'sequelize';
+import { randomBytes } from 'node:crypto';
+import { Op, Transaction, WhereOptions } from 'sequelize';
 import {
   Joueur,
   Plateau,
@@ -11,7 +12,7 @@ import {
   sequelize,
 } from '../db/models';
 import { resolvePlanning } from '../domain/schedule';
-import { GameRuleError, JsonObject } from '../domain/types';
+import { at, GameRuleError } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { resolveSaturdayState } from '../saturday/event-interface';
 import {
@@ -19,6 +20,7 @@ import {
   computeProvisionalStanding,
   QuizDuelConfig,
   QuizProvisionalStanding,
+  quizChoicePermutation,
   validateQuizDuelConfig,
 } from '../saturday/events/quiz-duel-config';
 import { gameNow } from '../utils/clock';
@@ -28,7 +30,6 @@ import {
   ResolvedMagicLink,
   revokeMagicLinksInTransaction,
 } from './magic-link';
-import config = require('../config');
 
 export const QUIZ_NETWORK_GRACE_MS = 1000;
 export const QUIZ_MAX_IMPORT_BATCH = 200;
@@ -55,7 +56,6 @@ export interface CreateQuizQuestionInput {
   choices: unknown;
   correct_index: unknown;
   statut?: unknown;
-  auteur_id?: string | null;
 }
 
 export interface UpdateQuizQuestionInput {
@@ -95,6 +95,14 @@ export interface QuizAnswerFeedback {
   timeMs: number;
 }
 
+/** Player-facing recap of one answer: no question id nor choice indices (anti answer-sharing). */
+export interface QuizPublicAnswer {
+  questionIndex: number;
+  isCorrect: boolean;
+  expired: boolean;
+  timeMs: number;
+}
+
 export interface QuizPlayState {
   sessionId: number;
   contextType: 'saturday_ffa' | 'board_duel';
@@ -117,7 +125,7 @@ export interface QuizPlayState {
     totalQuestions: number;
     totalTimeMs: number;
     effectiveTimeMs: number;
-    answers: QuizRunAnswer[];
+    answers: QuizPublicAnswer[];
   };
   provisionalStanding?: QuizProvisionalStanding | null;
 }
@@ -207,22 +215,22 @@ export async function listQuizQuestions(filter: {
 }
 
 export async function getQuizBankSummary(): Promise<QuizBankSummary> {
-  const rows = await QuizQuestion.findAll({
-    attributes: ['theme', 'statut'],
-  });
+  const rows = await QuizQuestion.count({ group: ['theme', 'statut'] });
   const byTheme = new Map<string, { inStock: number; archived: number }>();
   let totalInStock = 0;
   let totalArchived = 0;
   for (const r of rows) {
-    const entry = byTheme.get(r.theme) ?? { inStock: 0, archived: 0 };
+    const theme = String(r.theme);
+    const count = Number(r.count);
+    const entry = byTheme.get(theme) ?? { inStock: 0, archived: 0 };
     if (r.statut === 'en_stock') {
-      entry.inStock += 1;
-      totalInStock += 1;
+      entry.inStock += count;
+      totalInStock += count;
     } else {
-      entry.archived += 1;
-      totalArchived += 1;
+      entry.archived += count;
+      totalArchived += count;
     }
-    byTheme.set(r.theme, entry);
+    byTheme.set(theme, entry);
   }
   const themes: QuizBankThemeCount[] = [...byTheme.entries()]
     .map(([theme, counts]) => ({ theme, ...counts }))
@@ -230,15 +238,14 @@ export async function getQuizBankSummary(): Promise<QuizBankSummary> {
   return { totalInStock, totalArchived, themes };
 }
 
+/** The author is always the acting staff member: `auteur_id` is never taken from the request body. */
 export async function createQuizQuestion(
   input: CreateQuizQuestionInput,
-  actor?: QuizStaffActor,
+  actor: QuizStaffActor,
   now: Date = gameNow(),
 ): Promise<QuizQuestionRecord> {
   const validated = validateQuestionFields(input);
-  const auteurId = actor?.role === 'concepteur'
-    ? actor.discordId
-    : (typeof input.auteur_id === 'string' && input.auteur_id.trim() ? input.auteur_id.trim() : actor?.discordId ?? null);
+  const auteurId = actor.discordId;
 
   const created = await withGameLock('mj', () => sequelize.transaction(async transaction => (
     QuizQuestion.create({
@@ -309,6 +316,15 @@ export async function importQuizQuestions(
   };
 }
 
+async function isQuestionInOpenSession(id: number, transaction: Transaction): Promise<boolean> {
+  const openSessions = await QuizSession.findAll({
+    where: { status: 'open' },
+    attributes: ['id', 'question_ids'],
+    transaction,
+  });
+  return openSessions.some(s => s.question_ids.includes(id));
+}
+
 export async function updateQuizQuestion(
   id: number,
   patch: UpdateQuizQuestionInput,
@@ -329,6 +345,14 @@ export async function updateQuizQuestion(
       statut: patch.statut !== undefined ? patch.statut : row.statut,
     });
 
+    const contentChanged = validated.theme !== row.theme
+      || validated.question !== row.question
+      || validated.correct_index !== row.correct_index
+      || validated.choices.some((c, i) => c !== row.choices[i]);
+    if (contentChanged && await isQuestionInOpenSession(id, transaction)) {
+      throw new GameRuleError('IN_USE', 'Impossible de modifier le contenu d’une question utilisée par un quiz en cours.');
+    }
+
     row.theme = validated.theme;
     row.question = validated.question;
     row.choices = [...validated.choices] as [string, string, string, string];
@@ -346,25 +370,65 @@ export async function deleteQuizQuestion(id: number, actor?: QuizStaffActor): Pr
     if (actor?.role === 'concepteur' && row.auteur_id !== actor.discordId) {
       throw new GameRuleError('FORBIDDEN', 'Tu ne peux supprimer que tes propres questions QCM.');
     }
-    const openSessions = await QuizSession.findAll({
-      where: { status: 'open' },
-      attributes: ['id', 'question_ids'],
-      transaction,
-    });
-    if (openSessions.some(s => s.question_ids.includes(id))) {
+    if (await isQuestionInOpenSession(id, transaction)) {
       throw new GameRuleError('IN_USE', 'Impossible de supprimer une question utilisée par un quiz en cours.');
     }
     await row.destroy({ transaction });
   }));
 }
 
-/** Cancel any open QuizSession inside an existing transaction (used by endSeason & startSeason). */
+/**
+ * Cancel any open QuizSession inside an existing transaction (used by endSeason & startSeason).
+ * Questions of a session nobody started were never revealed: they go back to `en_stock`.
+ */
 export async function cancelOpenQuizSessionsInTransaction(transaction: Transaction): Promise<number> {
+  const openSessions = await QuizSession.findAll({ where: { status: 'open' }, transaction });
+  if (openSessions.length === 0) return 0;
+  const sessionIds = openSessions.map(s => s.id);
+  const startedRuns = await QuizRun.findAll({
+    attributes: ['session_id'],
+    where: { session_id: { [Op.in]: sessionIds } },
+    transaction,
+  });
+  const startedSessionIds = new Set(startedRuns.map(r => r.session_id));
+  const unrevealedQuestionIds = openSessions
+    .filter(s => !startedSessionIds.has(s.id))
+    .flatMap(s => s.question_ids);
+  if (unrevealedQuestionIds.length > 0) {
+    await QuizQuestion.update(
+      { statut: 'en_stock' },
+      { where: { id: { [Op.in]: unrevealedQuestionIds }, statut: 'archivee' }, transaction },
+    );
+  }
   const [updated] = await QuizSession.update(
     { status: 'cancelled' },
-    { where: { status: 'open' }, transaction },
+    { where: { id: { [Op.in]: sessionIds } }, transaction },
   );
   return updated;
+}
+
+/** Provisional FFA standing of `discordId` among completed, non-ghost runs of the session. */
+async function loadProvisionalStanding(
+  session: QuizSession,
+  discordId: string,
+  quizCfg: QuizDuelConfig,
+  transaction?: Transaction,
+): Promise<QuizProvisionalStanding | null> {
+  const allRuns = await QuizRun.findAll({ where: { session_id: session.id }, transaction });
+  const players = await Joueur.findAll({ attributes: ['discord_id', 'est_fantome'], transaction });
+  const ghostSet = new Set(players.filter(p => p.est_fantome).map(p => p.discord_id));
+  return computeProvisionalStanding(
+    allRuns.map(r => ({
+      discordId: r.discord_id,
+      score: r.score,
+      totalTimeMs: r.total_time_ms,
+      answeredCount: r.answers.length,
+      completed: r.completed,
+      isGhost: ghostSet.has(r.discord_id),
+    })),
+    discordId,
+    quizCfg,
+  );
 }
 
 export type IssueSaturdayQuizLinkResult =
@@ -419,21 +483,7 @@ export async function issueSaturdayQuizMagicLink(
       transaction,
     });
     if (existingRun?.completed) {
-      const allRuns = await QuizRun.findAll({ where: { session_id: session.id }, transaction });
-      const players = await Joueur.findAll({ attributes: ['discord_id', 'est_fantome'], transaction });
-      const ghostSet = new Set(players.filter(p => p.est_fantome).map(p => p.discord_id));
-      const standing = computeProvisionalStanding(
-        allRuns.map(r => ({
-          discordId: r.discord_id,
-          score: r.score,
-          totalTimeMs: r.total_time_ms,
-          answeredCount: r.answers.length,
-          completed: r.completed,
-          isGhost: ghostSet.has(r.discord_id),
-        })),
-        userId,
-        quizCfg,
-      );
+      const standing = await loadProvisionalStanding(session, userId, quizCfg, transaction);
       return {
         alreadyCompleted: true,
         score: existingRun.score,
@@ -441,10 +491,6 @@ export async function issueSaturdayQuizMagicLink(
         totalTimeMs: existingRun.total_time_ms,
         provisionalStanding: standing,
       };
-    }
-
-    if (!config.webPublicUrl.trim()) {
-      throw new GameRuleError('CONFIG', "L'URL publique de la WebApp (WEB_PUBLIC_URL) n'est pas configurée.");
     }
 
     const planning = resolvePlanning(plateau);
@@ -467,6 +513,7 @@ export async function issueSaturdayQuizMagicLink(
       now,
     });
     if (!created.url) {
+      // Throwing rolls back the revocation and the token creation above.
       throw new GameRuleError('CONFIG', "L'URL publique de la WebApp (WEB_PUBLIC_URL) n'est pas configurée.");
     }
 
@@ -521,21 +568,7 @@ async function buildQuizPlayState(
   if (run.completed) {
     let provisionalStanding: QuizProvisionalStanding | null = null;
     if (session.context_type === 'saturday_ffa') {
-      const allRuns = await QuizRun.findAll({ where: { session_id: session.id }, transaction });
-      const players = await Joueur.findAll({ attributes: ['discord_id', 'est_fantome'], transaction });
-      const ghostSet = new Set(players.filter(p => p.est_fantome).map(p => p.discord_id));
-      provisionalStanding = computeProvisionalStanding(
-        allRuns.map(r => ({
-          discordId: r.discord_id,
-          score: r.score,
-          totalTimeMs: r.total_time_ms,
-          answeredCount: r.answers.length,
-          completed: r.completed,
-          isGhost: ghostSet.has(r.discord_id),
-        })),
-        discordId,
-        quizCfg,
-      );
+      provisionalStanding = await loadProvisionalStanding(session, discordId, quizCfg, transaction);
     }
 
     return {
@@ -551,7 +584,12 @@ async function buildQuizPlayState(
           totalQuestions,
           quizCfg.timePerQuestionSec,
         ),
-        answers: [...run.answers],
+        answers: run.answers.map(a => ({
+          questionIndex: a.questionIndex,
+          isCorrect: a.isCorrect,
+          expired: a.expired,
+          timeMs: a.timeMs,
+        })),
       },
       provisionalStanding,
     };
@@ -567,6 +605,7 @@ async function buildQuizPlayState(
   }
 
   const startedAt = new Date(run.question_started_at ?? now);
+  const order = quizChoicePermutation(run.choice_seed, run.current_index);
   const deadlineMs = startedAt.getTime() + quizCfg.timePerQuestionSec * 1000;
   const remainingMs = Math.max(0, deadlineMs - now.getTime());
 
@@ -579,7 +618,7 @@ async function buildQuizPlayState(
       total: totalQuestions,
       theme: qRow.theme,
       question: qRow.question,
-      choices: [qRow.choices[0], qRow.choices[1], qRow.choices[2], qRow.choices[3]],
+      choices: [at(qRow.choices, order[0]), at(qRow.choices, order[1]), at(qRow.choices, order[2]), at(qRow.choices, order[3])],
     },
     questionStartedAt: startedAt.toISOString(),
     deadlineAt: new Date(deadlineMs).toISOString(),
@@ -627,6 +666,7 @@ export async function startQuizRun(
         score: 0,
         total_time_ms: 0,
         completed: false,
+        choice_seed: randomBytes(16).toString('hex'),
       }, { transaction });
     } else if (!run.completed && run.question_started_at === null) {
       run.question_started_at = now;
@@ -676,12 +716,13 @@ export async function submitQuizAnswer(
       where: { session_id: session.id, discord_id: magicSession.discordId },
       transaction,
     });
-    if (!run || (!run.completed && run.question_started_at === null)) {
-      throw new GameRuleError('NOT_STARTED', 'Commence la manche avant de soumettre une réponse.');
-    }
-    if (run.completed) {
+    if (run?.completed) {
       throw new GameRuleError('ALREADY', 'Tu as déjà terminé cette manche.');
     }
+    if (!run || run.question_started_at === null) {
+      throw new GameRuleError('NOT_STARTED', 'Commence la manche avant de soumettre une réponse.');
+    }
+    const questionStartedAt = run.question_started_at;
     if (expectedIndex !== undefined && expectedIndex !== run.current_index) {
       throw new GameRuleError('STALE', 'Cette question a déjà été traitée.');
     }
@@ -696,11 +737,14 @@ export async function submitQuizAnswer(
     }
 
     const quizCfg = validateQuizDuelConfig(session.config_snapshot);
-    const startedAtMs = new Date(run.question_started_at!).getTime();
+    const startedAtMs = new Date(questionStartedAt).getTime();
     const elapsedMs = Math.max(0, now.getTime() - startedAtMs);
     const maxAllowedMs = quizCfg.timePerQuestionSec * 1000 + QUIZ_NETWORK_GRACE_MS;
     const expired = parsedChoice === null || elapsedMs > maxAllowedMs;
-    const isCorrect = !expired && parsedChoice === qRow.correct_index;
+    // The player answers in display space: map it back to the stored choice order.
+    const order = quizChoicePermutation(run.choice_seed, run.current_index);
+    const displayCorrectIndex = order.indexOf(qRow.correct_index);
+    const isCorrect = !expired && parsedChoice !== null && order[parsedChoice] === qRow.correct_index;
     const recordedTimeMs = expired
       ? quizCfg.timePerQuestionSec * 1000
       : Math.min(elapsedMs, quizCfg.timePerQuestionSec * 1000);
@@ -708,8 +752,9 @@ export async function submitQuizAnswer(
     const answerEntry: QuizRunAnswer = {
       questionId: qRow.id,
       questionIndex: run.current_index,
+      // Indices are stored in the player's display order (what the WebApp showed and feedback returns).
       selectedIndex: expired ? null : parsedChoice,
-      correctIndex: qRow.correct_index,
+      correctIndex: displayCorrectIndex,
       isCorrect,
       expired,
       timeMs: recordedTimeMs,
@@ -745,6 +790,3 @@ export async function submitQuizAnswer(
   }));
 }
 
-export function asJsonObject<T extends object>(value: T): JsonObject {
-  return value as unknown as JsonObject;
-}

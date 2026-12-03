@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { BotApiError, BotOfflineError, fetchPlaySession } from '@/lib/bot-api';
-import type { MagicLinkScope, QuizPlayState } from '@/lib/types';
+import { isQuizPlayState, type MagicLinkScope } from '@/lib/types';
 import { BrandWordmark } from '@/components/BrandLogo';
 import { HourglassIcon } from '@/components/Icons';
 import { QuizSessionClient } from '@/components/play/QuizSessionClient';
@@ -121,8 +121,8 @@ export default async function MagicLinkPlayPage({
     );
   }
 
-  const quizState = resolved.session.scope === 'quiz_duel' && resolved.handlerReady && resolved.state
-    ? (resolved.state as unknown as QuizPlayState)
+  const quizState = resolved.session.scope === 'quiz_duel' && resolved.handlerReady && isQuizPlayState(resolved.state)
+    ? resolved.state
     : null;
 
   return (

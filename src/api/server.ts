@@ -23,7 +23,7 @@ import {
   handleAdminUpdateQuizQuestion,
 } from './routes/admin';
 import { handleCreateMagicToken, handleGetPlaySession, handlePostPlayAction } from './routes/play';
-import { handleGetPlayQuiz, handlePostPlayQuizAnswer } from './routes/play-quiz';
+import './routes/play-quiz';
 import {
   getPublicBoardImage,
   getPublicHallOfFame,
@@ -240,19 +240,6 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
       if (pathname === '/internal/play/tokens' && method === 'POST') {
         const body = await readJsonBody(req);
         sendJson(res, 201, await handleCreateMagicToken(body, currentNow));
-        return;
-      }
-      const playQuizAnswerMatch = /^\/internal\/play\/([^/]+)\/quiz\/answer$/.exec(pathname);
-      if (playQuizAnswerMatch && method === 'POST') {
-        const rawToken = decodeSegment(playQuizAnswerMatch[1]!);
-        const body = await readJsonBody(req);
-        sendJson(res, 200, await handlePostPlayQuizAnswer(rawToken, body, currentNow));
-        return;
-      }
-      const playQuizGetMatch = /^\/internal\/play\/([^/]+)\/quiz$/.exec(pathname);
-      if (playQuizGetMatch && method === 'GET') {
-        const rawToken = decodeSegment(playQuizGetMatch[1]!);
-        sendJson(res, 200, await handleGetPlayQuiz(rawToken, currentNow));
         return;
       }
       const playActionMatch = /^\/internal\/play\/([^/]+)\/action$/.exec(pathname);

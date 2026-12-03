@@ -1,4 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { Op } from 'sequelize';
 import { QuizQuestion, QuizRun, QuizSession } from '../../db/models';
 import { announce, boardChannel, ChannelHost } from '../../discord/channels';
 import { ids } from '../../discord/custom-ids';
@@ -77,6 +78,11 @@ export const quizDuelEvent: SaturdayEventDefinition<QuizDuelConfig, QuizDuelStat
     }
 
     const questionIds = pickQuestionIds(available.map(q => q.id), config.questionCount, random);
+    // Drawn questions leave the stock: their answers are revealed to players, so they must not come back next Saturday.
+    await QuizQuestion.update(
+      { statut: 'archivee' },
+      { where: { id: { [Op.in]: questionIds } }, transaction },
+    );
     const session = await QuizSession.create({
       context_type: 'saturday_ffa',
       context_key: saturdayKey,

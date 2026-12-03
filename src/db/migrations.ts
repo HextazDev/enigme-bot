@@ -215,6 +215,13 @@ const migrations = [
     }
     await db.query('CREATE UNIQUE INDEX IF NOT EXISTS quiz_runs_session_player ON quiz_runs (session_id, discord_id)', { transaction });
   } },
+  { name: '014-quiz-run-choice-seed', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const columns = await describeTableSilent(db, 'quiz_runs', transaction);
+    if (!Object.hasOwn(columns, 'choice_seed')) {
+      await qi.addColumn('quiz_runs', 'choice_seed', { type: DataTypes.STRING, allowNull: true, defaultValue: null }, { transaction });
+    }
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

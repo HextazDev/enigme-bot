@@ -15,6 +15,7 @@ const {
   DEFAULT_QUIZ_DUEL_CONFIG,
   validateQuizDuelConfig,
   resolveQuizArenaRanking,
+  quizChoicePermutation,
 } = require('../src/saturday/events/quiz-duel-config');
 const { getSaturdayEvent } = require('../src/saturday/registry');
 const { validateSeasonConfig } = require('../src/domain/season-config');
@@ -360,15 +361,24 @@ test('QUIZ-02 & QUIZ-03: full Grand Quiz FFA lifecycle — open, Discord magic-l
     return { status: res.status, json: await res.json() };
   };
 
+  // The quiz is played exclusively through the generic magic-link endpoints used by the WebApp.
+  const getState = async tokenValue => {
+    const res = await api(`/internal/play/${tokenValue}`);
+    assert.equal(res.status, 200);
+    return res.json.state;
+  };
+  const answer = (tokenValue, body) => api(`/internal/play/${tokenValue}/action`, 'POST', { action: 'answer', ...body });
+  // Choices are shuffled per run: find where the correct choice text is displayed for this player.
+  const displayedCorrect = (state, qRow) => state.currentQuestion.choices.indexOf(qRow.choices[qRow.correct_index]);
+
   try {
     // Ready state: NO question text, NO correct_index, NO provisionalRank leaked!
-    const readyRes = await api(`/internal/play/${u1Token}/quiz`);
-    assert.equal(readyRes.status, 200);
-    assert.equal(readyRes.json.phase, 'ready');
-    assert.equal(readyRes.json.currentQuestion, undefined);
-    assert.equal(readyRes.json.provisionalRank, undefined);
-    assert.equal(JSON.stringify(readyRes.json).includes('correct_index'), false);
-    assert.equal(JSON.stringify(readyRes.json).includes('correctIndex'), false);
+    const readyState = await getState(u1Token);
+    assert.equal(readyState.phase, 'ready');
+    assert.equal(readyState.currentQuestion, undefined);
+    assert.equal(readyState.provisionalRank, undefined);
+    assert.equal(JSON.stringify(readyState).includes('correct_index'), false);
+    assert.equal(JSON.stringify(readyState).includes('correctIndex'), false);
 
     // Start run for u1
     const startRes = await api(`/internal/play/${u1Token}/action`, 'POST', { action: 'start' });
@@ -382,70 +392,74 @@ test('QUIZ-02 & QUIZ-03: full Grand Quiz FFA lifecycle — open, Discord magic-l
 
     // Refresh 5s later MUST NOT reset question_started_at!
     currentTime = new Date(currentTime.getTime() + 5000);
-    const refreshRes = await api(`/internal/play/${u1Token}/quiz`);
-    assert.equal(refreshRes.status, 200);
-    assert.equal(refreshRes.json.questionStartedAt, q0StartedAt);
-    assert.equal(refreshRes.json.remainingMs, 10_000);
+    const refreshState = await getState(u1Token);
+    assert.equal(refreshState.questionStartedAt, q0StartedAt);
+    assert.equal(refreshState.remainingMs, 10_000);
+    assert.deepEqual(refreshState.currentQuestion.choices, startedState.currentQuestion.choices, 'display order is stable across refreshes');
 
     // Load real question rows to answer accurately in test
     const qRows = await QuizQuestion.findAll({ where: { id: sessionRow.question_ids } });
     const qById = new Map(qRows.map(q => [q.id, q]));
     const orderedQs = sessionRow.question_ids.map(id => qById.get(id));
+    assert.deepEqual([...startedState.currentQuestion.choices].sort(), [...orderedQs[0].choices].sort());
 
-    // Q0: u1 answers correctly in 5s
-    const a0 = await api(`/internal/play/${u1Token}/quiz/answer`, 'POST', {
-      questionIndex: 0,
-      choiceIndex: orderedQs[0].correct_index,
-    });
+    // Q0: u1 answers correctly in 5s (display index), feedback reports the display index of the right answer
+    const q0Display = displayedCorrect(refreshState, orderedQs[0]);
+    const a0 = await answer(u1Token, { questionIndex: 0, choiceIndex: q0Display });
     assert.equal(a0.status, 200);
-    assert.equal(a0.json.feedback.isCorrect, true);
-    assert.equal(a0.json.feedback.correctIndex, orderedQs[0].correct_index);
-    assert.equal(a0.json.state.currentQuestion.index, 1);
-    assert.equal('correctIndex' in a0.json.state.currentQuestion, false);
+    assert.equal(a0.json.result.feedback.isCorrect, true);
+    assert.equal(a0.json.result.feedback.correctIndex, q0Display);
+    assert.equal(a0.json.result.state.currentQuestion.index, 1);
+    assert.equal('correctIndex' in a0.json.result.state.currentQuestion, false);
 
     // Stale double-submit for questionIndex 0 MUST be rejected (STALE)
-    const staleRes = await api(`/internal/play/${u1Token}/quiz/answer`, 'POST', {
-      questionIndex: 0,
-      choiceIndex: orderedQs[0].correct_index,
-    });
+    const staleRes = await answer(u1Token, { questionIndex: 0, choiceIndex: q0Display });
     assert.equal(staleRes.status, 400);
     assert.equal(staleRes.json.error, 'STALE');
 
+    // Unknown action is refused by the quiz handler
+    const badAction = await api(`/internal/play/${u1Token}/action`, 'POST', { action: 'peek' });
+    assert.equal(badAction.status, 400);
+    assert.equal(badAction.json.error, 'INVALID_ACTION');
+
     // Q1: u1 submits after 17s (> 15s + 1s grace) -> server MUST mark expired (0 pt, 15_000ms penalty) even with right choice!
     currentTime = new Date(currentTime.getTime() + 17_000);
-    const a1 = await api(`/internal/play/${u1Token}/quiz/answer`, 'POST', {
+    const a1 = await answer(u1Token, {
       questionIndex: 1,
-      choiceIndex: orderedQs[1].correct_index,
+      choiceIndex: displayedCorrect(a0.json.result.state, orderedQs[1]),
     });
     assert.equal(a1.status, 200);
-    assert.equal(a1.json.feedback.expired, true);
-    assert.equal(a1.json.feedback.isCorrect, false);
-    assert.equal(a1.json.feedback.timeMs, 15_000);
+    assert.equal(a1.json.result.feedback.expired, true);
+    assert.equal(a1.json.result.feedback.isCorrect, false);
+    assert.equal(a1.json.result.feedback.timeMs, 15_000);
 
     // Q2: u1 answers correctly in 4s -> run completes (2/3, 5000 + 15000 + 4000 = 24000ms)
     currentTime = new Date(currentTime.getTime() + 4000);
-    const a2 = await api(`/internal/play/${u1Token}/quiz/answer`, 'POST', {
+    const a2 = await answer(u1Token, {
       questionIndex: 2,
-      choiceIndex: orderedQs[2].correct_index,
+      choiceIndex: displayedCorrect(a1.json.result.state, orderedQs[2]),
     });
     assert.equal(a2.status, 200);
-    assert.equal(a2.json.state.phase, 'completed');
-    assert.equal(a2.json.state.summary.score, 2);
-    assert.equal(a2.json.state.summary.totalTimeMs, 24_000);
-    assert.deepEqual(a2.json.state.provisionalStanding, { rank: 1, totalCompleted: 1, tied: false });
+    const u1Summary = a2.json.result.state.summary;
+    assert.equal(a2.json.result.state.phase, 'completed');
+    assert.equal(u1Summary.score, 2);
+    assert.equal(u1Summary.totalTimeMs, 24_000);
+    assert.deepEqual(a2.json.result.state.provisionalStanding, { rank: 1, totalCompleted: 1, tied: false });
+    // The recap never exposes question ids nor choice indices (anti answer-sharing)
+    assert.deepEqual(Object.keys(u1Summary.answers[0]).sort(), ['expired', 'isCorrect', 'questionIndex', 'timeMs']);
 
     // u2 gets 3/3 in 9s (3s per question) -> takes provisional rank 1!
-    await api(`/internal/play/${u2Token}/action`, 'POST', { action: 'start' });
+    let u2State = (await api(`/internal/play/${u2Token}/action`, 'POST', { action: 'start' })).json.result;
     for (let idx = 0; idx < 3; idx += 1) {
       currentTime = new Date(currentTime.getTime() + 3000);
-      const ans = await api(`/internal/play/${u2Token}/quiz/answer`, 'POST', {
-        questionIndex: idx,
-        choiceIndex: orderedQs[idx].correct_index,
-      });
+      const ans = await answer(u2Token, { questionIndex: idx, choiceIndex: displayedCorrect(u2State, orderedQs[idx]) });
+      assert.equal(ans.status, 200);
+      assert.equal(ans.json.result.feedback.isCorrect, true);
+      u2State = ans.json.result.state;
       if (idx === 2) {
-        assert.equal(ans.json.state.phase, 'completed');
-        assert.equal(ans.json.state.summary.score, 3);
-        assert.deepEqual(ans.json.state.provisionalStanding, { rank: 1, totalCompleted: 2, tied: false });
+        assert.equal(u2State.phase, 'completed');
+        assert.equal(u2State.summary.score, 3);
+        assert.deepEqual(u2State.provisionalStanding, { rank: 1, totalCompleted: 2, tied: false });
       }
     }
 
@@ -613,9 +627,9 @@ test('QUIZ-03: startSeason cancels any leftover open quiz sessions and preserves
   assert.equal(await quizService.getQuizBankSummary().then(r => r.totalInStock), 3);
 });
 
-test('QUIZ-02 & QUIZ-03: rejects missing WEB_PUBLIC_URL, wrong magic-link scope, NOT_STARTED, ALREADY, INVALID_CHOICE, atomic bulk import rollback & 0-participant close', async () => {
+test('QUIZ-02 & QUIZ-03: rejects missing WEB_PUBLIC_URL, magic link of another scope, NOT_STARTED, ALREADY, INVALID_CHOICE, atomic bulk import rollback & 0-participant close', async () => {
   await setupActiveBoard();
-  await seedQuestions(4, 'Histoire');
+  await seedQuestions(6, 'Histoire'); // 3 per Saturday: drawn questions leave the stock
 
   // Bulk import atomic rollback: 2nd item invalid -> 0 items inserted
   await assert.rejects(
@@ -625,7 +639,7 @@ test('QUIZ-02 & QUIZ-03: rejects missing WEB_PUBLIC_URL, wrong magic-link scope,
     ], { discordId: 'test-mj', role: 'mj' }, SAT_10H),
     code('QUIZ_VALIDATION'),
   );
-  assert.equal(await QuizQuestion.count(), 4);
+  assert.equal(await QuizQuestion.count(), 6);
 
   // Open Grand Quiz with 3 questions
   await saturday.setSaturdayOverride('quiz_duel', { questionCount: 3, theme: 'Histoire' });
@@ -658,7 +672,7 @@ test('QUIZ-02 & QUIZ-03: rejects missing WEB_PUBLIC_URL, wrong magic-link scope,
   };
 
   try {
-    // Wrong scope token (motus) on /internal/play/:token/quiz -> 403 SCOPE
+    // A motus token is dispatched by its own scope: it never reaches the quiz handler
     const motusTokenRes = await api('/internal/play/tokens', 'POST', {
       discordId: 'u1',
       scope: 'motus',
@@ -666,30 +680,34 @@ test('QUIZ-02 & QUIZ-03: rejects missing WEB_PUBLIC_URL, wrong magic-link scope,
       expiresAt: SAT_21H.toISOString(),
     });
     assert.equal(motusTokenRes.status, 201);
-    const wrongScope = await api(`/internal/play/${motusTokenRes.json.token}/quiz`);
-    assert.equal(wrongScope.status, 403);
-    assert.equal(wrongScope.json.error, 'SCOPE');
+    const otherScope = await api(`/internal/play/${motusTokenRes.json.token}/action`, 'POST', { action: 'start' });
+    assert.equal(otherScope.status, 501);
+    assert.equal(otherScope.json.error, 'GAME_NOT_INSTALLED');
+
+    // The dedicated quiz routes were removed: the WebApp only uses /internal/play/:token[/action]
+    const removedRoute = await api(`/internal/play/${token}/quiz`);
+    assert.equal(removedRoute.status, 404);
 
     // Answer before starting -> 400 NOT_STARTED
-    const beforeStart = await api(`/internal/play/${token}/quiz/answer`, 'POST', { choiceIndex: 0 });
+    const beforeStart = await api(`/internal/play/${token}/action`, 'POST', { action: 'answer', choiceIndex: 0 });
     assert.equal(beforeStart.status, 400);
     assert.equal(beforeStart.json.error, 'NOT_STARTED');
 
     // Start run, then invalid choiceIndex -> 400 INVALID_CHOICE
     await api(`/internal/play/${token}/action`, 'POST', { action: 'start' });
-    const badChoice = await api(`/internal/play/${token}/quiz/answer`, 'POST', { choiceIndex: 9 });
+    const badChoice = await api(`/internal/play/${token}/action`, 'POST', { action: 'answer', choiceIndex: 9 });
     assert.equal(badChoice.status, 400);
     assert.equal(badChoice.json.error, 'INVALID_CHOICE');
 
     // Complete all 3 questions via timeout (choiceIndex: null)
     for (let i = 0; i < 3; i += 1) {
-      const r = await api(`/internal/play/${token}/quiz/answer`, 'POST', { questionIndex: i, choiceIndex: null });
+      const r = await api(`/internal/play/${token}/action`, 'POST', { action: 'answer', questionIndex: i, choiceIndex: null });
       assert.equal(r.status, 200);
-      assert.equal(r.json.feedback.expired, true);
+      assert.equal(r.json.result.feedback.expired, true);
     }
 
     // Extra submission after completion -> 409 ALREADY
-    const extra = await api(`/internal/play/${token}/quiz/answer`, 'POST', { choiceIndex: 0 });
+    const extra = await api(`/internal/play/${token}/action`, 'POST', { action: 'answer', choiceIndex: 0 });
     assert.equal(extra.status, 409);
     assert.equal(extra.json.error, 'ALREADY');
   } finally {
@@ -707,4 +725,94 @@ test('QUIZ-02 & QUIZ-03: rejects missing WEB_PUBLIC_URL, wrong magic-link scope,
   await drainGameQueue();
   assert.match(String(client.boardSent.at(-1)), /Aucun participant/i);
   assert.equal(await MagicLinkToken.count({ where: { scope: 'quiz_duel', revoked_at: null } }), 0);
+});
+
+test('QUIZ-04: quizChoicePermutation is a deterministic per-seed shuffle and the identity without seed', () => {
+  assert.deepEqual(quizChoicePermutation(null, 0), [0, 1, 2, 3]);
+  const orders = new Set();
+  for (let i = 0; i < 20; i += 1) {
+    const perm = quizChoicePermutation(`seed-${i}`, 0);
+    assert.deepEqual([...perm].sort(), [0, 1, 2, 3]);
+    assert.deepEqual(quizChoicePermutation(`seed-${i}`, 0), perm, 'same seed and question => same order');
+    orders.add(perm.join(''));
+  }
+  assert.ok(orders.size > 1, 'different seeds must produce different display orders');
+});
+
+test('QUIZ-04: drawn questions leave the stock, never return the next Saturday, and an unplayed cancelled quiz restocks them', async () => {
+  await setupActiveBoard();
+  await seedQuestions(6, 'Géo');
+  await saturday.setSaturdayOverride('quiz_duel', { questionCount: 3, theme: 'Géo' });
+  assert.equal((await saturday.openSaturdayEvent({ now: SAT_10H })).opened, true);
+  const first = await QuizSession.findOne({ where: { status: 'open' } });
+  const firstRows = await QuizQuestion.findAll({ where: { id: first.question_ids } });
+  assert.ok(firstRows.every(q => q.statut === 'archivee'));
+  assert.equal((await quizService.getQuizBankSummary()).totalInStock, 3);
+  assert.deepEqual((await quizService.getQuizBankSummary()).themes, [{ theme: 'Géo', inStock: 3, archived: 3 }]);
+
+  await saturday.closeSaturdayEvent({ now: SAT_21H });
+  await saturday.setSaturdayOverride('quiz_duel', { questionCount: 3, theme: 'Géo' });
+  assert.equal((await saturday.openSaturdayEvent({ now: new Date('2026-10-17T08:00:00Z') })).opened, true);
+  const second = await QuizSession.findOne({ where: { status: 'open' } });
+  assert.equal(second.question_ids.some(id => first.question_ids.includes(id)), false);
+  assert.equal((await quizService.getQuizBankSummary()).totalInStock, 0);
+
+  // Nobody started the second quiz: cancelling it (end of season) puts its questions back in stock
+  const client = makeFakeClient();
+  await endSeason(client, Math.random, { now: new Date('2026-10-17T12:00:00Z'), awaitAnnounce: false });
+  assert.equal((await QuizSession.findByPk(second.id)).status, 'cancelled');
+  const secondRows = await QuizQuestion.findAll({ where: { id: second.question_ids } });
+  assert.ok(secondRows.every(q => q.statut === 'en_stock'));
+  const firstAfter = await QuizQuestion.findAll({ where: { id: first.question_ids } });
+  assert.ok(firstAfter.every(q => q.statut === 'archivee'), 'questions of a played quiz stay archived');
+});
+
+test('QUIZ-04: a cancelled quiz that someone started keeps its questions archived', async () => {
+  await setupActiveBoard();
+  await seedQuestions(3, 'Art');
+  await saturday.setSaturdayOverride('quiz_duel', { questionCount: 3, theme: 'Art' });
+  assert.equal((await saturday.openSaturdayEvent({ now: SAT_10H })).opened, true);
+  const issued = await quizService.issueSaturdayQuizMagicLink('u1', SAT_14H);
+  const magic = await resolveMagicLinkToken(decodeURIComponent(issued.url.split('/play/')[1]), SAT_14H);
+  const started = await quizService.startQuizRun(magic, SAT_14H);
+  assert.equal(started.phase, 'playing');
+
+  await endSeason(makeFakeClient(), Math.random, { now: SAT_14H, awaitAnnounce: false });
+  assert.equal((await quizService.getQuizBankSummary()).totalInStock, 0);
+});
+
+test('QUIZ-04: the content of a question used by an open quiz cannot change (IN_USE); status-only edits and other questions stay editable; author is never spoofable', async () => {
+  await setupActiveBoard();
+  const [extra] = await seedQuestions(1, 'Autre');
+  await seedQuestions(3, 'Sport');
+  await saturday.setSaturdayOverride('quiz_duel', { questionCount: 3, theme: 'Sport' });
+  assert.equal((await saturday.openSaturdayEvent({ now: SAT_10H })).opened, true);
+  const session = await QuizSession.findOne({ where: { status: 'open' } });
+  const usedId = session.question_ids[0];
+  const used = await QuizQuestion.findByPk(usedId);
+  const mj = { discordId: 'test-mj', role: 'mj' };
+
+  await assert.rejects(quizService.updateQuizQuestion(usedId, { correct_index: (used.correct_index + 1) % 4 }, mj), code('IN_USE'));
+  await assert.rejects(quizService.updateQuizQuestion(usedId, { question: 'Autre intitulé ?' }, mj), code('IN_USE'));
+  await assert.rejects(quizService.updateQuizQuestion(usedId, { choices: ['W', 'X', 'Y', 'Z'] }, mj), code('IN_USE'));
+  const unchanged = await QuizQuestion.findByPk(usedId);
+  assert.equal(unchanged.correct_index, used.correct_index);
+  assert.equal(unchanged.question, used.question);
+
+  // Same values (no content change) and status changes are accepted
+  const sameValues = await quizService.updateQuizQuestion(usedId, { correct_index: used.correct_index, statut: 'archivee' }, mj);
+  assert.equal(sameValues.statut, 'archivee');
+  // A question outside the open quiz stays fully editable
+  const edited = await quizService.updateQuizQuestion(extra.id, { question: 'Nouvel intitulé ?' }, mj);
+  assert.equal(edited.question, 'Nouvel intitulé ?');
+
+  // auteur_id from the request body is ignored, even for the MJ
+  const created = await quizService.createQuizQuestion({
+    theme: 'Sport',
+    question: 'Combien de joueurs au rugby à XV ?',
+    choices: ['11', '13', '15', '7'],
+    correct_index: 2,
+    auteur_id: 'designer-1',
+  }, mj, SAT_10H);
+  assert.equal(created.auteur_id, 'test-mj');
 });

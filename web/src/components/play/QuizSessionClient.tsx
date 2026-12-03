@@ -36,11 +36,17 @@ export function QuizSessionClient({
   // Track offset between client wall clock and bot serverTime so countdown stays synced.
   const serverOffsetMsRef = useRef<number>(Date.now() - Date.parse(initialState.serverTime));
   const timedOutIndexRef = useRef<number | null>(null);
+  const timeoutRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const syncState = useCallback((next: QuizPlayState) => {
+  useEffect(() => () => {
+    if (timeoutRetryRef.current) clearTimeout(timeoutRetryRef.current);
+  }, []);
+
+  /** `roundTripMs`: measured request duration; the bot stamped `serverTime` roughly half-way through it. */
+  const syncState = useCallback((next: QuizPlayState, roundTripMs = 0) => {
     const parsedServer = Date.parse(next.serverTime);
     if (Number.isFinite(parsedServer)) {
-      serverOffsetMsRef.current = Date.now() - parsedServer;
+      serverOffsetMsRef.current = Date.now() - (parsedServer + roundTripMs / 2);
     }
     setState(next);
     if (next.phase === 'playing' && next.deadlineAt) {
@@ -56,6 +62,7 @@ export function QuizSessionClient({
     const activeQuestion = state.currentQuestion;
     setBusy(true);
     setErrorMsg(null);
+    const sentAt = Date.now();
     try {
       const res = await fetch(`/api/play/${encodeURIComponent(token)}/action`, {
         method: 'POST',
@@ -80,9 +87,17 @@ export function QuizSessionClient({
           correctChoiceLabel: activeQuestion.choices[correctIdx] ?? null,
         });
       }
-      syncState(data.result.state);
+      syncState(data.result.state, Date.now() - sentAt);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Erreur réseau. Réessaie.');
+      if (choiceIndex === null) {
+        // The automatic timeout submission failed (network): re-arm it after a short pause instead of freezing at 0 s.
+        if (timeoutRetryRef.current) clearTimeout(timeoutRetryRef.current);
+        timeoutRetryRef.current = setTimeout(() => {
+          timeoutRetryRef.current = null;
+          timedOutIndexRef.current = null;
+        }, 2000);
+      }
     } finally {
       setBusy(false);
     }
@@ -92,6 +107,7 @@ export function QuizSessionClient({
     if (busy) return;
     setBusy(true);
     setErrorMsg(null);
+    const sentAt = Date.now();
     try {
       const res = await fetch(`/api/play/${encodeURIComponent(token)}/action`, {
         method: 'POST',
@@ -102,7 +118,7 @@ export function QuizSessionClient({
       if (!res.ok || !data.result) {
         throw new Error(data.message || 'Impossible de démarrer le quiz.');
       }
-      syncState(data.result);
+      syncState(data.result, Date.now() - sentAt);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Erreur réseau.');
     } finally {

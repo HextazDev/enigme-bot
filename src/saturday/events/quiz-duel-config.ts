@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { GameRuleError, JsonObject } from '../../domain/types';
 import { formatSaturdayReward, SaturdayReward, validateSaturdayReward } from '../event-interface';
 
@@ -52,17 +53,36 @@ export interface QuizProvisionalStanding {
   tied: boolean;
 }
 
-export const DEFAULT_QUIZ_DUEL_CONFIG: QuizDuelConfig = Object.freeze({
+/** Read-only defaults: callers always receive copies (`validateQuizDuelConfig` spreads, plugins use `structuredClone`). */
+export const DEFAULT_QUIZ_DUEL_CONFIG: Readonly<QuizDuelConfig> = Object.freeze<QuizDuelConfig>({
   questionCount: 5,
   timePerQuestionSec: 15,
   theme: null,
-  rankingRewards: Object.freeze([
-    Object.freeze({ pieces: 15, etoiles: 0 }),
-    Object.freeze({ pieces: 8, etoiles: 0 }),
-    Object.freeze({ pieces: 4, etoiles: 0 }),
-  ]) as unknown as [SaturdayReward, SaturdayReward, SaturdayReward],
+  rankingRewards: [
+    { pieces: 15, etoiles: 0 },
+    { pieces: 8, etoiles: 0 },
+    { pieces: 4, etoiles: 0 },
+  ],
   piecesPerCorrectAnswer: 0,
 });
+
+/**
+ * Display order of the 4 choices of question `questionIndex` for one run: `permutation[displayIndex] = originalIndex`.
+ * Derived from the run's secret seed so that every player sees the same questions in the same order (FFA fairness)
+ * but with differently shuffled choices: sharing "answer B" is useless to another player. Null seed = original order.
+ */
+export function quizChoicePermutation(seed: string | null, questionIndex: number): [number, number, number, number] {
+  const order: [number, number, number, number] = [0, 1, 2, 3];
+  if (!seed) return order;
+  const digest = createHash('sha256').update(`${seed}:${questionIndex}`).digest();
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = digest[i]! % (i + 1);
+    const tmp = order[i]!;
+    order[i] = order[j]!;
+    order[j] = tmp;
+  }
+  return order;
+}
 
 const CONFIG_KEYS = new Set([
   'questionCount',

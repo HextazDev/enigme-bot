@@ -495,11 +495,9 @@ export interface AdminEnigmasListResponse {
   enigmas: BankEnigmaRecord[];
 }
 
+/** Player-facing recap of one answer (no question id nor choice indices: anti answer-sharing). */
 export interface QuizAnswerEntry {
-  questionId: number;
   questionIndex: number;
-  selectedIndex: number | null;
-  correctIndex: number;
   isCorrect: boolean;
   expired: boolean;
   timeMs: number;
@@ -553,6 +551,30 @@ export interface QuizPlayState {
     totalCompleted: number;
     tied: boolean;
   } | null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Runtime guard for the bot's quiz play state: the WebApp never renders an unchecked payload. */
+export function isQuizPlayState(value: unknown): value is QuizPlayState {
+  if (!isRecord(value)) return false;
+  if (value.phase !== 'ready' && value.phase !== 'playing' && value.phase !== 'completed') return false;
+  if (typeof value.sessionId !== 'number' || typeof value.serverTime !== 'string') return false;
+  if (typeof value.totalQuestions !== 'number' || typeof value.timePerQuestionSec !== 'number') return false;
+  if (!Array.isArray(value.rankingRewards) || value.rankingRewards.length !== 3) return false;
+  if (value.phase === 'playing') {
+    const q = value.currentQuestion;
+    if (!isRecord(q) || typeof q.index !== 'number' || typeof q.question !== 'string') return false;
+    if (!Array.isArray(q.choices) || q.choices.length !== 4 || !q.choices.every(c => typeof c === 'string')) return false;
+    if (typeof value.deadlineAt !== 'string') return false;
+  }
+  if (value.phase === 'completed') {
+    const summary = value.summary;
+    if (!isRecord(summary) || typeof summary.score !== 'number' || !Array.isArray(summary.answers)) return false;
+  }
+  return true;
 }
 
 export interface PlaySessionResponse {

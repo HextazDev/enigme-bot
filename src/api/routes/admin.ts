@@ -492,7 +492,6 @@ export async function handleAdminCreateQuizQuestion(
     choices: body.choices,
     correct_index: correctIndex,
     statut: body.statut,
-    auteur_id: typeof body.auteur_id === 'string' ? body.auteur_id : undefined,
   }, actor, now);
 }
 
