@@ -4,7 +4,7 @@ import { BotApiError, fetchAdminEnigmaById } from '@/lib/bot-api';
 import { AdminShell } from '@/components/AdminShell';
 import { BotOfflineScreen } from '@/components/StatusScreens';
 import { EnigmaEditorClient } from '@/components/admin/EnigmaEditorClient';
-import { formatMediaSize, mediaMaxImageBytes } from '@/lib/media-limits';
+import { formatMediaSize, mediaMaxAudioBytes, mediaMaxImageBytes } from '@/lib/media-limits';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +36,7 @@ export default async function EditEnigmaPage({
         role={session.role}
         existing={record}
         maxImageSizeLabel={formatMediaSize(mediaMaxImageBytes())}
+        maxAudioSizeLabel={formatMediaSize(mediaMaxAudioBytes())}
       />
     </AdminShell>
   );

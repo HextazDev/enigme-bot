@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { BotApiError, BotOfflineError, fetchPlaySession } from '@/lib/bot-api';
-import { isQuizPlayState, type MagicLinkScope, type MotusPlayState } from '@/lib/types';
+import { isBlindTestPlayState, isQuizPlayState, type MagicLinkScope, type MotusPlayState } from '@/lib/types';
 import { BrandWordmark } from '@/components/BrandLogo';
 import { HourglassIcon } from '@/components/Icons';
+import { BlindTestGameClient } from '@/components/play/BlindTestGameClient';
 import { MotusGameClient } from '@/components/play/MotusGameClient';
 import { QuizSessionClient } from '@/components/play/QuizSessionClient';
 import { BotOfflineScreen } from '@/components/StatusScreens';
@@ -130,6 +131,10 @@ export default async function MagicLinkPlayPage({
         discordUrl={discordUrl}
       />
     );
+  }
+
+  if (resolved.session.scope === 'blind_test' && resolved.handlerReady && isBlindTestPlayState(resolved.state)) {
+    return <BlindTestGameClient token={token} initialState={resolved.state} discordUrl={discordUrl} />;
   }
 
   const quizState = resolved.session.scope === 'quiz_duel' && resolved.handlerReady && isQuizPlayState(resolved.state)

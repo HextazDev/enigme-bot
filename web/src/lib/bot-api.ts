@@ -378,6 +378,42 @@ export async function fetchPlaySession(token: string): Promise<PlaySessionRespon
   return botRequest<PlaySessionResponse>(`/internal/play/${encodeURIComponent(token)}`);
 }
 
+/**
+ * Clip of a blind test stage behind a magic link. The bot verifies the token and answers 403 STAGE_LOCKED
+ * for a stage the player has not unlocked yet; its JSON error is propagated as a BotApiError.
+ */
+export async function fetchBlindTestAudioRaw(
+  token: string,
+  stage: number,
+): Promise<{ contentType: string; buffer: ArrayBuffer }> {
+  const { baseUrl, secret } = getBotConfig();
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/internal/play/${encodeURIComponent(token)}/blind-test/audio/${stage}`, {
+      headers: { Authorization: `Bearer ${secret}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new BotOfflineError();
+  }
+  if (!response.ok) {
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = (await response.json()) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+    const code = typeof parsed?.error === 'string' ? parsed.error : `HTTP_${response.status}`;
+    const message = typeof parsed?.message === 'string' ? parsed.message : 'Extrait indisponible.';
+    throw new BotApiError(response.status, code, message, 'blind_test');
+  }
+  return {
+    contentType: response.headers.get('content-type') || 'application/octet-stream',
+    buffer: await response.arrayBuffer(),
+  };
+}
+
 export async function postPlayAction(token: string, body: unknown) {
   return botRequest<Record<string, unknown>>(`/internal/play/${encodeURIComponent(token)}/action`, {
     method: 'POST',

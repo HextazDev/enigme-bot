@@ -7,6 +7,7 @@ import type { BankEnigmaRecord, EnigmaStatus, WebRole } from '@/lib/types';
 import { BrandMark } from '../BrandLogo';
 import { ChevronLeftIcon, CloseIcon, LockIcon } from '../Icons';
 import { EnigmaMediaField, mediaDraftFromPayload, mediaPayloadFromDraft } from './EnigmaMediaField';
+import { BlindTestFields, blindTestDraftFromPayload, blindTestPayloadFromDraft } from './BlindTestFields';
 
 const DEFAULT_MOTUS_REWARDS = [10, 10, 7, 7, 4, 2];
 
@@ -34,21 +35,27 @@ export function EnigmaEditorClient({
   existing,
   defaultDate,
   maxImageSizeLabel,
+  maxAudioSizeLabel,
 }: {
   role: WebRole;
   existing?: BankEnigmaRecord;
   defaultDate?: string;
   /** Upload limit label computed server-side from MEDIA_MAX_IMAGE_BYTES (e.g. "5 Mo"). */
   maxImageSizeLabel: string;
+  /** Upload limit label of blind test clips (MEDIA_MAX_AUDIO_BYTES, e.g. "10 Mo"). */
+  maxAudioSizeLabel: string;
 }) {
   const router = useRouter();
   const isMj = role === 'mj';
   const isEdit = Boolean(existing);
   const readOnly = existing ? (existing.statut === 'active' || existing.statut === 'terminee') : false;
 
-  const [enigmaType, setEnigmaType] = useState<'texte' | 'motus'>(
-    existing?.type === 'motus' ? 'motus' : 'texte',
+  const [enigmaType, setEnigmaType] = useState<'texte' | 'motus' | 'blind_test'>(
+    existing?.type === 'motus' || existing?.type === 'blind_test' ? existing.type : 'texte',
   );
+  const [blindDraft, setBlindDraft] = useState(() => blindTestDraftFromPayload(
+    existing?.type === 'blind_test' ? (existing.payload as Record<string, unknown>) : undefined,
+  ));
 
   // Texte fields
   const initialIndices = existing?.payload?.indices ?? [null, null, null];
@@ -89,6 +96,7 @@ export function EnigmaEditorClient({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isMotus = enigmaType === 'motus';
+  const isBlind = enigmaType === 'blind_test';
   const normalizedMotusWord = normalizeMotusPreview(reponsePrincipale);
 
   function addSynonym() {
@@ -112,13 +120,29 @@ export function EnigmaEditorClient({
     setBusy(true);
     setErrorMsg(null);
     const effectiveStatus = isMj ? targetStatus : (targetStatus === 'en_stock' ? 'en_stock' : 'brouillon');
-    const media = isMotus ? { ok: true as const, media: null } : mediaPayloadFromDraft(mediaDraft);
+    const media = isMotus || isBlind ? { ok: true as const, media: null } : mediaPayloadFromDraft(mediaDraft);
     if (!media.ok) {
       setErrorMsg(media.error);
       setBusy(false);
       return;
     }
-    const body = isMotus
+    const blind = isBlind ? blindTestPayloadFromDraft(blindDraft) : null;
+    if (blind && !blind.ok) {
+      setErrorMsg(blind.error);
+      setBusy(false);
+      return;
+    }
+    const body = blind?.ok
+      ? {
+          titre,
+          type: 'blind_test',
+          payload: blind.payload,
+          reponse_principale: reponsePrincipale,
+          synonymes_acceptes: synonyms,
+          statut: effectiveStatus,
+          date_programmee: isMj && effectiveStatus === 'planifiee' ? (dateProgrammee || null) : null,
+        }
+      : isMotus
       ? {
           titre,
           type: 'motus',
@@ -227,11 +251,12 @@ export function EnigmaEditorClient({
         ) : null}
       </div>
 
-      {/* Format selector pills (Texte & Motus active; Blind Test & Quiz badged Bientôt) */}
+      {/* Format selector pills (Texte, Motus & Blind Test active; Quiz badged Bientôt) */}
       <div role="tablist" aria-label="Type d'énigme" className="flex flex-wrap gap-2">
         {[
           { id: 'texte' as const, label: 'Texte', color: '#A3ADBF' },
           { id: 'motus' as const, label: 'Motus', color: '#45C8FF' },
+          { id: 'blind_test' as const, label: 'Blind Test', color: '#B48CFF' },
         ].map(f => {
           const active = enigmaType === f.id;
           return (
@@ -254,7 +279,6 @@ export function EnigmaEditorClient({
           );
         })}
         {[
-          { label: 'Blind Test', color: '#B48CFF' },
           { label: 'Quiz', color: '#4FE0B0' },
         ].map(f => (
           <span
@@ -292,12 +316,14 @@ export function EnigmaEditorClient({
                 value={titre}
                 disabled={readOnly}
                 onChange={e => setTitre(e.target.value)}
-                placeholder={isMotus ? 'Ex : Motus de la semaine' : 'Ex : Le gardien de la côte'}
+                placeholder={isMotus ? 'Ex : Motus de la semaine' : isBlind ? 'Ex : Génériques des années 90' : 'Ex : Le gardien de la côte'}
                 className="h-11 rounded-[10px] border border-[#2E3849] bg-[#0A0D14] px-3.5 text-[14px] text-[#E8ECF4] focus:border-[#45C8FF] focus:outline-none"
               />
             </div>
 
-            {isMotus ? (
+            {isBlind ? (
+              <BlindTestFields value={blindDraft} onChange={setBlindDraft} readOnly={readOnly} maxSizeLabel={maxAudioSizeLabel} />
+            ) : isMotus ? (
               <div className="flex flex-col gap-4">
                 {/* Motus secret word (danger-accented card feel inside main flow) */}
                 <div className="card-danger flex flex-col gap-3 p-4">
@@ -637,7 +663,23 @@ export function EnigmaEditorClient({
                 <span className="font-semibold text-[#E8ECF4]">Enigme Bot</span>
                 <span className="font-mono-code text-[11px] text-[#8A94A8]">17:00</span>
               </div>
-              {isMotus ? (
+              {isBlind ? (
+                <>
+                  <div className="mt-2.5 text-[15px] font-semibold text-[#E8ECF4]">BLIND TEST DU JOUR</div>
+                  <p className="mt-1.5 mb-0 text-[13px] leading-relaxed text-[#C9D0DC]">
+                    Écoute {blindDraft.durations[0]} s d’extrait. Raté ? {blindDraft.durations[1]} s, puis {blindDraft.durations[2]} s.
+                    Ouvre ton lien personnel pour jouer.
+                  </p>
+                  <div className="mt-3">
+                    <span className="inline-flex h-9 items-center rounded-lg bg-[#B48CFF] px-3.5 text-[12px] font-semibold text-[#120A1F]">
+                      Jouer au Blind Test
+                    </span>
+                  </div>
+                  <div className="mt-3 border-t border-[#1A202C] pt-2.5 text-[11px] text-[#8A94A8]">
+                    {blindDraft.rewards.join(', ')} pièces selon le palier · clôture à 21:00
+                  </div>
+                </>
+              ) : isMotus ? (
                 <>
                   <div className="mt-2.5 text-[15px] font-semibold text-[#E8ECF4]">
                     MOTUS DU JOUR
