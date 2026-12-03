@@ -45,7 +45,7 @@ Une énigme Texte peut joindre **un** média, préparé depuis le back-office (b
 
 - Option « Révélation progressive » désactivée : la grille complète est publiée à 17h, les indices redeviennent du texte seul.
 - Les cases masquées sont des aplats numérotés (aucun flou de l'image cachée) ; les fichiers joints portent des noms neutres (`enigme.png`, `grille-indice-2.png`, `reponse.png`).
-- Formats : PNG, JPEG ou WebP (5 Mo max par défaut, `MEDIA_MAX_IMAGE_BYTES`) ; la grille « 4 images » accepte PNG et JPEG uniquement (elle est dessinée par le bot).
+- Formats : PNG, JPEG ou WebP (5 Mo max par défaut, `MEDIA_MAX_IMAGE_BYTES`) ; les PNG/JPEG sont limités à 24 MP en entrée, réduits à 2048 px sur leur plus grand côté et tout fichier nettoyé de plus de 8 Mo est refusé (limite des pièces jointes Discord) ; la grille « 4 images » accepte PNG et JPEG uniquement (elle est dessinée par le bot).
 
 ---
 

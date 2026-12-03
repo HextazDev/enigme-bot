@@ -178,11 +178,13 @@ export function EnigmaMediaField({
   onChange,
   readOnly,
   hintLabels,
+  maxSizeLabel,
 }: {
   value: MediaDraft;
   onChange: (next: MediaDraft) => void;
   readOnly: boolean;
   hintLabels: [string, string, string];
+  maxSizeLabel: string;
 }) {
   const set = (patch: Partial<MediaDraft>) => onChange({ ...value, ...patch });
   const setGridImage = (index: number, id: string | null) => {
@@ -199,7 +201,7 @@ export function EnigmaMediaField({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-[13px] font-semibold text-[#A3ADBF]">Média joint</span>
-        <span className="text-[11px] text-[#8A94A8]">Images PNG, JPG ou WebP · 5 Mo max</span>
+        <span className="text-[11px] text-[#8A94A8]">Images PNG, JPG ou WebP · {maxSizeLabel} max</span>
       </div>
       <div role="radiogroup" aria-label="Type de média" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {LAYOUTS.map(l => (

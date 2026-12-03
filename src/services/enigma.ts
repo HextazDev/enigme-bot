@@ -516,6 +516,18 @@ function payloadMediaIds(format: EnigmaFormat<JsonObject>, rawPayload: unknown):
   }
 }
 
+/**
+ * Whether a media file is referenced by an enigma authored by `authorId` (back-office preview:
+ * a Concepteur must see the image the MJ attached to their own proposal).
+ */
+export async function isMediaAttachedToAuthoredEnigma(mediaId: string, authorId: string): Promise<boolean> {
+  const rows = await Enigme.findAll({ where: { auteur_id: authorId } });
+  return rows.some(row => {
+    const format = getEnigmaFormat(row.type);
+    return format ? payloadMediaIds(format, row.payload).includes(mediaId) : false;
+  });
+}
+
 export interface BankEnigmaInput {
   titre: string;
   type?: string;

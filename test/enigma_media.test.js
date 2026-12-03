@@ -17,8 +17,9 @@ const enigmaService = require('../src/services/enigma');
 const seasonService = require('../src/services/season');
 const { handle17hTransition, publishHint } = require('../src/game/cron');
 const { triggerEnigmaEnd } = require('../src/game/enigma');
-const { attachEnigmaMedia } = require('../src/game/enigma-media');
-const { getLockedUser } = require('../src/game/transaction');
+const { attachEnigmaMedia, sendEnigmaMessage } = require('../src/game/enigma-media');
+const { GameBusyError, getLockedUser, withGameLock } = require('../src/game/transaction');
+const { loadImage } = require('canvas');
 const config = require('../src/config');
 
 const code = expected => error => error.code === expected;
@@ -62,10 +63,10 @@ function pngWithMetadata(color = '#ff0000') {
 }
 
 /** PNG whose IHDR declares a huge canvas (decompression bomb guard). */
-function pngWithHugeDimensions() {
+function pngWithHugeDimensions(width = 40000, height = 40000) {
   const png = Buffer.from(solidCanvas('#00ff00').toBuffer('image/png'));
-  png.writeUInt32BE(40000, 16);
-  png.writeUInt32BE(40000, 20);
+  png.writeUInt32BE(width, 16);
+  png.writeUInt32BE(height, 20);
   png.writeUInt32BE(zlib.crc32(png.subarray(12, 29)) >>> 0, 29);
   return png;
 }
@@ -294,6 +295,9 @@ test('MEDIA-05: storeImage rejects foreign types, oversize, truncated files and 
   const png = solidCanvas('#fff').toBuffer('image/png');
   await assert.rejects(() => media.storeImage(png.subarray(0, 40), 'test-mj'), code('MEDIA_INVALID'));
   await assert.rejects(() => media.storeImage(pngWithHugeDimensions(), 'test-mj'), code('MEDIA_INVALID'));
+  // 5000×5000 = 25 MP: each side is fine but the pixel budget (24 MP) is exceeded.
+  assert.equal(media.MAX_IMAGE_PIXELS, 24_000_000);
+  await assert.rejects(() => media.storeImage(pngWithHugeDimensions(5000, 5000), 'test-mj'), code('MEDIA_INVALID'));
   const riffOnly = Buffer.from('RIFF\x04\x00\x00\x00WEBP', 'latin1');
   await assert.rejects(() => media.storeImage(riffOnly, 'test-mj'), code('MEDIA_INVALID'));
   const after = fs.existsSync(dir) ? fs.readdirSync(dir).length : 0;
@@ -303,7 +307,72 @@ test('MEDIA-05: storeImage rejects foreign types, oversize, truncated files and 
 
 test('MEDIA-05: default max size is 5 MB and configurable', () => {
   assert.equal(media.DEFAULT_MAX_IMAGE_BYTES, 5 * 1024 * 1024);
-  assert.equal(media.maxImageBytes(), config.mediaMaxImageBytes ?? media.DEFAULT_MAX_IMAGE_BYTES);
+  assert.equal(media.maxImageBytes(), config.mediaMaxImageBytes);
+});
+
+test('MEDIA-05: storeImage registers the file under the game lock and cleans up when the lock is busy', async () => {
+  await resetDb();
+  const dir = path.join(MEDIA_DATA_DIR, 'uploads', 'images');
+  const before = fs.existsSync(dir) ? fs.readdirSync(dir).length : 0;
+  let release;
+  const held = withGameLock('player-turn', () => new Promise(resolve => { release = resolve; }));
+  try {
+    await assert.rejects(() => storePng('#abcdef'), error => error instanceof GameBusyError);
+  } finally {
+    release();
+    await held;
+  }
+  assert.equal(await EnigmaMedia.count(), 0, 'no row written while another operation holds the lock');
+  assert.equal(fs.existsSync(dir) ? fs.readdirSync(dir).length : 0, before, 'no orphan file left behind');
+  // The lock is free again: the upload succeeds.
+  assert.match((await storePng('#abcdef')).id, UUID_RE);
+});
+
+test('MEDIA-05: PNG and JPEG are downscaled to the stored max side, keeping the aspect ratio', async () => {
+  await resetDb();
+  assert.equal(media.MAX_STORED_IMAGE_SIDE, 2048);
+  for (const mime of ['image/png', 'image/jpeg']) {
+    const stored = await media.storeImage(solidCanvas('#336699', 3000, 1200).toBuffer(mime), 'test-mj');
+    const image = await loadImage((await media.readMedia(stored.id)).data);
+    assert.equal(image.width, 2048, mime);
+    assert.equal(image.height, Math.round(1200 * 2048 / 3000), mime);
+  }
+  const small = await media.storeImage(solidCanvas('#336699', 300, 200).toBuffer('image/png'), 'test-mj');
+  const smallImage = await loadImage((await media.readMedia(small.id)).data);
+  assert.deepEqual([smallImage.width, smallImage.height], [300, 200], 'small images are never upscaled');
+});
+
+test('MEDIA-05: a sanitized image heavier than the Discord attachment cap is refused', async () => {
+  await resetDb();
+  const canvas = createCanvas(2048, 2048);
+  const ctx = canvas.getContext('2d');
+  const pixels = ctx.createImageData(2048, 2048);
+  // Incompressible noise: the re-encoded PNG stays far above the cap.
+  require('node:crypto').randomFillSync(pixels.data);
+  for (let i = 3; i < pixels.data.length; i += 4) pixels.data[i] = 255;
+  ctx.putImageData(pixels, 0, 0);
+  const noise = canvas.toBuffer('image/png');
+  assert.ok(noise.length > media.MAX_STORED_IMAGE_BYTES, 'fixture is heavier than the cap');
+  await assert.rejects(
+    () => media.storeImage(noise, 'test-mj', { maxBytes: 64 * 1024 * 1024 }),
+    code('MEDIA_TOO_LARGE'),
+  );
+  assert.equal(await EnigmaMedia.count(), 0);
+});
+
+test('MEDIA-05: WebP keeps only allow-listed chunks (unknown chunks are dropped)', () => {
+  const base = webpWithMetadata();
+  const smuggled = riffChunk('ZZZZ', Buffer.from('SMUGGLED-PAYLOAD', 'latin1'));
+  const iccp = riffChunk('ICCP', Buffer.from('icc-profile', 'latin1'));
+  const body = Buffer.concat([base.subarray(8), smuggled, iccp]);
+  const head = Buffer.alloc(8);
+  head.write('RIFF', 0, 'ascii');
+  head.writeUInt32LE(body.length, 4);
+  const cleaned = media.stripWebpMetadata(Buffer.concat([head, body]));
+  assert.ok(!cleaned.includes(Buffer.from('SMUGGLED-PAYLOAD')), 'unknown chunk removed');
+  assert.ok(cleaned.includes(Buffer.from('icc-profile')), 'colour profile kept');
+  assert.ok(cleaned.includes(Buffer.from('VP8 ')), 'bitstream kept');
+  assert.equal(cleaned.readUInt32LE(4) + 8, cleaned.length, 'RIFF size rewritten');
 });
 
 test('MEDIA-06: media paths are confined to the uploads directory', () => {
@@ -535,6 +604,82 @@ test('MEDIA-10: a failed hint delivery releases the claim, including image-only 
   assert.equal(claimed.text, null);
   assert.equal(claimed.media.kind, 'grid');
   assert.equal(claimed.media.revealed, 2);
+});
+
+function rejectingFilesClient(sent, error) {
+  return {
+    channels: {
+      fetch: async id => ({
+        send: async msg => {
+          if (typeof msg === 'object' && msg.files?.length) throw error;
+          sent.push({ id, msg, lock: getLockedUser() });
+        },
+      }),
+    },
+    users: { fetch: async () => ({ username: 'P1' }) },
+  };
+}
+
+function discordError(status, code) {
+  return Object.assign(new Error('Request entity too large'), { status, code });
+}
+
+test('MEDIA-09: an attachment refused by Discord (4xx) is republished without files and alerts the MJ', async () => {
+  await resetDb();
+  const image = await storePng('#ff0000');
+  const prevAlert = config.alertChannelId;
+  config.alertChannelId = 'alert-chan';
+  const origWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const sent = [];
+    const client = rejectingFilesClient(sent, discordError(413, 40005));
+    const channel = await client.channels.fetch('test-enigma');
+    await sendEnigmaMessage(client, channel, 'Énoncé', { kind: 'files', images: [{ id: image.id, name: 'enigme' }] }, 'publication');
+    const published = sent.find(s => s.id === 'test-enigma');
+    assert.equal(published.msg, 'Énoncé', 'text published without the refused file');
+    assert.ok(sent.some(s => s.id === 'alert-chan'), 'MJ alerted');
+  } finally {
+    console.warn = origWarn;
+    config.alertChannelId = prevAlert;
+  }
+});
+
+test('MEDIA-09: a network failure is not retried without files (no duplicate, caller decides)', async () => {
+  await resetDb();
+  const image = await storePng('#ff0000');
+  const sent = [];
+  const client = rejectingFilesClient(sent, new Error('ECONNRESET'));
+  const channel = await client.channels.fetch('test-enigma');
+  await assert.rejects(
+    () => sendEnigmaMessage(client, channel, 'Énoncé', { kind: 'files', images: [{ id: image.id, name: 'enigme' }] }, 'publication'),
+    /ECONNRESET/,
+  );
+  assert.equal(sent.length, 0);
+});
+
+test('MEDIA-09: 17:00 publication still goes out when Discord refuses the image', async () => {
+  await resetDb({ tour: 4 });
+  await Joueur.create({ discord_id: 'p1', a_joue_ce_tour: true });
+  const image = await storePng('#ff0000');
+  await Enigme.create({
+    titre: 'Image',
+    type: 'texte',
+    payload: basePayload({ media: { layout: 'image', imageId: image.id } }),
+    reponse_principale: 'Rouge',
+    synonymes_acceptes: [],
+    statut: 'en_stock',
+  });
+  const origWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const sent = [];
+    await handle17hTransition(rejectingFilesClient(sent, discordError(413, 40005)), WED_17H00);
+    const published = sent.find(s => s.id === 'test-enigma' && /ÉNIGME DU JOUR/.test(typeof s.msg === 'string' ? s.msg : s.msg.content));
+    assert.ok(published, 'enigma text published without the image');
+  } finally {
+    console.warn = origWarn;
+  }
 });
 
 test('MEDIA-11: the silhouette original is attached at close only when enabled', async () => {

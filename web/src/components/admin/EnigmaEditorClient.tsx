@@ -33,10 +33,13 @@ export function EnigmaEditorClient({
   role,
   existing,
   defaultDate,
+  maxImageSizeLabel,
 }: {
   role: WebRole;
   existing?: BankEnigmaRecord;
   defaultDate?: string;
+  /** Upload limit label computed server-side from MEDIA_MAX_IMAGE_BYTES (e.g. "5 Mo"). */
+  maxImageSizeLabel: string;
 }) {
   const router = useRouter();
   const isMj = role === 'mj';
@@ -477,6 +480,7 @@ export function EnigmaEditorClient({
                   onChange={setMediaDraft}
                   readOnly={readOnly}
                   hintLabels={['indice 1', 'indice 2', 'indice 3']}
+                  maxSizeLabel={maxImageSizeLabel}
                 />
 
                 <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[#1A202C] bg-[#0D1119] px-4 py-3">

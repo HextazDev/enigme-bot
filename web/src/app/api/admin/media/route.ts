@@ -1,18 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
 import { uploadAdminMedia } from '@/lib/bot-api';
+import { formatMediaSize, mediaMaxImageBytes } from '@/lib/media-limits';
 import { assertSameOrigin, handleBotApiError } from '@/lib/route-helpers';
 
 export const dynamic = 'force-dynamic';
 
-/** Front-door cap (the bot enforces its own configured limit, 5 MB by default). */
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** Multipart framing overhead tolerated on top of the file itself. */
 const MULTIPART_OVERHEAD = 64 * 1024;
 
-function tooLarge() {
+function tooLarge(maxBytes: number) {
   return NextResponse.json(
-    { error: 'MEDIA_TOO_LARGE', message: 'Image trop volumineuse (5 Mo maximum).' },
+    { error: 'MEDIA_TOO_LARGE', message: `Image trop volumineuse (${formatMediaSize(maxBytes)} maximum).` },
     { status: 413 },
   );
 }
@@ -24,8 +23,10 @@ export async function POST(request: NextRequest) {
   if (!session || (session.role !== 'mj' && session.role !== 'concepteur')) {
     return NextResponse.json({ error: 'FORBIDDEN', message: 'Accès non autorisé.' }, { status: 403 });
   }
+  // Front-door cap from the same MEDIA_MAX_IMAGE_BYTES as the bot, which re-checks it.
+  const maxBytes = mediaMaxImageBytes();
   const declared = Number(request.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD) return tooLarge();
+  if (Number.isFinite(declared) && declared > maxBytes + MULTIPART_OVERHEAD) return tooLarge(maxBytes);
 
   let file: FormDataEntryValue | null;
   try {
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
   if (!(file instanceof Blob) || file.size === 0) {
     return NextResponse.json({ error: 'MEDIA_TYPE', message: 'Aucun fichier image reçu.' }, { status: 415 });
   }
-  if (file.size > MAX_UPLOAD_BYTES) return tooLarge();
+  if (file.size > maxBytes) return tooLarge(maxBytes);
 
   try {
     // The original file name is deliberately dropped: the bot stores the file under an opaque id.
