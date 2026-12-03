@@ -42,7 +42,9 @@ Fonds teintés récurrents : carte « or » `#16130C` + bordure `#4A3B1A` ; cart
 
 **Nouveau mode de jeu** : ajouter une seule couleur d'accent (badge du mode, barre des tours). Ne jamais créer un thème par mode ou par map.
 
-### Typographie (Google Fonts)
+### Typographie
+
+Polices Google Fonts (OFL-1.1) **auto-hébergées** dans la WebApp via les paquets `@fontsource/*` et `next/font/local` (`web/src/app/layout.tsx`) : le build ne contacte jamais Google Fonts. Les maquettes HTML de `screens/` les chargent encore depuis Google, ce qui est sans incidence sur l'application.
 
 | Usage | Police | Graisses |
 |---|---|---|

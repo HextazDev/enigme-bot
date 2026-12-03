@@ -83,6 +83,10 @@ export interface SaturdayAnnounceCloseContext<
   pauseMs?: number;
 }
 
+export type SaturdayOpenOutcome<TState extends JsonObject = JsonObject> =
+  | { status?: 'opened'; state: TState }
+  | { status: 'fallback'; fallbackEventId: string; reason: string };
+
 export interface SaturdayEventDefinition<
   TConfig extends JsonObject = JsonObject,
   TState extends JsonObject = JsonObject,
@@ -99,7 +103,7 @@ export interface SaturdayEventDefinition<
    * Initialize event state inside the opening transaction (ghost & turn-lock updates are already saved).
    * Any player mutations performed by the plugin must be persisted using `{ transaction }`.
    */
-  open(ctx: SaturdayOpenContext<TConfig>): Promise<{ state: TState }>;
+  open(ctx: SaturdayOpenContext<TConfig>): Promise<SaturdayOpenOutcome<TState>>;
   /**
    * Settle event state and awards inside the closing transaction.
    * Any player mutations performed by the plugin must be persisted using `{ transaction }`.

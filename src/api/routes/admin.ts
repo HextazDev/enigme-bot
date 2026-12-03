@@ -31,6 +31,7 @@ import { getLockedUser } from '../../game/transaction';
 import * as adminService from '../../services/admin';
 import * as enigmaService from '../../services/enigma';
 import { listSeasonArchives } from '../../services/history';
+import * as quizService from '../../services/quiz';
 import * as saturdayService from '../../services/saturday';
 import { parisClock } from '../../utils/time';
 import { WebRole } from '../auth';
@@ -249,8 +250,11 @@ export async function handleAdminPutConfig(
 
 export async function handleAdminGetSaturday(actor: AdminActor) {
   assertMj(actor);
-  const overview = await saturdayService.getSaturdayOverview();
-  const plateau = await Plateau.findByPk(1);
+  const [overview, plateau, quizBank] = await Promise.all([
+    saturdayService.getSaturdayOverview(),
+    Plateau.findByPk(1),
+    quizService.getQuizBankSummary(),
+  ]);
   const seasonConfig = resolveSeasonConfig(plateau);
   return {
     enabled: overview.enabled,
@@ -261,6 +265,7 @@ export async function handleAdminGetSaturday(actor: AdminActor) {
     planning: overview.planning,
     rotation: seasonConfig.saturday.rotation,
     eventConfigs: seasonConfig.saturday.eventConfigs,
+    quizBank,
     nextPlan: {
       source: overview.nextPlan.source,
       eventId: overview.nextPlan.event.id,
@@ -437,4 +442,86 @@ export async function handleAdminEndSeason(actor: AdminActor, client: Client | n
   assertMj(actor);
   if (!client) throw new HttpApiError(503, 'BOT_UNAVAILABLE', 'Client Discord indisponible.');
   return endSeason(client, Math.random, { now, awaitAnnounce: false });
+}
+
+export async function handleAdminListQuizQuestions(
+  actor: AdminActor,
+  searchParams: URLSearchParams,
+  now: Date,
+) {
+  assertStaff(actor);
+  const rawStatut = searchParams.get('statut');
+  const rawTheme = searchParams.get('theme');
+  const filter: { statut?: 'en_stock' | 'archivee'; theme?: string; auteurId?: string } = {};
+  if (rawStatut) {
+    if (!quizService.isQuizQuestionStatus(rawStatut)) {
+      throw new HttpApiError(400, 'INVALID_STATUS', `Statut QCM inconnu : ${rawStatut}`);
+    }
+    filter.statut = rawStatut;
+  }
+  if (rawTheme && rawTheme.trim()) {
+    filter.theme = rawTheme.trim();
+  }
+  if (actor.role === 'concepteur') {
+    filter.auteurId = actor.discordId;
+  }
+
+  const [questions, summary] = await Promise.all([
+    quizService.listQuizQuestions(filter),
+    quizService.getQuizBankSummary(),
+  ]);
+
+  return {
+    serverTime: now.toISOString(),
+    role: actor.role,
+    summary,
+    questions,
+  };
+}
+
+export async function handleAdminCreateQuizQuestion(
+  actor: AdminActor,
+  body: Record<string, unknown>,
+  now: Date,
+) {
+  assertStaff(actor);
+  const correctIndex = body.correct_index !== undefined ? body.correct_index : body.correctIndex;
+  return quizService.createQuizQuestion({
+    theme: typeof body.theme === 'string' ? body.theme : '',
+    question: typeof body.question === 'string' ? body.question : '',
+    choices: body.choices,
+    correct_index: correctIndex,
+    statut: body.statut,
+  }, actor, now);
+}
+
+export async function handleAdminImportQuizQuestions(
+  actor: AdminActor,
+  body: Record<string, unknown>,
+  now: Date,
+) {
+  assertStaff(actor);
+  return quizService.importQuizQuestions(body.questions, actor, now);
+}
+
+export async function handleAdminUpdateQuizQuestion(
+  actor: AdminActor,
+  id: number,
+  body: Record<string, unknown>,
+) {
+  assertStaff(actor);
+  const correctIndex = body.correct_index !== undefined ? body.correct_index : body.correctIndex;
+  return quizService.updateQuizQuestion(id, {
+    ...(body.theme !== undefined ? { theme: body.theme } : {}),
+    ...(body.question !== undefined ? { question: body.question } : {}),
+    ...(body.choices !== undefined ? { choices: body.choices } : {}),
+    ...(correctIndex !== undefined ? { correct_index: correctIndex } : {}),
+    ...(body.statut !== undefined ? { statut: body.statut } : {}),
+  }, actor);
+}
+
+export async function handleAdminDeleteQuizQuestion(actor: AdminActor, id: number) {
+  assertStaff(actor);
+  await quizService.deleteQuizQuestion(id, actor);
+  return { deleted: true, id };
 }

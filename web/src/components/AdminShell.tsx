@@ -16,7 +16,7 @@ import {
   SlidersIcon,
 } from './Icons';
 
-export type AdminNavKey = 'supervision' | 'enigmes' | 'config' | 'samedi' | 'concepteur' | 'nouvelle';
+export type AdminNavKey = 'supervision' | 'enigmes' | 'quiz' | 'config' | 'samedi' | 'concepteur' | 'nouvelle';
 
 export function AdminShell({
   user,
@@ -35,6 +35,7 @@ export function AdminShell({
   const mjNav = [
     { key: 'supervision' as const, href: '/admin', label: 'Supervision', short: 'Supervision', icon: ActivityIcon },
     { key: 'enigmes' as const, href: '/admin/enigmes', label: "Banque d'énigmes", short: 'Énigmes', icon: CalendarIcon },
+    { key: 'quiz' as const, href: '/admin/quiz', label: 'Banque QCM', short: 'QCM', icon: ListIcon },
     { key: 'config' as const, href: '/admin/config', label: 'Configuration de saison', short: 'Saison', icon: SlidersIcon },
     { key: 'samedi' as const, href: '/admin/samedi', label: 'Événements du samedi', short: 'Samedi', icon: FlagIcon },
   ];
@@ -43,6 +44,7 @@ export function AdminShell({
   const concepteurNav = [
     { key: 'concepteur' as const, href: '/admin/concepteur', label: 'Mes propositions', short: 'Propositions', icon: ListIcon },
     { key: 'nouvelle' as const, href: '/admin/enigmes/nouvelle', label: 'Nouvelle énigme', short: 'Nouvelle', icon: PlusIcon },
+    { key: 'quiz' as const, href: '/admin/quiz', label: 'Banque QCM', short: 'QCM', icon: FlagIcon },
   ];
 
   const items = isMj ? mjNav : concepteurNav;

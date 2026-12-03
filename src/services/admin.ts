@@ -26,6 +26,7 @@ import { withGameLock } from '../game/transaction';
 import { getActiveBoardCases, getActiveMode, getMode } from '../gamemodes/registry';
 import { isSaturdayEventOpen } from './saturday';
 import { revokeMagicLinksInTransaction } from './magic-link';
+import { cancelOpenQuizSessionsInTransaction } from './quiz';
 import { gameNow } from '../utils/clock';
 import config = require('../config');
 
@@ -106,6 +107,7 @@ export async function startSeason(
     await Joueur.destroy({ where: {}, transaction });
     await TourSnapshot.destroy({ where: {}, transaction });
     await Enigme.update({ statut: 'terminee' }, { where: { statut: 'active' }, transaction });
+    await cancelOpenQuizSessionsInTransaction(transaction);
     await revokeMagicLinksInTransaction(transaction, {}, now);
     const values = {
       position_etoile: star, pieges_actifs: [], tour: 0, enigme_resolue: true, enigme_status: 'finished',

@@ -74,6 +74,7 @@ export const ids = {
   ),
   bet: numeric('pari_'), betModal: numeric('modal_pari_'),
   saturdayYoshiPick: numeric('sat_yoshi_pick_'),
+  saturdayQuizPlay: codec(/^sat_quiz_play$/, () => null, () => 'sat_quiz_play'),
   islandChallenge: codec(/^ile_tenter_(portail|cascade|liane|dragon)$/, p => {
     const kind = first(p);
     if (kind !== 'portail' && kind !== 'cascade' && kind !== 'liane' && kind !== 'dragon') throw new GameRuleError('ACTION', 'Action invalide.');

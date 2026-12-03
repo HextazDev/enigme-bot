@@ -72,7 +72,7 @@ export function sendBinary(res: ServerResponse, statusCode: number, contentType:
 
 function statusForGameRule(code: string): number {
   if (code === 'NOT_FOUND' || code === 'PLAYER_MISSING' || code === 'NO_BOARD') return 404;
-  if (code === 'ACTIVE' || code === 'BETS_OPEN' || code === 'SEASON_ACTIVE' || code === 'CLOSED' || code === 'ALREADY') return 409;
+  if (code === 'ACTIVE' || code === 'BETS_OPEN' || code === 'SEASON_ACTIVE' || code === 'CLOSED' || code === 'ALREADY' || code === 'IN_USE') return 409;
   if (code === 'FORBIDDEN' || code === 'DEV_ONLY') return 403;
   return 400;
 }

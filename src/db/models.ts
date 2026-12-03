@@ -134,6 +134,60 @@ export class MagicLinkToken extends Model<InferAttributes<MagicLinkToken>, Infer
   declare created_at: Date;
 }
 
+export const QUIZ_QUESTION_STATUSES = ['en_stock', 'archivee'] as const;
+export type QuizQuestionStatus = (typeof QUIZ_QUESTION_STATUSES)[number];
+
+export const QUIZ_SESSION_CONTEXT_TYPES = ['saturday_ffa', 'board_duel'] as const;
+export type QuizSessionContextType = (typeof QUIZ_SESSION_CONTEXT_TYPES)[number];
+
+export const QUIZ_SESSION_STATUSES = ['open', 'closed', 'cancelled'] as const;
+export type QuizSessionStatus = (typeof QUIZ_SESSION_STATUSES)[number];
+
+export interface QuizRunAnswer extends JsonObject {
+  questionId: number;
+  questionIndex: number;
+  selectedIndex: number | null;
+  correctIndex: number;
+  isCorrect: boolean;
+  expired: boolean;
+  timeMs: number;
+}
+
+export class QuizQuestion extends Model<InferAttributes<QuizQuestion>, InferCreationAttributes<QuizQuestion>> {
+  declare id: CreationOptional<number>;
+  declare theme: string;
+  declare question: string;
+  declare choices: [string, string, string, string];
+  declare correct_index: number;
+  declare statut: CreationOptional<QuizQuestionStatus>;
+  declare auteur_id: CreationOptional<string | null>;
+  declare created_at: CreationOptional<Date>;
+}
+
+export class QuizSession extends Model<InferAttributes<QuizSession>, InferCreationAttributes<QuizSession>> {
+  declare id: CreationOptional<number>;
+  declare context_type: CreationOptional<QuizSessionContextType>;
+  declare context_key: string;
+  declare question_ids: number[];
+  declare config_snapshot: JsonObject;
+  declare status: CreationOptional<QuizSessionStatus>;
+  declare created_at: CreationOptional<Date>;
+}
+
+export class QuizRun extends Model<InferAttributes<QuizRun>, InferCreationAttributes<QuizRun>> {
+  declare id: CreationOptional<number>;
+  declare session_id: number;
+  declare discord_id: string;
+  declare current_index: CreationOptional<number>;
+  declare question_started_at: CreationOptional<Date | null>;
+  declare answers: CreationOptional<QuizRunAnswer[]>;
+  declare score: CreationOptional<number>;
+  declare total_time_ms: CreationOptional<number>;
+  declare completed: CreationOptional<boolean>;
+  /** Per-run secret seed shuffling the display order of choices (anti answer-sharing). Null = original order. */
+  declare choice_seed: CreationOptional<string | null>;
+}
+
 export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCreationAttributes<TourSnapshot>> {
   declare id: CreationOptional<number>;
   declare discord_id: CreationOptional<string>;
@@ -793,3 +847,162 @@ Enigme.addHook('afterFind', result => {
     }
   }
 });
+
+QuizQuestion.init({
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  theme: { type: DataTypes.STRING, allowNull: false },
+  question: { type: DataTypes.TEXT, allowNull: false },
+  choices: { type: DataTypes.JSON, allowNull: false },
+  correct_index: { type: DataTypes.INTEGER, allowNull: false },
+  statut: { type: DataTypes.STRING, allowNull: false, defaultValue: 'en_stock' },
+  auteur_id: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+  created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+}, {
+  sequelize,
+  modelName: 'QuizQuestion',
+  tableName: 'quiz_questions',
+  timestamps: false,
+  indexes: [
+    { name: 'quiz_questions_statut_theme', fields: ['statut', 'theme'] },
+  ],
+});
+
+QuizSession.init({
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  context_type: { type: DataTypes.STRING, allowNull: false, defaultValue: 'saturday_ffa' },
+  context_key: { type: DataTypes.STRING, allowNull: false },
+  question_ids: { type: DataTypes.JSON, allowNull: false },
+  config_snapshot: { type: DataTypes.JSON, allowNull: false },
+  status: { type: DataTypes.STRING, allowNull: false, defaultValue: 'open' },
+  created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+}, {
+  sequelize,
+  modelName: 'QuizSession',
+  tableName: 'quiz_sessions',
+  timestamps: false,
+  indexes: [
+    { name: 'quiz_sessions_context_status', fields: ['context_type', 'status'] },
+  ],
+});
+
+QuizRun.init({
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  session_id: { type: DataTypes.INTEGER, allowNull: false },
+  discord_id: { type: DataTypes.STRING, allowNull: false },
+  current_index: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  question_started_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+  answers: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
+  score: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  total_time_ms: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  completed: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  choice_seed: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+}, {
+  sequelize,
+  modelName: 'QuizRun',
+  tableName: 'quiz_runs',
+  timestamps: false,
+  indexes: [
+    { unique: true, name: 'quiz_runs_session_player', fields: ['session_id', 'discord_id'] },
+  ],
+});
+
+function validateQuizChoices(raw: unknown): [string, string, string, string] {
+  if (!Array.isArray(raw) || raw.length !== 4) {
+    throw new TypeError('choices doit contenir exactement 4 réponses.');
+  }
+  const normalized: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || !item.trim() || item.trim().length > 200) {
+      throw new TypeError('Chaque choix de quiz doit être une chaîne non vide (200 caractères max).');
+    }
+    normalized.push(item.trim());
+  }
+  return normalized as [string, string, string, string];
+}
+
+function validateQuizQuestionWrite(row: QuizQuestion): void {
+  if (typeof row.theme !== 'string' || !row.theme.trim() || row.theme.trim().length > 60) {
+    throw new TypeError('Le thème du quiz est obligatoire (60 caractères max).');
+  }
+  if (typeof row.question !== 'string' || !row.question.trim() || row.question.trim().length > 500) {
+    throw new TypeError('L’intitulé de la question est obligatoire (500 caractères max).');
+  }
+  row.theme = row.theme.trim();
+  row.question = row.question.trim();
+  row.choices = validateQuizChoices(row.choices);
+  if (typeof row.correct_index !== 'number' || !Number.isSafeInteger(row.correct_index) || row.correct_index < 0 || row.correct_index > 3) {
+    throw new TypeError('correct_index doit être un entier entre 0 et 3.');
+  }
+  if (!(QUIZ_QUESTION_STATUSES as readonly string[]).includes(row.statut)) {
+    throw new TypeError(`Statut de question QCM invalide : ${String(row.statut)}`);
+  }
+}
+
+QuizQuestion.addHook('beforeCreate', row => {
+  if (!(row instanceof QuizQuestion)) return;
+  validateQuizQuestionWrite(row);
+});
+QuizQuestion.addHook('beforeUpdate', row => {
+  if (!(row instanceof QuizQuestion)) return;
+  validateQuizQuestionWrite(row);
+});
+QuizQuestion.addHook('afterFind', result => {
+  for (const row of Array.isArray(result) ? result : [result]) {
+    if (!(row instanceof QuizQuestion)) continue;
+    if (Object.hasOwn(row.dataValues, 'choices')) validateQuizChoices(row.choices);
+    if (Object.hasOwn(row.dataValues, 'statut') && !(QUIZ_QUESTION_STATUSES as readonly string[]).includes(row.statut)) {
+      throw new TypeError(`Statut de question QCM invalide en base : ${String(row.statut)}`);
+    }
+    if (Object.hasOwn(row.dataValues, 'correct_index')) {
+      integer(row.correct_index, 'correct_index', 0);
+      if (row.correct_index > 3) throw new TypeError('correct_index hors bornes (0..3).');
+    }
+  }
+});
+
+function assertQuizQuestionIds(raw: unknown): void {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new TypeError('question_ids doit être un tableau non vide.');
+  }
+  for (const id of raw) {
+    integer(id, 'question_ids[]', 1);
+  }
+}
+
+QuizSession.addHook('beforeCreate', row => {
+  if (!(row instanceof QuizSession)) return;
+  if (!(QUIZ_SESSION_CONTEXT_TYPES as readonly string[]).includes(row.context_type)) {
+    throw new TypeError(`context_type de session quiz invalide : ${String(row.context_type)}`);
+  }
+  if (!(QUIZ_SESSION_STATUSES as readonly string[]).includes(row.status)) {
+    throw new TypeError(`status de session quiz invalide : ${String(row.status)}`);
+  }
+  assertQuizQuestionIds(row.question_ids);
+  record(row.config_snapshot, 'config_snapshot');
+});
+QuizSession.addHook('afterFind', result => {
+  for (const row of Array.isArray(result) ? result : [result]) {
+    if (!(row instanceof QuizSession)) continue;
+    if (Object.hasOwn(row.dataValues, 'context_type') && !(QUIZ_SESSION_CONTEXT_TYPES as readonly string[]).includes(row.context_type)) {
+      throw new TypeError(`context_type de session quiz invalide en base : ${String(row.context_type)}`);
+    }
+    if (Object.hasOwn(row.dataValues, 'status') && !(QUIZ_SESSION_STATUSES as readonly string[]).includes(row.status)) {
+      throw new TypeError(`status de session quiz invalide en base : ${String(row.status)}`);
+    }
+    if (Object.hasOwn(row.dataValues, 'question_ids')) assertQuizQuestionIds(row.question_ids);
+    if (Object.hasOwn(row.dataValues, 'config_snapshot')) record(row.config_snapshot, 'config_snapshot');
+  }
+});
+
+QuizRun.addHook('afterFind', result => {
+  for (const row of Array.isArray(result) ? result : [result]) {
+    if (!(row instanceof QuizRun)) continue;
+    if (Object.hasOwn(row.dataValues, 'answers')) {
+      if (!Array.isArray(row.answers)) throw new TypeError('quiz_runs.answers doit être un tableau.');
+      for (const entry of row.answers) {
+        record(entry, 'quiz_runs.answers[]');
+      }
+    }
+  }
+});
+

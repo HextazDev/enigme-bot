@@ -5,7 +5,7 @@ import { afterGameAction } from '../game/transaction';
 import { AttachmentBuilder, ButtonInteraction, ChatInputCommandInteraction, Collection, Interaction, MessageFlags } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
 import { GameRuleError } from '../domain/types';
-import { handleModalPari, handlePari, handleYoshiPick } from '../game/cron';
+import { handleModalPari, handlePari, handleQuizPlay, handleYoshiPick } from '../game/cron';
 import { getActiveBoardCases, getActiveInteractions } from '../gamemodes/registry';
 import { guessCooldownRemaining, marioBonusDieLabel, rejectProposal, validateAnswer, diceLabel } from '../services/enigma';
 import { BOARD_IMAGE_EXTENSION, generateBoardImage } from '../utils/canvas';
@@ -135,6 +135,7 @@ export function createDispatcher(commands: CommandRegistry) {
       if (id === 'inventaire') return showInventory(interaction);
       if (id.startsWith('pari_')) return handlePari(interaction);
       if (id.startsWith('sat_yoshi_pick_')) return handleYoshiPick(interaction);
+      if (id === 'sat_quiz_play') return handleQuizPlay(interaction);
       if (id.startsWith('reponse_')) return judgeProposal(interaction);
       if (id.startsWith('rappel_deviner_')) return remindGuess(interaction);
       if (id.startsWith('toggle_remind_')) return handleSettingsToggle(interaction);

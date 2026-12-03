@@ -423,6 +423,38 @@ export interface AdminConfigResponse {
   }>;
 }
 
+export type QuizQuestionStatus = 'en_stock' | 'archivee';
+
+export interface QuizBankThemeCount {
+  theme: string;
+  inStock: number;
+  archived: number;
+}
+
+export interface QuizBankSummary {
+  totalInStock: number;
+  totalArchived: number;
+  themes: QuizBankThemeCount[];
+}
+
+export interface QuizQuestionRecord {
+  id: number;
+  theme: string;
+  question: string;
+  choices: [string, string, string, string];
+  correct_index: number;
+  statut: QuizQuestionStatus;
+  auteur_id: string | null;
+  created_at: string;
+}
+
+export interface AdminQuizQuestionsResponse {
+  serverTime: string;
+  role: WebRole;
+  summary: QuizBankSummary;
+  questions: QuizQuestionRecord[];
+}
+
 export interface AdminSaturdayResponse {
   enabled: boolean;
   modeSupportsSaturday: boolean;
@@ -438,6 +470,7 @@ export interface AdminSaturdayResponse {
   planning: GamePlanning;
   rotation: string[];
   eventConfigs: Record<string, Record<string, unknown>>;
+  quizBank: QuizBankSummary;
   nextPlan: {
     source: 'override' | 'rotation';
     eventId: string;
@@ -460,6 +493,88 @@ export interface AdminEnigmasListResponse {
   formats: Array<{ id: string; label: string; uiMode: 'discord' | 'web' }>;
   summary: EnigmaBankSummary;
   enigmas: BankEnigmaRecord[];
+}
+
+/** Player-facing recap of one answer (no question id nor choice indices: anti answer-sharing). */
+export interface QuizAnswerEntry {
+  questionIndex: number;
+  isCorrect: boolean;
+  expired: boolean;
+  timeMs: number;
+}
+
+export interface QuizAnswerFeedback {
+  questionIndex: number;
+  selectedIndex: number | null;
+  correctIndex: number;
+  isCorrect: boolean;
+  expired: boolean;
+  timeMs: number;
+}
+
+export interface QuizPlayState {
+  sessionId: number;
+  contextType: 'saturday_ffa' | 'board_duel';
+  contextKey: string;
+  phase: 'ready' | 'playing' | 'completed';
+  theme: string | null;
+  totalQuestions: number;
+  timePerQuestionSec: number;
+  piecesPerCorrectAnswer: number;
+  rankingRewards: [
+    { pieces: number; etoiles: number },
+    { pieces: number; etoiles: number },
+    { pieces: number; etoiles: number },
+  ];
+  serverTime: string;
+  answeredCount: number;
+  currentScore: number;
+  currentQuestion?: {
+    index: number;
+    total: number;
+    theme: string;
+    question: string;
+    choices: [string, string, string, string];
+  };
+  questionStartedAt?: string;
+  deadlineAt?: string;
+  remainingMs?: number;
+  summary?: {
+    score: number;
+    totalQuestions: number;
+    totalTimeMs: number;
+    effectiveTimeMs: number;
+    answers: QuizAnswerEntry[];
+  };
+  provisionalStanding?: {
+    rank: number;
+    totalCompleted: number;
+    tied: boolean;
+  } | null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Runtime guard for the bot's quiz play state: the WebApp never renders an unchecked payload. */
+export function isQuizPlayState(value: unknown): value is QuizPlayState {
+  if (!isRecord(value)) return false;
+  if (value.phase !== 'ready' && value.phase !== 'playing' && value.phase !== 'completed') return false;
+  if (typeof value.sessionId !== 'number' || typeof value.serverTime !== 'string') return false;
+  if (typeof value.totalQuestions !== 'number' || typeof value.timePerQuestionSec !== 'number') return false;
+  if (!Array.isArray(value.rankingRewards) || value.rankingRewards.length !== 3) return false;
+  if (value.phase === 'playing') {
+    const q = value.currentQuestion;
+    if (!isRecord(q) || typeof q.index !== 'number' || typeof q.question !== 'string') return false;
+    if (!Array.isArray(q.choices) || q.choices.length !== 4 || !q.choices.every(c => typeof c === 'string')) return false;
+    if (typeof value.deadlineAt !== 'string') return false;
+  }
+  if (value.phase === 'completed') {
+    const summary = value.summary;
+    if (!isRecord(summary) || typeof summary.score !== 'number' || !Array.isArray(summary.answers)) return false;
+  }
+  return true;
 }
 
 export interface PlaySessionResponse {

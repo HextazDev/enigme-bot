@@ -2,11 +2,12 @@ import { editReply } from '../discord/replies';
 import { ids } from '../discord/custom-ids';
 import cron from 'node-cron';
 type ScheduledTask = ReturnType<typeof cron.schedule>;
-import { ActionRowBuilder, ButtonInteraction, Client, MessageFlags, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, Client, MessageFlags, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
 import { ChannelHost, alertChannel, announce, enigmaChannel, getChannel, sendDirectMessages } from '../discord/channels';
 import * as season from '../services/season';
 import * as saturday from '../services/saturday';
+import * as quizService from '../services/quiz';
 import {
   DEFAULT_PLANNING,
   GamePlanning,
@@ -194,6 +195,19 @@ export async function handleSaturday10hBets(client: ChannelHost, manual = false,
   const result = await saturday.openSaturdayEvent({ now });
   if (!result.opened || !result.eventId || !result.config || !result.state) return false;
   await announceGhosts(client, result.ghosts, result.ghostAfterDays);
+  if (result.fallbackAlert) {
+    const alert = result.fallbackAlert;
+    await afterGameAction(async () => {
+      const channel = await alertChannel(client);
+      const mention = config.mjUserId ? `<@${config.mjUserId}> ` : '';
+      const text = `${mention}⚠️ **Repli automatique de l'événement du samedi (\`${alert.fromEventId}\` → \`${alert.toEventId}\`)**\n${alert.reason}`;
+      if (channel) {
+        await channel.send(text);
+      } else {
+        console.warn(`[WARN] Repli samedi (${alert.fromEventId} -> ${alert.toEventId}) : salon d'alerte indisponible.`);
+      }
+    });
+  }
   const event = requireSaturdayEvent(result.eventId);
   const openCtx = {
     config: result.config,
@@ -293,6 +307,34 @@ export async function handleYoshiPick(interaction: ButtonInteraction): Promise<v
   const { runnerName } = await saturday.pickYoshiRunner(interaction.user.id, runner);
   await afterGameAction(() => interaction.followUp({
     content: `🏇 Tu as choisi **${runnerName}** gratuitement pour la Course de Yoshis ! Résultat à la clôture.`,
+    flags: MessageFlags.Ephemeral,
+  }));
+}
+
+export async function handleQuizPlay(interaction: ButtonInteraction): Promise<void> {
+  ids.saturdayQuizPlay.decode(interaction.customId);
+  const issued = await quizService.issueSaturdayQuizMagicLink(interaction.user.id, gameNow());
+  if (issued.alreadyCompleted) {
+    const timeLabel = `${(issued.totalTimeMs / 1000).toFixed(1).replace('.', ',')}s`;
+    const rankInfo = issued.provisionalStanding
+      ? ` · Rang provisoire : **#${issued.provisionalStanding.rank}/${issued.provisionalStanding.totalCompleted}**${issued.provisionalStanding.tied ? ' *(ex-æquo)*' : ''}`
+      : '';
+    await afterGameAction(() => interaction.followUp({
+      content: `🧠 Tu as déjà terminé ta manche du Grand Quiz ! Ton score : **${issued.score}/${issued.totalQuestions}** (${timeLabel})${rankInfo}. Verdict final à la clôture.`,
+      flags: MessageFlags.Ephemeral,
+    }));
+    return;
+  }
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setLabel('🧠 Ouvrir mon Grand Quiz')
+      .setStyle(ButtonStyle.Link)
+      .setURL(issued.url),
+  );
+  await afterGameAction(() => interaction.followUp({
+    content: '🔐 **Ton lien personnel pour le Grand Quiz est prêt !**\nNe le partage pas : il est lié à ton compte et reste valable jusqu’à la clôture.',
+    components: [row],
     flags: MessageFlags.Ephemeral,
   }));
 }

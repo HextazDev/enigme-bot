@@ -6,6 +6,7 @@ import { getActiveMode } from '../gamemodes/registry';
 import { clearAllPendingTimers } from '../discord/pending-timers';
 import { archiveSeasonInTransaction } from '../services/history';
 import { revokeMagicLinksInTransaction } from '../services/magic-link';
+import { cancelOpenQuizSessionsInTransaction } from '../services/quiz';
 import { resolveSaturdayState } from '../saturday/event-interface';
 import { isSaturdayEventOpen } from '../services/saturday';
 import { invalidateBoardCache } from '../utils/canvas';
@@ -95,6 +96,7 @@ export async function endSeason(
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'season_ended';
     await plateau.save({ transaction });
+    await cancelOpenQuizSessionsInTransaction(transaction);
     await revokeMagicLinksInTransaction(transaction, {}, endedAt);
     await Joueur.update(
       { a_le_droit_de_jouer: false, action_en_attente: null, cases_restantes: 0, pari_coureurId: null, pari_montant: 0 },
