@@ -1,7 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const config = require('../src/config');
-const { Joueur, Plateau, sequelize } = require('../src/db/models');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { EnigmaMedia, Joueur, Plateau, sequelize } = require('../src/db/models');
 const clock = require('../src/utils/clock');
 const { parisClock, parisDayAt } = require('../src/utils/time');
 const { handleInteraction } = require('../src/discord/interaction');
@@ -109,6 +112,30 @@ test('DEV-03: an unknown step is refused without touching the board', async t =>
   await Plateau.create({ id: 1, tour: 2, enigme_status: 'programmee', enigme_text: 'x', enigme_reponse: 'y' });
   await assert.rejects(dev.execute(slash('etape', { etape: 'nope' })), code('STEP'));
   assert.equal((await Plateau.findByPk(1)).enigme_status, 'programmee');
+});
+
+test('DEV-03 / MEDIA-08: /dev etape purge_medias runs the nightly media purge', async t => {
+  withDevMode(t);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'enigme-dev-purge-'));
+  const previous = process.env.DATA_DIR;
+  process.env.DATA_DIR = dataDir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = previous;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  t.mock.method(console, 'log', () => {});
+  await sequelize.sync({ force: true });
+  await Plateau.create({ id: 1, tour: 2 });
+  const id = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
+  await EnigmaMedia.create({ id, kind: 'image', mime: 'image/png', size: 3, uploaded_by: 'test-mj', created_at: new Date('2020-01-01T00:00:00Z') });
+  const file = path.join(dataDir, 'uploads', 'images', `${id}.png`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'png');
+  const i = slash('etape', { etape: 'purge_medias' });
+  await dev.execute(i);
+  assert.equal(await EnigmaMedia.findByPk(id), null);
+  assert.equal(fs.existsSync(file), false);
+  assert.match(JSON.stringify(i.calls.at(-1)), /purge_medias/);
 });
 
 test('DEV-02: /dev horloge sets the virtual clock and /dev horloge_reset restores it', async t => {
