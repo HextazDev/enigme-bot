@@ -1,5 +1,6 @@
 import { GameRuleError, JsonObject } from '../domain/types';
 import { EnigmaFormat, isEnigmaUiMode } from './format-interface';
+import { blindTestFormat } from './formats/blind-test';
 import { motusFormat } from './formats/motus';
 import { texteFormat } from './formats/texte';
 
@@ -70,6 +71,7 @@ export class EnigmaFormatRegistry {
 const defaultRegistry = new EnigmaFormatRegistry();
 defaultRegistry.register(texteFormat);
 defaultRegistry.register(motusFormat);
+defaultRegistry.register(blindTestFormat);
 console.log(`[REGISTRY] ${defaultRegistry.list().length} format(s) d'énigme enregistré(s) : ${defaultRegistry.list().map(f => f.id).join(', ')}`);
 
 export function registerEnigmaFormat<TPayload extends JsonObject>(format: EnigmaFormat<TPayload>): void {

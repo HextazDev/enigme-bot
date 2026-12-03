@@ -163,13 +163,13 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 
 ### `enigma_media` (migration 016, #66)
 
-Registre des fichiers joints aux énigmes (images ; mutualisable avec l'audio de #51). Le fichier est stocké hors base sous `DATA_DIR/uploads/images/<id>.<ext>` ; `enigmes.payload.media` ne contient que l'identifiant opaque.
+Registre des fichiers joints aux énigmes (images #66, extraits audio du Blind Test #51). Le fichier est stocké hors base sous `DATA_DIR/uploads/images/<id>.<ext>` ou `DATA_DIR/uploads/audio/<id>.<ext>` ; le payload de l'énigme (`media`, `clips`) ne contient que l'identifiant opaque.
 
 | Colonne | Type | Défaut / contrainte |
 |---|---|---|
 | `id` | STRING(36) | PK, UUID v4 minuscule (`crypto.randomUUID()`) |
-| `kind` | STRING | NOT NULL (`image`) |
-| `mime` | STRING | NOT NULL (`image/png`, `image/jpeg`, `image/webp`, déterminé par magic bytes) |
+| `kind` | STRING | NOT NULL (`image`, `audio` ; cohérent avec `mime`, aucune migration : colonne texte) |
+| `mime` | STRING | NOT NULL (`image/png`, `image/jpeg`, `image/webp`, `audio/mpeg`, `audio/wav`, déterminé par magic bytes) |
 | `size` | INTEGER | NOT NULL, ≥ 1 (octets après nettoyage des métadonnées) |
 | `uploaded_by` | STRING | NOT NULL, Discord ID de l'envoyeur (index `enigma_media_uploaded_by`, contrôle Concepteur) |
 | `created_at` | DATE | NOT NULL, défaut maintenant |

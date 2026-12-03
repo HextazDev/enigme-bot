@@ -17,7 +17,7 @@ import { HttpApiError } from '../http';
 
 const PLAYER_META_TIMEOUT_MS = 1000;
 
-async function resolvePlayerMeta(
+export async function resolvePlayerMeta(
   context: PlaySessionContext | undefined,
   discordId: string,
 ): Promise<MotusPlayerMeta> {

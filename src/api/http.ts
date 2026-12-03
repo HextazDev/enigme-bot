@@ -81,9 +81,16 @@ export function sendJson(res: ServerResponse, statusCode: number, payload: unkno
   res.end(body);
 }
 
-export function sendBinary(res: ServerResponse, statusCode: number, contentType: string, data: Buffer): void {
+export function sendBinary(
+  res: ServerResponse,
+  statusCode: number,
+  contentType: string,
+  data: Buffer,
+  extraHeaders: Record<string, string> = {},
+): void {
   if (res.headersSent || res.writableEnded) return;
   res.writeHead(statusCode, {
+    ...extraHeaders,
     'Content-Type': contentType,
     'Content-Length': String(data.length),
     'Cache-Control': 'no-store',
@@ -95,7 +102,7 @@ export function sendBinary(res: ServerResponse, statusCode: number, contentType:
 function statusForGameRule(code: string): number {
   if (code === 'NOT_FOUND' || code === 'PLAYER_MISSING' || code === 'NO_BOARD') return 404;
   if (code === 'ACTIVE' || code === 'BETS_OPEN' || code === 'SEASON_ACTIVE' || code === 'CLOSED' || code === 'ALREADY' || code === 'IN_USE') return 409;
-  if (code === 'FORBIDDEN' || code === 'DEV_ONLY') return 403;
+  if (code === 'FORBIDDEN' || code === 'DEV_ONLY' || code === 'STAGE_LOCKED') return 403;
   if (code === 'MEDIA_TOO_LARGE') return 413;
   if (code === 'MEDIA_TYPE') return 415;
   return 400;

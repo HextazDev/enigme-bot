@@ -223,12 +223,21 @@ export class EnigmaAttempt extends Model<InferAttributes<EnigmaAttempt>, InferCr
   declare updated_at: Date;
 }
 
-export const ENIGMA_MEDIA_KINDS = ['image'] as const;
+export const ENIGMA_MEDIA_KINDS = ['image', 'audio'] as const;
 export type EnigmaMediaKind = (typeof ENIGMA_MEDIA_KINDS)[number];
-export const ENIGMA_MEDIA_MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export const ENIGMA_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export const ENIGMA_AUDIO_MIMES = ['audio/mpeg', 'audio/wav'] as const;
+export const ENIGMA_MEDIA_MIMES = [...ENIGMA_IMAGE_MIMES, ...ENIGMA_AUDIO_MIMES] as const;
+export type EnigmaImageMime = (typeof ENIGMA_IMAGE_MIMES)[number];
+export type EnigmaAudioMime = (typeof ENIGMA_AUDIO_MIMES)[number];
 export type EnigmaMediaMime = (typeof ENIGMA_MEDIA_MIMES)[number];
 
-/** Registry of uploaded enigma media files (stored on disk as DATA_DIR/uploads/images/<id>.<ext>). */
+/** Kind implied by a stored MIME type (an image row never carries an audio MIME, and vice versa). */
+export function enigmaMediaKindOf(mime: EnigmaMediaMime): EnigmaMediaKind {
+  return (ENIGMA_AUDIO_MIMES as readonly string[]).includes(mime) ? 'audio' : 'image';
+}
+
+/** Registry of uploaded enigma media files (stored on disk as DATA_DIR/uploads/<images|audio>/<id>.<ext>). */
 export class EnigmaMedia extends Model<InferAttributes<EnigmaMedia>, InferCreationAttributes<EnigmaMedia>> {
   declare id: string;
   declare kind: EnigmaMediaKind;
@@ -906,6 +915,9 @@ function assertEnigmaMediaRow(row: EnigmaMedia, partial = false): void {
   }
   if (has('mime') && !(ENIGMA_MEDIA_MIMES as readonly string[]).includes(row.mime)) {
     throw new TypeError(`Type MIME de média invalide : ${String(row.mime)}`);
+  }
+  if (has('kind') && has('mime') && enigmaMediaKindOf(row.mime) !== row.kind) {
+    throw new TypeError(`Type MIME ${row.mime} incohérent avec le type de média ${row.kind}`);
   }
   if (has('size')) integer(row.size, 'size', 1);
 }

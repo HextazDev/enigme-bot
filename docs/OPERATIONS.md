@@ -31,19 +31,19 @@ npm run db:backup -- /chemin/backup.sqlite
 
 La commande utilise `VACUUM INTO`, puis `PRAGMA integrity_check` sur la copie. Elle refuse d'écraser un fichier existant. Une sauvegarde n'est pas une simple copie à chaud du fichier principal SQLite : des écritures peuvent se trouver dans le WAL. Protéger les sauvegardes comme les données du bot ; elles contiennent notamment les réponses d'énigmes.
 
-Les images d'énigmes (#66) ne sont **pas** dans SQLite : elles vivent sous `DATA_DIR/uploads/images/`. Sauvegarder ce dossier avec la base (même moment, mêmes protections : il contient notamment les images originales secrètes des silhouettes). Un fichier absent au moment de publier n'empêche pas la publication (le message part sans lui, avec une alerte MJ).
+Les images d'énigmes (#66) et les extraits du Blind Test (#51) ne sont **pas** dans SQLite : ils vivent sous `DATA_DIR/uploads/images/` et `DATA_DIR/uploads/audio/`. Sauvegarder ces dossiers avec la base (même moment, mêmes protections : il contient notamment les images originales secrètes des silhouettes). Un fichier absent au moment de publier n'empêche pas la publication (le message part sans lui, avec une alerte MJ).
 
 ### Purge des médias orphelins (AUD-DATA-01)
 
 Chaque nuit à minuit (heure de Paris, même tâche que la purge des snapshots de tours), le bot purge sous le verrou de jeu :
 
-* les fichiers de `DATA_DIR/uploads/images/` sans ligne `enigma_media` correspondante (crash entre l'écriture du fichier et son enregistrement) et les fichiers temporaires `.<uuid>.tmp`, **plus vieux que 10 minutes** (un envoi en cours n'est jamais touché) ;
+* les fichiers de `DATA_DIR/uploads/images/` et `DATA_DIR/uploads/audio/` sans ligne `enigma_media` correspondante (crash entre l'écriture du fichier et son enregistrement) et les fichiers temporaires `.<uuid>.tmp`, **plus vieux que 10 minutes** (un envoi en cours n'est jamais touché) ;
 * les médias envoyés depuis plus de **7 jours** (`MEDIA_ORPHAN_RETENTION_DAYS`) qu'**aucune** énigme ne référence (brouillons abandonnés du back-office) : ligne puis fichier.
 
 Un média référencé par une énigme, quel que soit son statut (y compris `terminee`), n'est jamais supprimé. Une énigme au payload illisible conserve tous les identifiants qu'elle mentionne (`[WARN]`). Les entrées inattendues du dossier (autres noms, sous-dossiers, liens) ne sont jamais touchées. Les suppressions sont journalisées en `[CRON] Purge des médias : …` (identifiants opaques uniquement) ; une suppression impossible donne un `[WARN]` et sera retentée la nuit suivante.
 
 * **Conséquence** : la rétention se compte depuis l'**envoi** de l'image, pas depuis son retrait. Un brouillon rouvert plus de 7 jours après l'envoi d'une image jamais enregistrée dans une énigme, ou une image retirée (énigme modifiée ou supprimée) d'une énigme dont l'image a été envoyée il y a plus de 7 jours, est purgée dès la nuit suivante : la réutiliser est refusé avec `MEDIA_MISSING` ; renvoyer le fichier.
-* **Restauration** : restaurer la base et `uploads/images/` **du même instant**. Une base plus ancienne que le dossier fait apparaître des fichiers sans ligne, supprimés par la purge suivante : arrêter le bot avant restauration et vérifier la paire avant de le redémarrer.
+* **Restauration** : restaurer la base, `uploads/images/` et `uploads/audio/` **du même instant**. Une base plus ancienne que le dossier fait apparaître des fichiers sans ligne, supprimés par la purge suivante : arrêter le bot avant restauration et vérifier la paire avant de le redémarrer.
 * **Test manuel** : `/dev etape purge_medias` sur le bot de dev. Les âges (7 jours, 10 minutes de grâce) sont mesurés en heure réelle : décaler l'horloge simulée (`/dev horloge`) ne rend pas une image « ancienne ». Pour tester la purge d'un brouillon, utiliser une image envoyée il y a plus de 7 jours ou appeler `purgeOrphanMedia({ now })` dans un test.
 
 ## Migrer une base existante
@@ -88,5 +88,5 @@ Le test `backup.test.js` vérifie sauvegarde et relecture indépendante. Un exer
     --env-file web/.env \
     enigme-bot-web
   ```
-* **Variables requises** : `BOT_API_PORT` / `BOT_API_HOST=0.0.0.0` / `BOT_API_SECRET` / `WEB_PUBLIC_URL` côté bot ; `WEB_PUBLIC_URL`, `BOT_API_URL`, `BOT_API_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `NEXTAUTH_SECRET` côté WebApp (voir `web/.env.example`). `MEDIA_MAX_IMAGE_BYTES` (optionnel, 5 Mo par défaut) se règle à la même valeur des deux côtés : la WebApp l'utilise comme limite d'entrée et pour l'affichage, le bot la revérifie. Déclarer `<WEB_PUBLIC_URL>/api/auth/callback/discord` dans le Discord Developer Portal (onglet OAuth2).
+* **Variables requises** : `BOT_API_PORT` / `BOT_API_HOST=0.0.0.0` / `BOT_API_SECRET` / `WEB_PUBLIC_URL` côté bot ; `WEB_PUBLIC_URL`, `BOT_API_URL`, `BOT_API_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `NEXTAUTH_SECRET` côté WebApp (voir `web/.env.example`). `MEDIA_MAX_IMAGE_BYTES` (optionnel, 5 Mo par défaut) et `MEDIA_MAX_AUDIO_BYTES` (optionnel, extraits du Blind Test, 10 Mo par défaut) se règlent à la même valeur des deux côtés : la WebApp les utilise comme limite d'entrée et pour l'affichage, le bot les revérifie selon le type réel du fichier. Les médias sont stockés sous `DATA_DIR/uploads/images/` et `DATA_DIR/uploads/audio/` (à inclure dans les sauvegardes du volume). Déclarer `<WEB_PUBLIC_URL>/api/auth/callback/discord` dans le Discord Developer Portal (onglet OAuth2).
 

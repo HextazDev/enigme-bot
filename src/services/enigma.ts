@@ -26,6 +26,7 @@ import {
   validateSynonyms,
 } from '../enigmas/format-interface';
 import { motusFormat } from '../enigmas/formats/motus';
+import { blindTestFormat, hasRealGuess } from '../enigmas/formats/blind-test';
 import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
 import { revokeMagicLinksInTransaction } from './magic-link';
@@ -82,6 +83,20 @@ export interface FinishedEnigma {
   activeEnigme: Enigme | null;
   notifyPlateauOpenIds: string[];
   attempts: EnigmaCloseAttempt[];
+}
+
+/**
+ * Participation reward paid at close to players of a web enigma who started without finishing:
+ * any Motus attempt counts; a blind test needs at least one typed answer (skips alone earn nothing).
+ */
+function webParticipationRule(enigme: Enigme): { reward: number; eligible: (attempts: readonly string[]) => boolean } | null {
+  if (enigme.type === 'motus') {
+    return { reward: motusFormat.validatePayload(enigme.payload).participationReward, eligible: () => true };
+  }
+  if (enigme.type === 'blind_test') {
+    return { reward: blindTestFormat.validatePayload(enigme.payload).participationReward, eligible: hasRealGuess };
+  }
+  return null;
 }
 
 export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> {
@@ -141,8 +156,8 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
     const attempts: EnigmaCloseAttempt[] = [];
     if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
       activeEnigme = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
-      if (activeEnigme && activeEnigme.type === 'motus') {
-        const payload = motusFormat.validatePayload(activeEnigme.payload);
+      const participation = activeEnigme ? webParticipationRule(activeEnigme) : null;
+      if (activeEnigme && participation) {
         const attemptRows = await EnigmaAttempt.findAll({
           where: { enigme_id: activeEnigme.id },
           transaction,
@@ -150,10 +165,10 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
         for (const row of attemptRows) {
           if (row.attempts.length > 0 && row.completed_at === null) {
             let reward = 0;
-            if (plateau.game_mode !== 'ile_defis' && payload.participationReward > 0) {
+            if (plateau.game_mode !== 'ile_defis' && participation.reward > 0 && participation.eligible(row.attempts)) {
               const joueur = await Joueur.findByPk(row.discord_id, { transaction });
               if (joueur && !joueur.est_fantome) {
-                reward = payload.participationReward;
+                reward = participation.reward;
                 joueur.pieces += reward;
                 await joueur.save({ transaction });
               }

@@ -3,7 +3,7 @@ import { Client } from 'discord.js';
 import { gameNow } from '../utils/clock';
 import { resolveActorRole, verifyBearerSecret } from './auth';
 import { HttpApiError, readJsonBody, readRawBody, sendBinary, sendError, sendJson } from './http';
-import { maxImageBytes } from '../services/media';
+import { maxUploadBytes } from '../services/media';
 import {
   handleAdminCreateEnigma,
   handleAdminCreateQuizQuestion,
@@ -29,6 +29,7 @@ import { handleAdminSeasonMapImage, handleAdminSeasonOptions, handleAdminSeasonS
 import { handleCreateMagicToken, handleGetPlaySession, handlePostPlayAction } from './routes/play';
 import './routes/play-quiz';
 import { ensureMotusPlayHandlerRegistered, handleGetMotusSession, handlePostMotusGuess } from './routes/play-motus';
+import { ensureBlindTestPlayHandlerRegistered, handleGetBlindTestAudio } from './routes/play-blind-test';
 import {
   getPublicBoardImage,
   getPublicHallOfFame,
@@ -203,7 +204,7 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
         if (actor.role !== 'mj' && actor.role !== 'concepteur') {
           throw new HttpApiError(403, 'FORBIDDEN', 'Accès réservé au Maître du Jeu ou aux Concepteurs.');
         }
-        const data = await readRawBody(req, maxImageBytes());
+        const data = await readRawBody(req, maxUploadBytes());
         sendJson(res, 201, await handleAdminUploadMedia(actor, data));
         return;
       }
@@ -278,6 +279,7 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
 
       // Magic-link play endpoints
       ensureMotusPlayHandlerRegistered();
+      ensureBlindTestPlayHandlerRegistered();
       if (pathname === '/internal/play/tokens' && method === 'POST') {
         const body = await readJsonBody(req);
         sendJson(res, 201, await handleCreateMagicToken(body, currentNow));
@@ -294,6 +296,13 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
       if (playMotusGetMatch && method === 'GET') {
         const rawToken = decodeSegment(playMotusGetMatch[1]!);
         sendJson(res, 200, await handleGetMotusSession(rawToken, currentNow, { client }));
+        return;
+      }
+      const playBlindAudioMatch = /^\/internal\/play\/([^/]+)\/blind-test\/audio\/([^/]+)$/.exec(pathname);
+      if (playBlindAudioMatch && method === 'GET') {
+        const clip = await handleGetBlindTestAudio(decodeSegment(playBlindAudioMatch[1]!), decodeSegment(playBlindAudioMatch[2]!), currentNow);
+        // No file name (the original never existed server-side anyway) and no referrer: nothing hints at the track.
+        sendBinary(res, 200, clip.mime, clip.data, { 'Content-Disposition': 'inline', 'Referrer-Policy': 'no-referrer' });
         return;
       }
       const playActionMatch = /^\/internal\/play\/([^/]+)\/action$/.exec(pathname);

@@ -3,7 +3,7 @@ import { execute as showGameMenu } from '../commands/jouer';
 import { editGameReply } from './game-view';
 import { afterGameAction } from '../game/transaction';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, ChatInputCommandInteraction, Collection, Interaction, MessageFlags } from 'discord.js';
-import { Joueur, Plateau } from '../db/models';
+import { Enigme, Joueur, Plateau } from '../db/models';
 import { isMarioBonusDie } from '../domain/dice';
 import { formatHour } from '../domain/schedule';
 import { GameRuleError } from '../domain/types';
@@ -12,6 +12,7 @@ import { handleModalPari, handlePari, handleQuizPlay, handleYoshiPick } from '..
 import { getActiveBoardCases, getActiveInteractions } from '../gamemodes/registry';
 import { guessCooldownRemaining, marioBonusDieLabel, rejectProposal, validateAnswer, diceLabel } from '../services/enigma';
 import { createMotusMagicLinkForPlayer } from '../services/motus';
+import { createBlindTestMagicLinkForPlayer } from '../services/blind-test';
 import { BOARD_IMAGE_EXTENSION, generateBoardImage } from '../utils/canvas';
 import { enigmaChannel } from './channels';
 import * as admin from './admin-interactions';
@@ -113,7 +114,49 @@ async function remindGuess(i: ButtonInteraction): Promise<void> {
   });
 }
 
+/** The shared "play on the WebApp" button opens the game of the active enigma (each service re-checks the type). */
 async function playEnigmaWeb(i: ButtonInteraction): Promise<void> {
+  const plateau = await Plateau.findByPk(1, { attributes: ['id', 'active_enigme_id'] });
+  const active = plateau?.active_enigme_id ? await Enigme.findByPk(plateau.active_enigme_id, { attributes: ['id', 'type'] }) : null;
+  if (active?.type === 'blind_test') return playBlindTestWeb(i);
+  return playMotusWeb(i);
+}
+
+async function playBlindTestWeb(i: ButtonInteraction): Promise<void> {
+  const issued = await createBlindTestMagicLinkForPlayer(i.user.id, gameNow());
+  const closeLabel = formatHour(issued.closeHour);
+  if (issued.kind === 'already_completed') {
+    const result = issued.solved && issued.solvedSeconds !== null
+      ? `trouvé à **${issued.solvedSeconds} s**`
+      : 'terminé sans trouver';
+    const ile = issued.gameMode === 'ile_defis';
+    const reward = ile
+      ? (issued.solved && issued.bonusDie ? ` — **${diceLabel(issued.bonusDie)}**` : '')
+      : (issued.rewardPieces > 0
+        ? ` — **+${issued.rewardPieces} pièce${issued.rewardPieces > 1 ? 's' : ''}**`
+          + (issued.solved && isMarioBonusDie(issued.bonusDie) ? ` + **${marioBonusDieLabel(issued.bonusDie)}**` : '')
+        : '');
+    await afterGameAction(() => i.followUp({
+      content: `✅ Tu as déjà terminé le Blind Test du jour (${result}${reward}) !\nLa réponse et les gagnants seront publiés à **${closeLabel}**.`,
+      flags: MessageFlags.Ephemeral,
+    }));
+    return;
+  }
+  if (!issued.link.url) throw new GameRuleError('WEB_UNAVAILABLE', "La WebApp n'est pas configurée sur cette instance.");
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setLabel('🎵 Ouvrir mon Blind Test').setStyle(ButtonStyle.Link).setURL(issued.link.url),
+  );
+  const progressLine = issued.currentStage > 1
+    ? `\nTa partie reprendra au palier **${issued.durations[issued.currentStage - 1]} s**.`
+    : '';
+  await afterGameAction(() => i.followUp({
+    content: `🔐 Voici ton **lien personnel** pour le Blind Test du jour (valable jusqu'à **${closeLabel}**, ne le partage pas).${progressLine}`,
+    components: [row],
+    flags: MessageFlags.Ephemeral,
+  }));
+}
+
+async function playMotusWeb(i: ButtonInteraction): Promise<void> {
   const issued = await createMotusMagicLinkForPlayer(i.user.id, gameNow());
   const closeLabel = formatHour(issued.closeHour);
   if (issued.kind === 'already_completed') {

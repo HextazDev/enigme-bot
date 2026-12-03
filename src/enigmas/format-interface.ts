@@ -80,9 +80,13 @@ export type EnigmaMediaPlan =
   | { kind: 'files'; images: readonly { id: string; name: string }[] }
   | { kind: 'grid'; imageIds: readonly string[]; revealed: number; name: string };
 
-/** A media file referenced by a payload; `requiresDecoding` = the bot must decode it server-side (grid). */
+/**
+ * A media file referenced by a payload: `kind` is the media kind the format expects (an image layout
+ * never accepts an audio clip), `requiresDecoding` = the bot must decode it server-side (grid).
+ */
 export interface EnigmaMediaReference {
   id: string;
+  kind: 'image' | 'audio';
   requiresDecoding: boolean;
 }
 
