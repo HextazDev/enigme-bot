@@ -125,7 +125,7 @@ Le jeu suit l'heure de Paris : énigme publiée à 17h en semaine, indices à 18
 | `ouverture_paris` | Samedi 10h | Ferme le plateau et ouvre les paris de la course de Yoshi (boutons). |
 | `resultat_paris` | Samedi 21h | Tire le gagnant, paie les parieurs, commente la course. |
 | `marche_noir` | Dimanche 11h | Ouvre le plateau avec le Marché Noir. |
-| `purge_medias` | Chaque nuit 0h | Purge les images d'énigmes orphelines (fichiers sans enregistrement, brouillons non référencés depuis 7 jours). Voir `docs/OPERATIONS.md`. |
+| `purge_medias` | Chaque nuit 0h | Purge les images d'énigmes orphelines (fichiers sans enregistrement, images non référencées envoyées depuis plus de 7 jours, en heure réelle). Voir `docs/OPERATIONS.md`. |
 
 Relancer une étape déjà faite est sans effet : indice déjà publié, paris déjà ouverts, etc.
 

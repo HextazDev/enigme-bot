@@ -9,7 +9,6 @@ import { ENIGMA_MEDIA_ID_RE as MEDIA_ID_RE, EnigmaMediaReference } from '../enig
 import { getEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
 import { projectRoot } from '../runtime/paths';
-import { gameNow } from '../utils/clock';
 import config = require('../config');
 
 /**
@@ -307,6 +306,8 @@ export const MEDIA_ORPHAN_RETENTION_DAYS = 7;
  * and only then INSERTs the row, outside the game lock (an upload may be in flight during the purge).
  */
 export const MEDIA_ORPHAN_GRACE_MS = 10 * 60_000;
+/** At most this many media ids are listed in the [CRON] summary (the count is always exact). */
+export const MEDIA_PURGE_LOGGED_IDS = 5;
 
 const MEDIA_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.(png|jpg|webp)$/;
 const MEDIA_TEMP_RE = /^\.([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.tmp$/;
@@ -383,9 +384,17 @@ async function removeFile(file: string, label: string): Promise<boolean> {
  *    `.<uuid>.tmp` files are deleted once older than `graceMs`.
  * Anything else in the folder (foreign names, folders, symlinks) is left untouched.
  * Takes the game lock itself (re-entrant under a cron or an interaction lease).
+ *
+ * Retention counts from the upload (`created_at`), not from the moment a media stopped being referenced:
+ * a media detached from its enigma more than `retentionDays` after its upload is purged at the next run.
+ *
+ * Ages are measured in real time, not on the dev virtual clock (gameNow()): this is storage housekeeping,
+ * not a game rule, and both file mtimes and `created_at` (DataTypes.NOW) are written in real time. A shifted
+ * /dev horloge would otherwise purge fresh uploads or defeat the grace period of an in-flight upload (AUD-CLK-01).
  */
 export async function purgeOrphanMedia(options: { now?: Date; retentionDays?: number; graceMs?: number } = {}): Promise<MediaPurgeResult> {
-  const now = options.now ?? gameNow();
+  // Real time on purpose (not gameNow()): see the doc comment above.
+  const now = options.now ?? new Date();
   const retentionDays = options.retentionDays ?? MEDIA_ORPHAN_RETENTION_DAYS;
   const graceMs = options.graceMs ?? MEDIA_ORPHAN_GRACE_MS;
   if (!Number.isFinite(retentionDays) || retentionDays < 0 || !Number.isFinite(graceMs) || graceMs < 0) {
@@ -415,15 +424,19 @@ export async function purgeOrphanMedia(options: { now?: Date; retentionDays?: nu
       await removeFile(mediaFilePath(row.id, row.mime, root), `du fichier du média ${row.id}`);
     }
     if (expired.length) {
-      console.log(`[CRON] Purge des médias : ${expired.length} média(s) non référencé(s) depuis plus de ${retentionDays} jour(s) supprimé(s) (${expired.map(row => row.id).join(', ')}).`);
+      const listed = expired.slice(0, MEDIA_PURGE_LOGGED_IDS).map(row => row.id).join(', ');
+      const more = expired.length > MEDIA_PURGE_LOGGED_IDS ? ', …' : '';
+      console.log(`[CRON] Purge des médias : ${expired.length} média(s) envoyé(s) depuis plus de ${retentionDays} jour(s) et non référencé(s) supprimé(s) (${listed}${more}).`);
     }
 
     let entries: import('node:fs').Dirent[];
     try {
       entries = await fs.readdir(root, { withFileTypes: true });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return result;
-      throw error;
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn('[WARN] Purge des médias : lecture du dossier des médias impossible, nouvel essai à la prochaine purge :', error);
+      }
+      return result;
     }
 
     for (const entry of entries) {
@@ -439,13 +452,16 @@ export async function purgeOrphanMedia(options: { now?: Date; retentionDays?: nu
       try {
         mtime = (await fs.lstat(file)).mtimeMs;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        throw error;
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          const id = (fileMatch ?? tempMatch)![1]!;
+          console.warn(`[WARN] Purge des médias : lecture de l'entrée ${id} impossible, ignorée jusqu'à la prochaine purge :`, error);
+        }
+        continue;
       }
       if (mtime > fileCutoff) continue;
       const id = (fileMatch ?? tempMatch)![1]!;
       if (fileMatch && referenced.has(id)) {
-        // Unreachable by construction (a reference requires a registered row): keep it and flag it.
+        // Possible when the conservative scan of an unreadable payload mentions this id: keep it and flag it.
         console.warn(`[WARN] Purge des médias : le fichier du média ${id} est référencé par une énigme mais non enregistré ; conservé.`);
         continue;
       }

@@ -42,9 +42,9 @@ Chaque nuit à minuit (heure de Paris, même tâche que la purge des snapshots d
 
 Un média référencé par une énigme, quel que soit son statut (y compris `terminee`), n'est jamais supprimé. Une énigme au payload illisible conserve tous les identifiants qu'elle mentionne (`[WARN]`). Les entrées inattendues du dossier (autres noms, sous-dossiers, liens) ne sont jamais touchées. Les suppressions sont journalisées en `[CRON] Purge des médias : …` (identifiants opaques uniquement) ; une suppression impossible donne un `[WARN]` et sera retentée la nuit suivante.
 
-* **Conséquence** : un brouillon d'énigme rouvert plus de 7 jours après l'envoi d'une image jamais enregistrée dans une énigme est refusé avec `MEDIA_MISSING` ; renvoyer le fichier.
+* **Conséquence** : la rétention se compte depuis l'**envoi** de l'image, pas depuis son retrait. Un brouillon rouvert plus de 7 jours après l'envoi d'une image jamais enregistrée dans une énigme, ou une image retirée (énigme modifiée ou supprimée) d'une énigme dont l'image a été envoyée il y a plus de 7 jours, est purgée dès la nuit suivante : la réutiliser est refusé avec `MEDIA_MISSING` ; renvoyer le fichier.
 * **Restauration** : restaurer la base et `uploads/images/` **du même instant**. Une base plus ancienne que le dossier fait apparaître des fichiers sans ligne, supprimés par la purge suivante : arrêter le bot avant restauration et vérifier la paire avant de le redémarrer.
-* **Test manuel** : `/dev etape purge_medias` sur le bot de dev. Avec une horloge simulée en avance (`/dev horloge`), le délai de grâce de 10 minutes est calculé sur l'heure simulée et ne protège plus un envoi en cours : ne pas envoyer d'image pendant cette manipulation.
+* **Test manuel** : `/dev etape purge_medias` sur le bot de dev. Les âges (7 jours, 10 minutes de grâce) sont mesurés en heure réelle : décaler l'horloge simulée (`/dev horloge`) ne rend pas une image « ancienne ». Pour tester la purge d'un brouillon, utiliser une image envoyée il y a plus de 7 jours ou appeler `purgeOrphanMedia({ now })` dans un test.
 
 ## Migrer une base existante
 

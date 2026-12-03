@@ -245,3 +245,79 @@ test('MEDIA-08: an unreadable file is skipped with a [WARN] and does not abort t
   assert.equal(result.orphanFilesDeleted, 1);
   assert.ok(logs.some(l => l.level === 'warn' && l.text.startsWith('[WARN]') && l.text.includes(ID_1)));
 });
+
+test('MEDIA-08: the purge measures ages in real time, not on the simulated dev clock (AUD-CLK-01)', async t => {
+  await reset();
+  captureLogs(t);
+  const config = require('../src/config');
+  const clock = require('../src/utils/clock');
+  t.mock.property(config, 'devMode', true);
+  t.after(() => clock.resetDevClock());
+  const realNow = Date.now();
+  await EnigmaMedia.create({ id: ID_1, kind: 'image', mime: 'image/png', size: 1, uploaded_by: 'test-mj', created_at: new Date(realNow - 1 * DAY) });
+  const draftFile = writeFile(`${ID_1}.png`, 0);
+  fs.utimesSync(draftFile, new Date(realNow - 1 * DAY), new Date(realNow - 1 * DAY));
+  const inflight = path.join(ROOT, `${ID_2}.png`); // renamed, INSERT pending
+  fs.writeFileSync(inflight, SECRET_BYTES);
+  clock.setDevClock(new Date(realNow + 30 * DAY));
+  const result = await media.purgeOrphanMedia();
+  assert.equal(result.rowsDeleted, 0);
+  assert.ok(await EnigmaMedia.findByPk(ID_1));
+  assert.equal(fs.existsSync(draftFile), true);
+  assert.equal(fs.existsSync(inflight), true);
+  clock.setDevClock(new Date(realNow - 30 * DAY));
+  const old = writeFile(`${ID_3}.png`, 0);
+  fs.utimesSync(old, new Date(realNow - 1 * DAY), new Date(realNow - 1 * DAY));
+  assert.equal((await media.purgeOrphanMedia()).orphanFilesDeleted, 1);
+  assert.equal(fs.existsSync(old), false);
+});
+
+test('MEDIA-08: a stat error on one entry is a [WARN] and the purge goes on (AUD-CLN-01)', async t => {
+  await reset();
+  const logs = captureLogs(t);
+  writeFile(`${ID_1}.png`, 1 * DAY);
+  const b = writeFile(`${ID_2}.png`, 1 * DAY);
+  const realLstat = fs.promises.lstat;
+  t.mock.method(fs.promises, 'lstat', async (file, ...rest) => {
+    if (String(file).endsWith(`${ID_1}.png`)) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    return realLstat(file, ...rest);
+  });
+  const result = await media.purgeOrphanMedia({ now: NOW });
+  assert.equal(fs.existsSync(b), false);
+  assert.equal(result.orphanFilesDeleted, 1);
+  assert.ok(logs.some(l => l.level === 'warn' && l.text.startsWith('[WARN]') && l.text.includes(ID_1)));
+});
+
+test('MEDIA-08: an unreadable media folder is a [WARN], the row purge already done is kept (AUD-CLN-01)', async t => {
+  await reset();
+  const logs = captureLogs(t);
+  await registered(ID_1, 10 * DAY);
+  t.mock.method(fs.promises, 'readdir', async () => {
+    throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+  });
+  const result = await media.purgeOrphanMedia({ now: NOW });
+  assert.equal(result.rowsDeleted, 1);
+  assert.ok(logs.some(l => l.level === 'warn' && l.text.startsWith('[WARN]')));
+});
+
+test('MEDIA-08: a media detached from its enigma is purged at the next run once uploaded more than 7 days ago (retention counts from upload)', async t => {
+  await reset();
+  captureLogs(t);
+  await registered(ID_1, 8 * DAY);
+  const enigme = await texte('brouillon', { layout: 'image', imageId: ID_1 });
+  assert.equal((await media.purgeOrphanMedia({ now: NOW })).rowsDeleted, 0);
+  await enigme.destroy();
+  assert.equal((await media.purgeOrphanMedia({ now: NOW })).rowsDeleted, 1);
+});
+
+test('MEDIA-08: the [CRON] summary of purged rows never lists more than a bounded number of ids (AUD-CLN-02)', async t => {
+  await reset();
+  const logs = captureLogs(t);
+  for (const id of ids) await registered(id, 10 * DAY);
+  await media.purgeOrphanMedia({ now: NOW });
+  const line = logs.find(l => l.level === 'log' && l.text.includes('non référencé'));
+  assert.ok(line);
+  assert.ok(line.text.includes('9 média(s)'));
+  assert.equal(ids.filter(id => line.text.includes(id)).length, media.MEDIA_PURGE_LOGGED_IDS);
+  assert.ok(line.text.includes('…'));
+});

@@ -247,8 +247,8 @@ export async function handleSaturday21hBetsResult(client: ChannelHost, pauseMs =
 }
 
 /** Nightly media purge (AUD-DATA-01, MEDIA-08): leaked files and unreferenced uploads past the retention. */
-export async function handleMediaPurge(now: Date = gameNow()): Promise<void> {
-  await purgeOrphanMedia({ now });
+export async function handleMediaPurge(): Promise<void> {
+  await purgeOrphanMedia();
 }
 
 /** Black market day (or MJ): no enigma, the board opens with the black market. */
