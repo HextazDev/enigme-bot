@@ -672,7 +672,7 @@ test('QUIZ-02 & QUIZ-03: rejects missing WEB_PUBLIC_URL, magic link of another s
   };
 
   try {
-    // A motus token is dispatched by its own scope: it never reaches the quiz handler
+    // A motus token is dispatched by its own scope: it never reaches the quiz handler (the Motus handler answers instead)
     const motusTokenRes = await api('/internal/play/tokens', 'POST', {
       discordId: 'u1',
       scope: 'motus',
@@ -681,8 +681,8 @@ test('QUIZ-02 & QUIZ-03: rejects missing WEB_PUBLIC_URL, magic link of another s
     });
     assert.equal(motusTokenRes.status, 201);
     const otherScope = await api(`/internal/play/${motusTokenRes.json.token}/action`, 'POST', { action: 'start' });
-    assert.equal(otherScope.status, 501);
-    assert.equal(otherScope.json.error, 'GAME_NOT_INSTALLED');
+    assert.equal(otherScope.status, 400);
+    assert.equal(otherScope.json.error, 'MOTUS_WORD');
 
     // The dedicated quiz routes were removed: the WebApp only uses /internal/play/:token[/action]
     const removedRoute = await api(`/internal/play/${token}/quiz`);
