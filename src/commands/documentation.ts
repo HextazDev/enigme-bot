@@ -93,7 +93,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       + `👻 **Boo** : Permet de voler des pièces (gratuit) ou une Étoile (coûte **${cfg.economy.booStarPrice} pièces**) à un autre joueur. *(Il suffit de passer devant)*\n`
       + `🔥 **Bowser** : ${cfg.events.bowser ? 'Événement catastrophique (perte de moitié des pièces, perte d\'étoile, révolution communiste, etc.). *(Il faut atterrir pile dessus)*' : '*Désactivé pour cette saison.*'}\n`
       + `🎭 **Coup du Sort** : ${cfg.events.coupDuSort ? 'Événement global aléatoire (échange de places, loterie, duel de dés, etc.).' : '*Désactivé pour cette saison.*'}\n`
-      + `🛒 **Boutique** : Permet d'acheter des objets avec tes pièces. *(Fermée lors du tour ${cfg.season.maxTours})*`,
+      + `🛒 **Boutique** : Permet d'acheter des objets avec tes pièces. *(Fermée lors du tour ${cfg.season.maxTours})*\n`
+      + `⚔️ **Duel** *(sur certains plateaux)* : défie un joueur actif en **Duel 1v1** (Quiz sur la WebApp) ; mise de **${cfg.duel.defaultStake} pièces**${threshold !== null ? ` (**${cfg.duel.homestretchStake}** en Dernière Ligne Droite)` : ''} chacun, plafonnée au solde du moins riche. Les mises sont prélevées dès le défi ; le vainqueur rafle le pot, égalité = remboursement. Tant que ta manche n'est pas jouée, ton lancer de dé est bloqué ; à la fin du tour, celui qui n'a pas joué perd par forfait (personne n'a joué = remboursement).`,
     );
 
   const normalLines = normalItems.map(i => `${i.name} (**${i.price}p**) : ${i.description}`).join('\n') || '*Aucun objet en boutique normale.*';
@@ -117,6 +118,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const homestretchEffects = [
     cfg.homestretch.doubleBlueRed ? 'cases Bleues et Rouges doublées' : null,
     cfg.homestretch.blackMarketShop ? 'objets du Marché Noir ajoutés aux boutiques' : null,
+    cfg.homestretch.sameSpaceDuel ? 'atterrir sur la case d’un autre joueur déclenche un Duel 1v1 à mise libre' : null,
     cfg.homestretch.lastPlaceBonus.enabled
       ? `coup de pouce unique pour le(s) dernier(s) du classement (+${cfg.homestretch.lastPlaceBonus.pieces} pièces${cfg.homestretch.lastPlaceBonus.giveRandomItem ? ' et un objet aléatoire' : ''})`
       : null,

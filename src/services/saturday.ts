@@ -32,6 +32,7 @@ import {
 } from '../saturday/events/yoshi-race';
 import { getSaturdayEvent, listSaturdayEvents, requireSaturdayEvent } from '../saturday/registry';
 import { revokeMagicLinksInTransaction } from './magic-link';
+import { DuelResolution, settleOpenDuelsInTransaction } from './board-duel';
 import { gameNow } from '../utils/clock';
 import { parisClock, parisDateKey } from '../utils/time';
 
@@ -224,6 +225,8 @@ export interface OpenSaturdayResult {
   planning: GamePlanning;
   saturdayKey: string;
   fallbackAlert?: SaturdayFallbackAlert | null;
+  /** Board duels settled at the end of the previous turn (#74), announced after commit. */
+  duels: DuelResolution[];
 }
 
 /**
@@ -243,14 +246,16 @@ export async function openSaturdayEvent(
     const plateau = await Plateau.findByPk(1, { transaction });
     const planning = resolvePlanning(plateau);
     if (!canOpenSaturdayEvent(plateau)) {
-      return { opened: false, eventId: null, config: null, state: null, ghosts: [], ghostAfterDays: 3, planning, saturdayKey, fallbackAlert: null };
+      return { opened: false, eventId: null, config: null, state: null, ghosts: [], ghostAfterDays: 3, planning, saturdayKey, fallbackAlert: null, duels: [] };
     }
     const satState = resolveSaturdayState(plateau);
     if (isSaturdayEventOpen(plateau) || satState.lastCompletedDate === saturdayKey) {
-      return { opened: false, eventId: null, config: null, state: null, ghosts: [], ghostAfterDays: 3, planning, saturdayKey, fallbackAlert: null };
+      return { opened: false, eventId: null, config: null, state: null, ghosts: [], ghostAfterDays: 3, planning, saturdayKey, fallbackAlert: null, duels: [] };
     }
 
     const cfg = resolveSeasonConfig(plateau);
+    // The Saturday opening ends the previous turn: open board duels are settled first (#74).
+    const duels = await settleOpenDuelsInTransaction(transaction, now);
     const plan = getNextSaturdayPlan(plateau);
     let effectiveEvent = plan.event;
     let configSnapshot = structuredClone(plan.config);
@@ -329,6 +334,7 @@ export async function openSaturdayEvent(
       planning,
       saturdayKey,
       fallbackAlert,
+      duels,
     };
   });
 }

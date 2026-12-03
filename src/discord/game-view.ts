@@ -2,7 +2,7 @@ import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, Contai
 import { afterGameAction } from '../game/transaction';
 import { PromptRow } from '../gamemodes/mode-interface';
 
-interface ReplyTarget { editReply(options: InteractionEditReplyOptions): Promise<unknown> }
+export interface ReplyTarget { editReply(options: InteractionEditReplyOptions): Promise<unknown> }
 export interface GameView { content?: string; components?: PromptRow[]; files?: AttachmentBuilder[] }
 
 /** All game screens edit the original private message, including legacy buttons. */

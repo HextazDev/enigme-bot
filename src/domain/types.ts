@@ -20,7 +20,17 @@ export type MarioMinigamePending =
   | (PendingBase & { type: 'coffres'; chests: [ChestKind, ChestKind, ChestKind] })
   | (PendingBase & { type: 'stop_ou_encore'; stage: PushYourLuckStage; pot: number });
 export type MarioDropItemPending = PendingBase & { type: 'drop_item'; itemKey: string };
-export type MarioPending = { [Kind in MarioStop]: PendingBase & { type: Kind } }[MarioStop] | MarioMinigamePending | MarioDropItemPending;
+/** Board duel set-up (#74), asked once the landing is settled: opponent, then mini-game (`Duel` space) or stake (same space). */
+export type DuelOrigin = 'same_space' | 'duel_space';
+export type MarioDuelPending =
+  | (PendingBase & { type: 'duel_pick_target'; origin: DuelOrigin; candidates: string[] })
+  | (PendingBase & { type: 'duel_pick_game'; origin: 'duel_space'; opponentId: string; games: string[] })
+  | (PendingBase & { type: 'duel_pick_stake'; origin: 'same_space'; opponentId: string });
+export const MAX_DUEL_CANDIDATES = 25;
+export type MarioPending = { [Kind in MarioStop]: PendingBase & { type: Kind } }[MarioStop] | MarioMinigamePending | MarioDropItemPending | MarioDuelPending;
+export function isDuelPending(pending: { type: string } | null): pending is MarioDuelPending {
+  return !!pending && (pending.type === 'duel_pick_target' || pending.type === 'duel_pick_game' || pending.type === 'duel_pick_stake');
+}
 export type IlePending = { [Kind in Exclude<IleStop, 'portail'>]: PendingBase & { type: Kind } }[Exclude<IleStop, 'portail'>] | PendingBase & { type: 'portail'; target?: number };
 export type PendingAction = MarioPending | IlePending;
 

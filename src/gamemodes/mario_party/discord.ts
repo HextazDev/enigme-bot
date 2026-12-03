@@ -7,7 +7,9 @@ import { afterGameAction } from '../../game/transaction';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, StringSelectMenuBuilder } from 'discord.js';
 import { Op } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
-import { GameRuleError, Item, MarioDropItemPending, MarioMinigamePending, MarioPending } from '../../domain/types';
+import { GameRuleError, Item, MarioDropItemPending, MarioMinigamePending, MarioPending, isDuelPending } from '../../domain/types';
+import { DuelStep } from '../../services/board-duel';
+import { duelPrompt, expireDuel, handleDuelComponent, presentDuelStep } from './duel-discord';
 import { announce, announceWithBoard } from '../../discord/channels';
 import { armPendingTimer, clearPendingTimer } from '../../discord/pending-timers';
 import { isSaturdayClosed } from '../../services/season';
@@ -152,6 +154,7 @@ function dropItemPrompt(pending: MarioDropItemPending, joueur: Joueur, plateau: 
 }
 
 function promptForPending(pending: MarioPending, joueur: Joueur, plateau: Plateau): Prompt {
+  if (isDuelPending(pending)) return duelPrompt(pending);
   if (pending.type === 'coffres' || pending.type === 'stop_ou_encore') return minigamePrompt(pending);
   if (pending.type === 'drop_item') return dropItemPrompt(pending, joueur, plateau);
   return promptFor(pending.type, joueur, plateau);
@@ -215,7 +218,17 @@ async function present(client: Client, actor: turn.Actor, move: turn.MoveOutcome
     actor.id,
   );
   const text = `Tu as atterri sur la case ${move.caseArrivee.id} ! Regarde le salon <#${config.boardChannelId}> pour voir le résultat.${carriedOverNotice(move.joueur)}`;
-  await editGameReply(target, { content: text });
+  if (move.duel) await presentDuelStep(client, actor, move.duel, target, text);
+  else await editGameReply(target, { content: text });
+}
+
+/**
+ * Private screen after a post-landing choice (chest, Stop-ou-Encore, dropped die): the result alone, or the result
+ * followed by the duel set-up the settled landing started. One edit, so the duel prompt is never overwritten.
+ */
+async function showSettled(client: Client, actor: turn.Actor, duel: DuelStep | null, target: GameComponent | null, privateText: string): Promise<void> {
+  if (duel) await presentDuelStep(client, actor, duel, target, privateText);
+  else await editGameReply(target, { content: privateText, components: [] });
 }
 const continuing = (actor: turn.Actor, move: turn.MoveOutcome) =>
   move.walked > 0 ? `🚶 **<@${actor.id}>** continue de ${move.walked} case(s)` : `📍 **<@${actor.id}>** reprend sur sa case`;
@@ -236,19 +249,22 @@ async function expire(client: Client, actor: turn.Actor, token: string, target: 
   if (expired.type === 'coffres') {
     const text = formatChestMessages(actor.id, expired.outcome, true);
     await announce(client, text.publicText);
-    await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    if (expired.duel) await presentDuelStep(client, actor, expired.duel, target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    else await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
     return;
   }
   if (expired.type === 'stop_ou_encore') {
     const text = formatPushMessages(actor.id, expired.resolution, expired.joueur.pieces, true);
     await announce(client, text.publicText);
-    await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    if (expired.duel) await presentDuelStep(client, actor, expired.duel, target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    else await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
     return;
   }
   if (expired.type === 'drop_item') {
     const text = formatDroppedItemMessages(actor.id, expired, true);
     await announce(client, text.publicText);
-    await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    if (expired.duel) await presentDuelStep(client, actor, expired.duel, target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
+    else await followUpSafely(target, `${text.privateText}${carriedOverNotice(expired.joueur)}`);
     return;
   }
   const messages: Record<MarioStop, string> = {
@@ -283,6 +299,7 @@ async function showInventory(i: GameComponent): Promise<void> {
 async function handle(i: GameComponent): Promise<boolean> {
   const id = i.customId;
   const actor = actorOf(i);
+  if (id.startsWith('duel_')) return handleDuelComponent(i);
   if (id === 'lancer_de') {
     const { roll, move } = await turn.startTurn(actor);
     await editGameReply(i, { components: [] });
@@ -373,15 +390,15 @@ async function handle(i: GameComponent): Promise<boolean> {
     const result = await turn.resolveDroppedItem(actor, selectedValue(i.values), {}, token);
     clearPendingTimer(actor.id);
     const text = formatDroppedItemMessages(actor.id, result, false);
-    await editGameReply(i, { content: `${text.privateText}${carriedOverNotice(result.joueur)}`, components: [] });
     await announce(i.client, text.publicText);
+    await showSettled(i.client, actor, result.duel, i, `${text.privateText}${carriedOverNotice(result.joueur)}`);
   } else if (id.startsWith('chest_')) {
     const choice = ids.chest.decode(id);
     const result = await turn.chooseChest(actor, choice);
     clearPendingTimer(actor.id);
     const text = formatChestMessages(actor.id, result.outcome, false);
-    await editGameReply(i, { content: `${text.privateText}${carriedOverNotice(result.joueur)}`, components: [] });
     await announce(i.client, text.publicText);
+    await showSettled(i.client, actor, result.duel, i, `${text.privateText}${carriedOverNotice(result.joueur)}`);
   } else if (id.startsWith('minigame_stop_') || id.startsWith('minigame_continue_')) {
     const isStop = id.startsWith('minigame_stop_');
     const stage = isStop ? ids.pushStop.decode(id) : ids.pushContinue.decode(id);
@@ -393,8 +410,8 @@ async function handle(i: GameComponent): Promise<boolean> {
     } else {
       clearPendingTimer(actor.id);
       const text = formatPushMessages(actor.id, result.resolution, result.joueur.pieces, false);
-      await editGameReply(i, { content: `${text.privateText}${carriedOverNotice(result.joueur)}`, components: [] });
       await announce(i.client, text.publicText);
+      await showSettled(i.client, actor, result.duel, i, `${text.privateText}${carriedOverNotice(result.joueur)}`);
     }
   } else if (id === 'unblock_fantome') {
     const unblocked = await turn.unblockGhost(actor.id);
@@ -429,7 +446,7 @@ export const interactions: ModeInteractions = {
   renderPending(joueur, plateau) {
     const pending = marioPending(joueur.action_en_attente);
     if (!pending) return null;
-    const isPostLanding = pending.type === 'coffres' || pending.type === 'stop_ou_encore' || pending.type === 'drop_item';
+    const isPostLanding = pending.type === 'coffres' || pending.type === 'stop_ou_encore' || pending.type === 'drop_item' || isDuelPending(pending);
     if (!isPostLanding && pending.case !== joueur.position) return null;
     return promptForPending(pending, joueur, plateau);
   },
@@ -442,11 +459,12 @@ export const interactions: ModeInteractions = {
     for (const joueur of await Joueur.findAll({ where: { action_en_attente: { [Op.ne]: null } } })) {
       const pending = marioPending(joueur.action_en_attente);
       if (!pending) continue;
-      if ((pending.type === 'coffres' || pending.type === 'stop_ou_encore' || pending.type === 'drop_item') && boardClosedForPostLanding) continue;
+      if ((pending.type === 'coffres' || pending.type === 'stop_ou_encore' || pending.type === 'drop_item' || isDuelPending(pending)) && boardClosedForPostLanding) continue;
       const userId = joueur.discord_id;
       await armPendingTimer(userId, async () => {
         const actor = { id: userId, username: await resolveUsername(client, userId) };
-        await expire(client, actor, pending.token, null);
+        if (isDuelPending(pending)) await expireDuel(client, actor, pending.token, null);
+        else await expire(client, actor, pending.token, null);
       });
     }
     // After the timers on purpose: a choice lost by an older version waits for the player's next /jouer.

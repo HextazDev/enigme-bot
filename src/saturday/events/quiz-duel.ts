@@ -4,7 +4,6 @@ import { QuizQuestion, QuizRun, QuizSession } from '../../db/models';
 import { announce, boardChannel, ChannelHost } from '../../discord/channels';
 import { ids } from '../../discord/custom-ids';
 import { formatHour, formatWeekday } from '../../domain/schedule';
-import { at, Random } from '../../domain/types';
 import { afterGameAction } from '../../game/transaction';
 import { formatSaturdayReward, SaturdayEventDefinition } from '../event-interface';
 import {
@@ -14,6 +13,7 @@ import {
   QuizDuelConfig,
   QuizDuelState,
   QuizSaturdayCloseSummary,
+  pickQuestionIds,
   resolveQuizArenaRanking,
   validateQuizDuelConfig,
 } from './quiz-duel-config';
@@ -31,15 +31,6 @@ export {
 } from './quiz-duel-config';
 
 const MEDALS = ['🥇', '🥈', '🥉'] as const;
-
-function pickQuestionIds(poolIds: number[], count: number, random: Random): number[] {
-  const copy = [...poolIds];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
-    [copy[i], copy[j]] = [at(copy, j), at(copy, i)];
-  }
-  return copy.slice(0, count);
-}
 
 function formatDurationSec(ms: number): string {
   const sec = ms / 1000;

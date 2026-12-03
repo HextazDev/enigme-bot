@@ -41,6 +41,7 @@ import { announce } from '../discord/channels';
 import { withStartForce } from '../discord/custom-ids';
 import { clearPendingTimer } from '../discord/pending-timers';
 import { gameNow } from '../utils/clock';
+import { announceDuelResolutions } from '../gamemodes/mario_party/duel-discord';
 import config = require('../config');
 
 const WEEKDAY_CHOICES = [0, 1, 2, 3, 4, 5, 6].map(value => ({ name: formatWeekdayCapitalized(value), value }));
@@ -659,9 +660,10 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       return;
     }
     case 'lancer_enigme': {
-      const { tour, maxTours, homestretch } = await adminService.skipEnigma();
+      const { tour, maxTours, homestretch, duels } = await adminService.skipEnigma();
       console.log(`[ADMIN] Tour incrémenté sans énigme (${tour}/${maxTours}) par ${interaction.user.id}.`);
       await editReply(interaction, `📣 **Tour ${tour}/${maxTours}** : Le tour a été incrémenté exceptionnellement sans énigme. Le plateau est ouvert.`);
+      await announceDuelResolutions(interaction.client, duels);
       await announceHomestretch(interaction.client, homestretch);
       return;
     }

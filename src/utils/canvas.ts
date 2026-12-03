@@ -312,8 +312,14 @@ export async function generateBoardImage(players: BoardPlayer[], plateau: BoardS
 
 const CASE_COLORS: Record<string, string> = {
   Bleue: '#3498db', Rouge: '#e74c3c', Chance: '#2ecc71', Verte: '#27ae60', Départ: '#27ae60', Malchance: '#9b59b6',
-  Bowser: '#c0392b', 'Coup du Sort': '#f1c40f', Boo: '#ecf0f1', Boutique: '#e67e22',
+  Bowser: '#c0392b', 'Coup du Sort': '#f1c40f', Boo: '#ecf0f1', Boutique: '#e67e22', Duel: '#e84393',
 };
+const DEFAULT_CASE_COLOR = '#4F545C';
+
+/** Fill colour of a board space type (unknown types share a neutral grey). */
+export function caseColor(type: string): string {
+  return CASE_COLORS[type] ?? DEFAULT_CASE_COLOR;
+}
 
 /** Strip of the cases around the player following board topology, used by /jouer. */
 export async function generateZoomedBoardImage(joueur: BoardPlayer, players: BoardPlayer[], plateau: BoardState, client: UserLookup): Promise<Buffer> {
@@ -327,7 +333,7 @@ export async function generateZoomedBoardImage(joueur: BoardPlayer, players: Boa
   // 9 circles max: startX=56, step=86, radius=36 keeps [20..780] strictly inside the 800px canvas.
   let drawX = 56;
   for (const c of strip) {
-    ctx.fillStyle = CASE_COLORS[c.type] ?? '#4F545C';
+    ctx.fillStyle = caseColor(c.type);
     ctx.beginPath();
     ctx.arc(drawX, 100, 36, 0, Math.PI * 2);
     ctx.fill();

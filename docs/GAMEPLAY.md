@@ -76,10 +76,19 @@ Une énigme Texte peut joindre **un** média, préparé depuis le back-office (b
 | Boo, Boutique, Étoile | Choix décrits ci-dessus. |
 | Blocs cachés | 4 cases secrètes tirées au lancement : 1 Étoile, 20, 10 et 5 pièces, gagnés par le premier qui s'y arrête. |
 | Pièges | Posés par objet : vol de 10 pièces ou d'1 Étoile au prochain joueur qui s'y arrête. |
+| Duel | *(Plateaux futurs, absente de `night_sky`.)* Défi en **Duel 1v1** contre un joueur actif : voir ci-dessous. |
 
 #### Mini-jeux interactifs de plateau (60 s, persistés et accessibles via `/jouer`)
 - **Les 3 Coffres** : 3 coffres mélangés (🥇 Trésor : +15 pièces ou 1 objet standard aléatoire, repli +15 pièces si inventaire plein ; 🥈 Modeste : +5 pièces ; 💣 Piège : -10 pièces si solde ≥ 10 sinon -5 pièces, plancher à 0). Timeout 60 s : ouverture d'un coffre au hasard.
 - **Stop-ou-Encore (3 paliers max)** : mise offerte de **3 pièces** (Palier 1, 100 %). À chaque palier : sécuriser la cagnotte ou tenter le palier suivant (**Palier 2 : 6 pièces à 70 %**, **Palier 3 : 15 pièces à 40 %** ; échec = 0 pièce). Timeout 60 s : sécurisation automatique du palier actuel.
+
+#### ⚔️ Duels 1v1 asynchrones (`SeasonConfig.duel`, #74)
+- **Déclencheurs** (une fois l'arrivée réglée, mini-jeu ou dé trouvé compris) : case **Duel** (mise par défaut `duel.defaultStake`, 10 pièces ; `duel.homestretchStake`, 20, en Dernière Ligne Droite) ou, en Dernière Ligne Droite avec `homestretch.sameSpaceDuel`, arrivée sur une case occupée par un autre joueur actif (**mise libre** saisie dans une modale).
+- **Adversaires éligibles** : joueurs non fantômes, avec au moins 1 pièce et sans duel ouvert ; un lanceur sans pièce ou déjà en duel ne défie personne (il en est prévenu en privé ; seule l'absence d'adversaire est annoncée publiquement). Plusieurs adversaires → menu de choix ; case Duel → choix du mini-jeu parmi 3 max (seul `quiz_1v1` existe pour l'instant, sélectionné d'office). Chaque choix expire en 60 s (adversaire au hasard, premier mini-jeu, mise par défaut).
+- **Séquestre** : la mise `M` (1 à `min(pièces des deux)`) est prélevée chez les deux joueurs dans la même transaction (pot `2M`). Annonce publique et MP à l'adversaire.
+- **Quiz 1v1** (WebApp, lien magique via `/jouer` → « ⚔️ Jouer mon Duel ») : `duel.quizQuestionCount` questions (5), chrono du Grand Quiz, questions archivées. Verdict : bonnes réponses, puis temps cumulé ; égalité parfaite → chacun récupère sa mise. Les questions du prochain samedi, s'il s'agit d'un Grand Quiz, restent réservées : un duel ne se joue en quiz que si le stock couvre `quizQuestionCount` **plus** cette réserve. Sinon → **duel de dés** instantané (1d6 chacun, égalité remboursée) ; le MJ est alerté une seule fois par tour.
+- **Anti-esquive** : tant que sa manche n'est pas terminée, un duelliste ne peut pas lancer le dé.
+- **Résolution** : dès que les deux manches sont terminées ; sinon à la fin du tour (17h, ouverture du samedi, Marché Noir, `/admin lancer_enigme`) : un seul a joué → il gagne le pot par forfait ; personne → remboursement. Fin de saison : remboursement avant le classement. `/admin annuler_tour` restaure tout le plateau au moment du lancer : tout duel ouvert depuis (quels que soient les duellistes) est annulé, chaque duelliste retrouvant son solde d'avant le séquestre ; l'annulation est refusée si un duel a été réglé depuis (`DUEL_RESOLVED`).
 
 ### Objets
 
@@ -114,6 +123,7 @@ Les **`turns` derniers tours** de la saison (5 par défaut, réglable de 0 à 10
 - `doubleBlueRed` (défaut : oui) : cases Bleues et Rouges doublées (+6 / -6 par défaut).
 - `lastPlaceBonus` (défaut : oui, 10 pièces + objet aléatoire) : coup de pouce **unique**, attribué à l'annonce au(x) joueur(s) actif(s) dernier(s) du classement (Étoiles puis pièces ; tous les ex æquo). Les fantômes en sont exclus et il n'y a pas de « dernier » avec moins de 2 joueurs actifs. L'objet standard aléatoire n'est donné que s'il reste une place dans l'inventaire.
 - `blackMarketShop` (défaut : oui) : les objets activés du Marché Noir rejoignent le palier rare des boutiques quotidiennes jusqu'à la fin de la saison. Le dimanche, le Marché Noir reste exclusif.
+- `sameSpaceDuel` (défaut : oui, y compris pour une saison en cours dont la config ne contient pas la clé : à désactiver dans le back-office avant le déploiement si le MJ n'en veut pas) : atterrir sur la case d'un autre joueur actif déclenche un **Duel 1v1** à mise libre (voir « Duels 1v1 »). Les cases Duel passent à la mise `duel.homestretchStake`.
 
 Réglable depuis le back-office (Configuration de saison) ; consultable dans `/documentation`.
 

@@ -374,6 +374,14 @@ export interface HomestretchRules {
   doubleBlueRed: boolean;
   lastPlaceBonus: { enabled: boolean; pieces: number; giveRandomItem: boolean };
   blackMarketShop: boolean;
+  sameSpaceDuel: boolean;
+}
+
+/** Board duels (#74): stakes of the `Duel` space and question count of the 1v1 quiz. */
+export interface DuelRules {
+  defaultStake: number;
+  homestretchStake: number;
+  quizQuestionCount: number;
 }
 
 export interface SeasonConfig {
@@ -408,6 +416,7 @@ export interface SeasonConfig {
     eventConfigs: Record<string, Record<string, unknown>>;
   };
   homestretch: HomestretchRules;
+  duel: DuelRules;
 }
 
 export interface AdminSeasonOptionsResponse {
@@ -595,6 +604,13 @@ export interface QuizPlayState {
     rank: number;
     totalCompleted: number;
     tied: boolean;
+  } | null;
+  /** Board duel only: stakes and outcome for this player. */
+  duel?: {
+    stake: number;
+    pot: number;
+    rivalDone: boolean;
+    outcome: 'pending' | 'won' | 'lost' | 'tie' | 'cancelled';
   } | null;
 }
 

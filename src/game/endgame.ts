@@ -7,6 +7,7 @@ import { clearAllPendingTimers } from '../discord/pending-timers';
 import { archiveSeasonInTransaction } from '../services/history';
 import { revokeMagicLinksInTransaction } from '../services/magic-link';
 import { cancelOpenQuizSessionsInTransaction } from '../services/quiz';
+import { cancelOpenDuelsInTransaction } from '../services/board-duel';
 import { resolveSaturdayState } from '../saturday/event-interface';
 import { isSaturdayEventOpen } from '../services/saturday';
 import { invalidateBoardCache } from '../utils/canvas';
@@ -75,6 +76,8 @@ export async function endSeason(
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau) return { success: false, alreadyEnded: true, playerCount: 0, summary: null, mode: '', seasonNumber: null };
     if (plateau.enigme_status === 'season_ended') return { success: true, alreadyEnded: true, playerCount: 0, summary: null, mode: plateau.game_mode, seasonNumber: null };
+    // Escrowed duel stakes go back to their owners before the final ranking (#74).
+    await cancelOpenDuelsInTransaction(transaction, endedAt, true);
     const players = await Joueur.findAll({ transaction });
     const summary = await getActiveMode(plateau).getEndgame().close(players, plateau, transaction, random);
     const archive = await archiveSeasonInTransaction({ plateau, players, summary, endedAt, client, transaction });

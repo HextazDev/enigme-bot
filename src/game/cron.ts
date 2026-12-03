@@ -32,6 +32,7 @@ import { sendEnigmaMessage } from './enigma-media';
 import { afterGameAction, withGameLock, withScheduledLock } from './transaction';
 import { gameNow } from '../utils/clock';
 import { parisClock, parisDateKey } from '../utils/time';
+import { announceDuelResolutions } from '../gamemodes/mario_party/duel-discord';
 import config = require('../config');
 
 export { getChannel };
@@ -159,6 +160,7 @@ export async function handle17hTransition(client: CronClient, now: Date = gameNo
   const maxTours = cfg.season.maxTours;
   const closeLabel = formatHour(planning.enigma.closeHour);
   const publishLabel = formatHour(planning.enigma.publishHour);
+  await announceDuelResolutions(client, result.duels);
   await announceGhosts(client, result.ghosts, cfg.season.ghostAfterDays);
   if (result.kind === 'enigma') {
     const format = requireEnigmaFormat(result.enigmaType);
@@ -206,6 +208,7 @@ export async function handle17hTransition(client: CronClient, now: Date = gameNo
 export async function handleSaturday10hBets(client: ChannelHost, manual = false, now: Date = gameNow()): Promise<boolean> {
   const result = await saturday.openSaturdayEvent({ now });
   if (!result.opened || !result.eventId || !result.config || !result.state) return false;
+  await announceDuelResolutions(client, result.duels);
   await announceGhosts(client, result.ghosts, result.ghostAfterDays);
   if (result.fallbackAlert) {
     const alert = result.fallbackAlert;
@@ -264,6 +267,7 @@ export async function handleMediaPurge(): Promise<void> {
 export async function handleSunday11hBlackMarket(client: CronClient, manual = false): Promise<boolean> {
   const result = await season.openBlackMarket();
   if (!result.opened) return false;
+  await announceDuelResolutions(client, result.duels);
   if (result.seasonOver) {
     await endSeason(client);
     return true;

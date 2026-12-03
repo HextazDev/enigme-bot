@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Op, Transaction, WhereOptions } from 'sequelize';
 import {
+  BoardDuel,
   Joueur,
   Plateau,
   QUIZ_QUESTION_STATUSES,
@@ -30,6 +31,7 @@ import {
   ResolvedMagicLink,
   revokeMagicLinksInTransaction,
 } from './magic-link';
+import { DuelResolution, resolveDuelForSessionInTransaction } from './board-duel';
 
 export const QUIZ_NETWORK_GRACE_MS = 1000;
 export const QUIZ_MAX_IMPORT_BATCH = 200;
@@ -128,6 +130,28 @@ export interface QuizPlayState {
     answers: QuizPublicAnswer[];
   };
   provisionalStanding?: QuizProvisionalStanding | null;
+  /** Board duel only (#74): stakes and the duel outcome for this player, never the rival's answers. */
+  duel?: QuizDuelView | null;
+}
+
+export interface QuizDuelView {
+  stake: number;
+  pot: number;
+  rivalDone: boolean;
+  outcome: 'pending' | 'won' | 'lost' | 'tie' | 'cancelled';
+}
+
+async function loadDuelView(session: QuizSession, discordId: string, transaction?: Transaction): Promise<QuizDuelView | null> {
+  if (session.context_type !== 'board_duel') return null;
+  const duel = await BoardDuel.findOne({ where: { quiz_session_id: session.id }, transaction });
+  if (!duel) return null;
+  const rivalId = duel.challenger_id === discordId ? duel.opponent_id : duel.challenger_id;
+  const rivalRun = await QuizRun.findOne({ attributes: ['completed'], where: { session_id: session.id, discord_id: rivalId }, transaction });
+  const outcome: QuizDuelView['outcome'] = duel.status === 'open' ? 'pending'
+    : duel.status === 'cancelled' ? 'cancelled'
+      : duel.winner_id === null || duel.winner_id === undefined ? 'tie'
+        : duel.winner_id === discordId ? 'won' : 'lost';
+  return { stake: duel.stake, pot: duel.pot, rivalDone: !!rivalRun?.completed, outcome };
 }
 
 export function isQuizQuestionStatus(value: unknown): value is QuizQuestionStatus {
@@ -561,6 +585,7 @@ async function buildQuizPlayState(
     currentScore: run ? run.score : 0,
   };
 
+  if (session.context_type === 'board_duel') base.duel = await loadDuelView(session, discordId, transaction);
   if (!run || (!run.completed && run.question_started_at === null && run.current_index === 0)) {
     return base;
   }
@@ -634,10 +659,12 @@ export async function getQuizPlayState(
   const sessionId = parseSessionId(magicSession.targetId);
   const session = await QuizSession.findByPk(sessionId);
   if (!session) throw new GameRuleError('NOT_FOUND', 'Session de quiz introuvable.');
-  if (session.status !== 'open') throw new GameRuleError('CLOSED', 'Ce quiz est clôturé.');
   const run = await QuizRun.findOne({
     where: { session_id: session.id, discord_id: magicSession.discordId },
   });
+  // A settled board duel stays readable by a duellist who completed his round (verdict page); actions stay refused.
+  const readableAfterVerdict = session.context_type === 'board_duel' && session.status === 'closed' && !!run?.completed;
+  if (session.status !== 'open' && !readableAfterVerdict) throw new GameRuleError('CLOSED', 'Ce quiz est clôturé.');
   return buildQuizPlayState(session, run, magicSession.discordId, now);
 }
 
@@ -682,7 +709,7 @@ export async function submitQuizAnswer(
   magicSession: ResolvedMagicLink,
   input: { questionIndex?: unknown; choiceIndex: unknown },
   now: Date = gameNow(),
-): Promise<{ feedback: QuizAnswerFeedback; state: QuizPlayState }> {
+): Promise<{ feedback: QuizAnswerFeedback; state: QuizPlayState; duelResolution: DuelResolution | null }> {
   const sessionId = parseSessionId(magicSession.targetId);
 
   let parsedChoice: number | null;
@@ -775,8 +802,13 @@ export async function submitQuizAnswer(
 
     await run.save({ transaction });
 
+    // Board duel (#74): the second completed round settles the pot in this same transaction.
+    const duelResolution = session.context_type === 'board_duel' && run.completed
+      ? await resolveDuelForSessionInTransaction(session.id, transaction, now)
+      : null;
     const nextState = await buildQuizPlayState(session, run, magicSession.discordId, now, transaction);
     return {
+      duelResolution,
       feedback: {
         questionIndex: answerEntry.questionIndex,
         selectedIndex: answerEntry.selectedIndex,

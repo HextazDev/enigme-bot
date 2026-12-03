@@ -2,12 +2,21 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { AdminConfigResponse, BuiltinSeasonPresetId, GamePlanning, HomestretchRules, SeasonConfig } from '@/lib/types';
+import type { AdminConfigResponse, BuiltinSeasonPresetId, DuelRules, GamePlanning, HomestretchRules, SeasonConfig } from '@/lib/types';
 
 // Mirrors of src/domain/season-config.ts (web/ never imports the bot): HOMESTRETCH_MAX_TURNS, the
 // lastPlaceBonus.pieces bound and homestretchThreshold(). Keep them in step; the bot validates on save anyway.
 const HOMESTRETCH_MAX_TURNS = 10;
 const HOMESTRETCH_MAX_BONUS_PIECES = 1000;
+// Mirrors of DUEL_MAX_STAKE and DUEL_QUIZ_MIN/MAX_QUESTIONS.
+const DUEL_MAX_STAKE = 1000;
+const DUEL_QUIZ_MIN_QUESTIONS = 3;
+const DUEL_QUIZ_MAX_QUESTIONS = 15;
+const DUEL_FIELDS: ReadonlyArray<readonly [keyof DuelRules, string, string, number, number, string]> = [
+  ['defaultStake', 'Mise d’une case Duel', 'Plafonnée au solde du moins riche des deux', 1, DUEL_MAX_STAKE, 'pièces'],
+  ['homestretchStake', 'Mise en Dernière Ligne Droite', 'Remplace la mise des cases Duel pendant la Dernière Ligne Droite', 1, DUEL_MAX_STAKE, 'pièces'],
+  ['quizQuestionCount', 'Questions du Quiz 1v1', 'Repli en duel de dés si la banque QCM est trop petite', DUEL_QUIZ_MIN_QUESTIONS, DUEL_QUIZ_MAX_QUESTIONS, 'quest.'],
+];
 
 /** First turn of the Dernière Ligne Droite, capped to the season length; null when disabled (`turns: 0`). */
 function homestretchThreshold(turns: number, maxTours: number): number | null {
@@ -83,6 +92,16 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
     setCfg(prev => {
       const next = structuredClone(prev);
       next.events[key] = !next.events[key];
+      next.preset = 'custom';
+      return next;
+    });
+    setDirty(true);
+  }
+
+  function updateDuel(key: keyof DuelRules, value: number) {
+    setCfg(prev => {
+      const next = structuredClone(prev);
+      next.duel = { ...next.duel, [key]: value };
       next.preset = 'custom';
       return next;
     });
@@ -352,6 +371,7 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
             {([
               ['doubleBlueRed', 'Bleues & Rouges ×2', `+${cfg.economy.blueCoins * 2} / -${cfg.economy.redCoins * 2} pièces`],
               ['blackMarketShop', 'Marché Noir en boutique', 'Objets exclusifs ajoutés aux boutiques quotidiennes'],
+              ['sameSpaceDuel', 'Duel sur la même case', 'Atterrir sur la case d’un autre joueur déclenche un Duel 1v1 à mise libre'],
             ] as const).map(([key, label, desc]) => (
               <div key={key} className="flex items-center justify-between gap-3 border-b border-[#1A202C] py-2.5">
                 <div>
@@ -404,6 +424,34 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
                 onToggle={() => updateHomestretch(h => ({ ...h, lastPlaceBonus: { ...h.lastPlaceBonus, giveRandomItem: !h.lastPlaceBonus.giveRandomItem } }))}
               />
             </div>
+          </div>
+
+          {/* Duels 1v1 */}
+          <div className="card-surface flex flex-col gap-1 p-5">
+            <h2 className="m-0 mb-2 text-[15px] font-semibold">Duels 1v1</h2>
+            {DUEL_FIELDS.map(([key, label, desc, min, max, unit], index) => (
+              <div key={key} className={`flex items-center justify-between gap-3 py-2.5 ${index < DUEL_FIELDS.length - 1 ? 'border-b border-[#1A202C]' : ''}`}>
+                <div>
+                  <div className="text-[14px] font-semibold">{label}</div>
+                  <div className="text-[12px] text-[#8A94A8]">{desc}</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={min}
+                    max={max}
+                    aria-label={label}
+                    value={cfg.duel[key]}
+                    onChange={e => {
+                      const n = Number(e.target.value);
+                      if (Number.isFinite(n)) updateDuel(key, Math.min(max, Math.max(min, Math.trunc(n))));
+                    }}
+                    className="font-display h-10 w-18 rounded-[10px] border border-[#2E3849] bg-[#0A0D14] text-center text-[20px] font-bold text-[#E8ECF4]"
+                  />
+                  <span className="w-11 text-[12px] text-[#8A94A8]">{unit}</span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 

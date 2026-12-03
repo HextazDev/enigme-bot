@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { GameRuleError, JsonObject } from '../../domain/types';
+import { GameRuleError, JsonObject, Random, at } from '../../domain/types';
 import { formatSaturdayReward, SaturdayReward, validateSaturdayReward } from '../event-interface';
 
 export interface QuizDuelConfig extends JsonObject {
@@ -82,6 +82,16 @@ export function quizChoicePermutation(seed: string | null, questionIndex: number
     order[j] = tmp;
   }
   return order;
+}
+
+/** Uniform draw of `count` question ids (Fisher-Yates on a copy). */
+export function pickQuestionIds(poolIds: readonly number[], count: number, random: Random): number[] {
+  const copy = [...poolIds];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [at(copy, j), at(copy, i)];
+  }
+  return copy.slice(0, count);
 }
 
 const CONFIG_KEYS = new Set([
