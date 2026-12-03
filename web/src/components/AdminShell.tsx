@@ -12,11 +12,12 @@ import {
   FlagIcon,
   ListIcon,
   LogoutIcon,
+  PlayIcon,
   PlusIcon,
   SlidersIcon,
 } from './Icons';
 
-export type AdminNavKey = 'supervision' | 'enigmes' | 'quiz' | 'config' | 'samedi' | 'concepteur' | 'nouvelle';
+export type AdminNavKey = 'supervision' | 'enigmes' | 'quiz' | 'config' | 'samedi' | 'concepteur' | 'nouvelle' | 'saison';
 
 export function AdminShell({
   user,
@@ -38,6 +39,7 @@ export function AdminShell({
     { key: 'quiz' as const, href: '/admin/quiz', label: 'Banque QCM', short: 'QCM', icon: ListIcon },
     { key: 'config' as const, href: '/admin/config', label: 'Configuration de saison', short: 'Saison', icon: SlidersIcon },
     { key: 'samedi' as const, href: '/admin/samedi', label: 'Événements du samedi', short: 'Samedi', icon: FlagIcon },
+    { key: 'saison' as const, href: '/admin/saison', label: 'Nouvelle saison', short: 'Lancer', icon: PlayIcon },
   ];
 
   // Concepteur strictly never sees MJ screens (hidden, never greyed out — DESIGN.md §5)

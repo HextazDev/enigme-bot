@@ -3,6 +3,8 @@ import type {
   AdminEnigmasListResponse,
   AdminQuizQuestionsResponse,
   AdminSaturdayResponse,
+  AdminSeasonOptionsResponse,
+  AdminSeasonStartResponse,
   AdminSupervisionResponse,
   BankEnigmaRecord,
   HallOfFameResponse,
@@ -211,6 +213,54 @@ export async function postAdminEndSeason(actorId: string) {
     actorId,
     body: {},
   });
+}
+
+export interface AdminSeasonStartInput {
+  modeId: string;
+  variantId: string;
+  mapId: string;
+  presetId: string;
+}
+
+export async function fetchAdminSeasonOptions(actorId: string): Promise<AdminSeasonOptionsResponse> {
+  return botRequest<AdminSeasonOptionsResponse>('/internal/admin/season/options', { actorId });
+}
+
+export async function postAdminSeasonStart(actorId: string, input: AdminSeasonStartInput): Promise<AdminSeasonStartResponse> {
+  return botRequest<AdminSeasonStartResponse>('/internal/admin/season/start', {
+    method: 'POST',
+    actorId,
+    body: input,
+  });
+}
+
+/** Raw base image of a registered map (MJ only, ids validated against the bot registry). */
+export async function fetchAdminSeasonMapImage(
+  actorId: string,
+  modeId: string,
+  mapId: string,
+): Promise<{ contentType: string; buffer: ArrayBuffer }> {
+  const { baseUrl, secret } = getBotConfig();
+  let response: Response;
+  try {
+    response = await fetch(
+      `${baseUrl}/internal/admin/season/maps/${encodeURIComponent(modeId)}/${encodeURIComponent(mapId)}/image`,
+      {
+        headers: { Authorization: `Bearer ${secret}`, 'X-Actor-Id': actorId },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+  } catch {
+    throw new BotOfflineError();
+  }
+  if (!response.ok) {
+    throw new BotApiError(response.status, 'MAP_IMAGE_ERROR', 'Aperçu de map indisponible.');
+  }
+  return {
+    contentType: response.headers.get('content-type') || 'image/png',
+    buffer: await response.arrayBuffer(),
+  };
 }
 
 export async function fetchAdminQuizQuestions(actorId: string): Promise<AdminQuizQuestionsResponse> {
