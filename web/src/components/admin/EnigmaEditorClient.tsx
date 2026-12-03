@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { BankEnigmaRecord, EnigmaStatus, WebRole } from '@/lib/types';
 import { BrandMark } from '../BrandLogo';
 import { ChevronLeftIcon, CloseIcon, LockIcon } from '../Icons';
+import { EnigmaMediaField, mediaDraftFromPayload, mediaPayloadFromDraft } from './EnigmaMediaField';
 
 const DEFAULT_MOTUS_REWARDS = [10, 10, 7, 7, 4, 2];
 
@@ -32,10 +33,13 @@ export function EnigmaEditorClient({
   role,
   existing,
   defaultDate,
+  maxImageSizeLabel,
 }: {
   role: WebRole;
   existing?: BankEnigmaRecord;
   defaultDate?: string;
+  /** Upload limit label computed server-side from MEDIA_MAX_IMAGE_BYTES (e.g. "5 Mo"). */
+  maxImageSizeLabel: string;
 }) {
   const router = useRouter();
   const isMj = role === 'mj';
@@ -54,6 +58,7 @@ export function EnigmaEditorClient({
   const [indice2, setIndice2] = useState(initialIndices[1] ?? '');
   const [indice3, setIndice3] = useState(initialIndices[2] ?? '');
   const [autoValidate, setAutoValidate] = useState(Boolean(existing?.payload?.autoValidate ?? true));
+  const [mediaDraft, setMediaDraft] = useState(() => mediaDraftFromPayload(existing?.payload?.media));
   const [reponsePrincipale, setReponsePrincipale] = useState(existing?.reponse_principale ?? '');
   const [synonyms, setSynonyms] = useState<string[]>(existing?.synonymes_acceptes ?? []);
   const [synInput, setSynInput] = useState('');
@@ -107,6 +112,12 @@ export function EnigmaEditorClient({
     setBusy(true);
     setErrorMsg(null);
     const effectiveStatus = isMj ? targetStatus : (targetStatus === 'en_stock' ? 'en_stock' : 'brouillon');
+    const media = isMotus ? { ok: true as const, media: null } : mediaPayloadFromDraft(mediaDraft);
+    if (!media.ok) {
+      setErrorMsg(media.error);
+      setBusy(false);
+      return;
+    }
     const body = isMotus
       ? {
           titre,
@@ -129,6 +140,7 @@ export function EnigmaEditorClient({
             enonce,
             indices: [indice1.trim() || null, indice2.trim() || null, indice3.trim() || null],
             autoValidate,
+            ...(media.media ? { media: media.media } : {}),
           },
           reponse_principale: reponsePrincipale,
           synonymes_acceptes: synonyms,
@@ -462,6 +474,14 @@ export function EnigmaEditorClient({
                     </div>
                   ))}
                 </div>
+
+                <EnigmaMediaField
+                  value={mediaDraft}
+                  onChange={setMediaDraft}
+                  readOnly={readOnly}
+                  hintLabels={['indice 1', 'indice 2', 'indice 3']}
+                  maxSizeLabel={maxImageSizeLabel}
+                />
 
                 <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[#1A202C] bg-[#0D1119] px-4 py-3">
                   <div>

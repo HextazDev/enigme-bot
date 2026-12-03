@@ -31,6 +31,8 @@ npm run db:backup -- /chemin/backup.sqlite
 
 La commande utilise `VACUUM INTO`, puis `PRAGMA integrity_check` sur la copie. Elle refuse d'écraser un fichier existant. Une sauvegarde n'est pas une simple copie à chaud du fichier principal SQLite : des écritures peuvent se trouver dans le WAL. Protéger les sauvegardes comme les données du bot ; elles contiennent notamment les réponses d'énigmes.
 
+Les images d'énigmes (#66) ne sont **pas** dans SQLite : elles vivent sous `DATA_DIR/uploads/images/`. Sauvegarder ce dossier avec la base (même moment, mêmes protections : il contient notamment les images originales secrètes des silhouettes). Un fichier absent au moment de publier n'empêche pas la publication (le message part sans lui, avec une alerte MJ).
+
 ## Migrer une base existante
 
 1. Arrêter le conteneur du bot et conserver une sauvegarde vérifiée.
@@ -73,5 +75,5 @@ Le test `backup.test.js` vérifie sauvegarde et relecture indépendante. Un exer
     --env-file web/.env \
     enigme-bot-web
   ```
-* **Variables requises** : `BOT_API_PORT` / `BOT_API_HOST=0.0.0.0` / `BOT_API_SECRET` / `WEB_PUBLIC_URL` côté bot ; `WEB_PUBLIC_URL`, `BOT_API_URL`, `BOT_API_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `NEXTAUTH_SECRET` côté WebApp (voir `web/.env.example`). Déclarer `<WEB_PUBLIC_URL>/api/auth/callback/discord` dans le Discord Developer Portal (onglet OAuth2).
+* **Variables requises** : `BOT_API_PORT` / `BOT_API_HOST=0.0.0.0` / `BOT_API_SECRET` / `WEB_PUBLIC_URL` côté bot ; `WEB_PUBLIC_URL`, `BOT_API_URL`, `BOT_API_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `NEXTAUTH_SECRET` côté WebApp (voir `web/.env.example`). `MEDIA_MAX_IMAGE_BYTES` (optionnel, 5 Mo par défaut) se règle à la même valeur des deux côtés : la WebApp l'utilise comme limite d'entrée et pour l'affichage, le bot la revérifie. Déclarer `<WEB_PUBLIC_URL>/api/auth/callback/discord` dans le Discord Developer Portal (onglet OAuth2).
 

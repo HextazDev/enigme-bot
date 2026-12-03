@@ -30,6 +30,7 @@ import { endSeason } from '../../game/endgame';
 import { getLockedUser } from '../../game/transaction';
 import * as adminService from '../../services/admin';
 import * as enigmaService from '../../services/enigma';
+import * as mediaService from '../../services/media';
 import { listSeasonArchives } from '../../services/history';
 import * as quizService from '../../services/quiz';
 import * as saturdayService from '../../services/saturday';
@@ -390,6 +391,7 @@ export async function handleAdminCreateEnigma(actor: AdminActor, body: Record<st
     date_programmee: actor.role === 'concepteur' ? null : dateRaw,
     statut: (statutRaw ?? (actor.role === 'concepteur' ? 'brouillon' : (dateRaw ? 'planifiee' : 'en_stock'))) as EnigmaStatus,
     auteur_id: actor.role === 'concepteur' ? actor.discordId : (typeof body.auteur_id === 'string' ? body.auteur_id : actor.discordId),
+    mediaActor: { role: actor.role, discordId: actor.discordId },
   });
 
   return {
@@ -422,6 +424,31 @@ export async function handleAdminUpdateEnigma(actor: AdminActor, id: number, bod
       : {}),
     ...(body.statut !== undefined ? { statut: body.statut as EnigmaStatus } : {}),
   }, actor);
+}
+
+/** Upload an enigma image (MJ or Concepteur). Returns only the opaque id, never a path. */
+export async function handleAdminUploadMedia(actor: AdminActor, data: Buffer) {
+  assertStaff(actor);
+  const stored = await mediaService.storeImage(data, actor.discordId);
+  return { id: stored.id, mime: stored.mime, size: stored.size };
+}
+
+/**
+ * Back-office preview of an uploaded image: the MJ sees every file, a Concepteur their own uploads
+ * and the media attached to their own proposals. Unknown, foreign or invalid ids all answer 404 (no existence oracle).
+ */
+export async function handleAdminGetMedia(actor: AdminActor, id: string) {
+  assertStaff(actor);
+  const loaded = await mediaService.readMedia(id);
+  const visible = loaded !== null && (
+    actor.role !== 'concepteur'
+    || loaded.record.uploaded_by === actor.discordId
+    || await enigmaService.isMediaAttachedToAuthoredEnigma(id, actor.discordId)
+  );
+  if (!loaded || !visible) {
+    throw new HttpApiError(404, 'NOT_FOUND', 'Média introuvable.');
+  }
+  return { contentType: loaded.mime, data: loaded.data };
 }
 
 export async function handleAdminDeleteEnigma(actor: AdminActor, id: number) {

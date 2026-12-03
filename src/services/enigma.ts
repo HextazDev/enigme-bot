@@ -16,6 +16,9 @@ import { GameRuleError, JsonObject, MarioBonusDie } from '../domain/types';
 import {
   EnigmaCloseAttempt,
   EnigmaConfigOverride,
+  EnigmaFormat,
+  EnigmaMediaPlan,
+  EnigmaMediaStage,
   EnigmaStatus,
   validateConfigOverride,
   validateDateProgrammee,
@@ -26,6 +29,7 @@ import { motusFormat } from '../enigmas/formats/motus';
 import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
 import { revokeMagicLinksInTransaction } from './magic-link';
+import { assertMediaReferences } from './media';
 import { gameNow } from '../utils/clock';
 import { parisDateKey } from '../utils/time';
 import config = require('../config');
@@ -483,6 +487,47 @@ export async function rollbackFailedGuess(userId: string, coinGranted: boolean, 
   }), true);
 }
 
+/**
+ * Media plan of a stored enigma for a stage. The payload is re-validated; a corrupted payload
+ * never blocks the (text) publication: it is logged and published without media.
+ */
+export function enigmaMediaPlan(
+  format: EnigmaFormat<JsonObject>,
+  rawPayload: unknown,
+  stage: EnigmaMediaStage,
+): EnigmaMediaPlan | null {
+  if (!format.mediaPlan) return null;
+  try {
+    return format.mediaPlan(format.validatePayload(rawPayload), stage);
+  } catch (error) {
+    console.warn(`[WARN] Payload d'énigme invalide, publication (${stage}) sans média :`, error);
+    return null;
+  }
+}
+
+function payloadMediaIds(format: EnigmaFormat<JsonObject>, rawPayload: unknown): string[] {
+  if (!format.mediaReferences) return [];
+  try {
+    return format.mediaReferences(format.validatePayload(rawPayload)).map(ref => ref.id);
+  } catch (error) {
+    // A previous payload that no longer validates grants no "already attached" media.
+    console.warn('[WARN] Payload précédent invalide : aucun média considéré comme déjà joint.', error);
+    return [];
+  }
+}
+
+/**
+ * Whether a media file is referenced by an enigma authored by `authorId` (back-office preview:
+ * a Concepteur must see the image the MJ attached to their own proposal).
+ */
+export async function isMediaAttachedToAuthoredEnigma(mediaId: string, authorId: string): Promise<boolean> {
+  const rows = await Enigme.findAll({ where: { auteur_id: authorId } });
+  return rows.some(row => {
+    const format = getEnigmaFormat(row.type);
+    return format ? payloadMediaIds(format, row.payload).includes(mediaId) : false;
+  });
+}
+
 export interface BankEnigmaInput {
   titre: string;
   type?: string;
@@ -493,6 +538,8 @@ export interface BankEnigmaInput {
   date_programmee?: string | null;
   statut?: EnigmaStatus;
   auteur_id?: string | null;
+  /** Who attaches the payload media (Concepteurs may only reference their own uploads). */
+  mediaActor?: EnigmaMutationActor | null;
 }
 
 /** Add a new enigma into the polymorphic bank under the MJ lock. */
@@ -517,17 +564,20 @@ export async function addEnigmaToBank(input: BankEnigmaInput): Promise<Enigme> {
   const synonyms = validateSynonyms(input.synonymes_acceptes ?? [], false);
   const configOverride = validateConfigOverride(input.config_override ?? null, false);
 
-  return withGameLock('mj', () => sequelize.transaction(async transaction => Enigme.create({
-    titre: titre.slice(0, 120),
-    type,
-    payload,
-    reponse_principale: reponsePrincipale,
-    synonymes_acceptes: synonyms,
-    config_override: configOverride,
-    date_programmee: dateProgrammee,
-    statut,
-    auteur_id: input.auteur_id ?? null,
-  }, { transaction })));
+  return withGameLock('mj', () => sequelize.transaction(async transaction => {
+    await assertMediaReferences(format.mediaReferences?.(payload) ?? [], { actor: input.mediaActor ?? null, transaction });
+    return Enigme.create({
+      titre: titre.slice(0, 120),
+      type,
+      payload,
+      reponse_principale: reponsePrincipale,
+      synonymes_acceptes: synonyms,
+      config_override: configOverride,
+      date_programmee: dateProgrammee,
+      statut,
+      auteur_id: input.auteur_id ?? null,
+    }, { transaction });
+  }));
 }
 
 export interface EnigmaMutationActor {
@@ -764,6 +814,12 @@ export async function updateBankEnigma(
     const nextPayload = patch.payload !== undefined
       ? format.validatePayload(patch.payload)
       : format.validatePayload(row.payload);
+    const previousFormat = getEnigmaFormat(row.type);
+    await assertMediaReferences(format.mediaReferences?.(nextPayload) ?? [], {
+      actor: actor ?? null,
+      alreadyAttached: previousFormat ? payloadMediaIds(previousFormat, row.payload) : [],
+      transaction,
+    });
 
     const nextTitre = patch.titre !== undefined ? patch.titre.trim() : row.titre;
     const rawNextAnswer = patch.reponse_principale !== undefined ? patch.reponse_principale.trim() : row.reponse_principale;

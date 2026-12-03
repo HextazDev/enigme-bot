@@ -10,8 +10,8 @@ import {
 } from '../domain/schedule';
 import { resolveSeasonConfig } from '../domain/season-config';
 import { Random, pick } from '../domain/types';
-import { EnigmaConfigOverride } from '../enigmas/format-interface';
-import { requireEnigmaFormat } from '../enigmas/registry';
+import { EnigmaConfigOverride, EnigmaMediaPlan } from '../enigmas/format-interface';
+import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
 import { applyGhostRules } from '../game/ghosts';
 import { withGameLock } from '../game/transaction';
 import { YOSHI_RUNNERS, isYoshiBetsCloseSummary } from '../saturday/events/yoshi-race';
@@ -24,7 +24,7 @@ import {
   openSaturdayEvent,
   placeYoshiBet,
 } from './saturday';
-import { countAvailableBankEnigmas, resolveEffectiveRewards } from './enigma';
+import { countAvailableBankEnigmas, enigmaMediaPlan, resolveEffectiveRewards } from './enigma';
 import { gameNow } from '../utils/clock';
 import { parisDateKey, parisTodayAt } from '../utils/time';
 import config = require('../config');
@@ -327,16 +327,25 @@ export async function claimHint(index: 1 | 2 | 3): Promise<string | null> {
   return (await claimHintDetails(index))?.text ?? null;
 }
 
-/** Claim an unpublished hint together with the active planning so the announcement uses the configured hint hour. */
-export async function claimHintDetails(index: 1 | 2 | 3): Promise<{ text: string; planning: GamePlanning } | null> {
+/**
+ * Claim an unpublished hint together with the active planning so the announcement uses the configured hint hour.
+ * A hint is publishable when it has a text OR reveals a new media (e.g. one more image of the "4 images" grid).
+ */
+export async function claimHintDetails(index: 1 | 2 | 3): Promise<{ text: string | null; planning: GamePlanning; media: EnigmaMediaPlan | null } | null> {
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
-    if (!plateau || plateau.enigme_status !== 'active') return null;
-    const text = plateau[`enigme_indice${index}`];
-    if (!text || plateau[`indice${index}_publie`]) return null;
+    if (!plateau || plateau.enigme_status !== 'active' || plateau[`indice${index}_publie`]) return null;
+    const text = plateau[`enigme_indice${index}`] || null;
+    let media: EnigmaMediaPlan | null = null;
+    if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
+      const enigme = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
+      const format = enigme ? getEnigmaFormat(enigme.type) : null;
+      if (enigme && format) media = enigmaMediaPlan(format, enigme.payload, `hint${index}`);
+    }
+    if (!text && !media) return null;
     plateau[`indice${index}_publie`] = true;
     await plateau.save({ transaction });
-    return { text, planning: resolvePlanning(plateau) };
+    return { text, planning: resolvePlanning(plateau), media };
   });
 }
 

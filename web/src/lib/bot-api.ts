@@ -234,6 +234,72 @@ export async function postAdminSeasonStart(actorId: string, input: AdminSeasonSt
   });
 }
 
+export interface AdminMediaUploadResponse {
+  id: string;
+  mime: 'image/png' | 'image/jpeg' | 'image/webp';
+  size: number;
+}
+
+/** Forward an enigma image as a raw binary body (the bot checks magic bytes, size and RBAC). */
+export async function uploadAdminMedia(actorId: string, data: ArrayBuffer): Promise<AdminMediaUploadResponse> {
+  const { baseUrl, secret } = getBotConfig();
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/internal/admin/media`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        'X-Actor-Id': actorId,
+        'Content-Type': 'application/octet-stream',
+        Accept: 'application/json',
+      },
+      body: data,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new BotOfflineError();
+  }
+  const text = await response.text();
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    parsed = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) {
+    const code = typeof parsed?.error === 'string' ? parsed.error : `HTTP_${response.status}`;
+    const message = typeof parsed?.message === 'string' ? parsed.message : "Envoi de l'image impossible.";
+    throw new BotApiError(response.status, code, message);
+  }
+  return parsed as unknown as AdminMediaUploadResponse;
+}
+
+/** Back-office preview of an uploaded image (MJ: all files, Concepteur: own uploads only). */
+export async function fetchAdminMediaRaw(
+  actorId: string,
+  id: string,
+): Promise<{ contentType: string; buffer: ArrayBuffer }> {
+  const { baseUrl, secret } = getBotConfig();
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/internal/admin/media/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${secret}`, 'X-Actor-Id': actorId },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    throw new BotOfflineError();
+  }
+  if (!response.ok) {
+    throw new BotApiError(response.status, 'MEDIA_UNAVAILABLE', 'Aperçu indisponible.');
+  }
+  return {
+    contentType: response.headers.get('content-type') || 'application/octet-stream',
+    buffer: await response.arrayBuffer(),
+  };
+}
+
 /** Raw base image of a registered map (MJ only, ids validated against the bot registry). */
 export async function fetchAdminSeasonMapImage(
   actorId: string,

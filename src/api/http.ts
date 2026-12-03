@@ -43,6 +43,28 @@ export async function readJsonBody(req: IncomingMessage, maxBytes = MAX_JSON_BOD
   return parsed as Record<string, unknown>;
 }
 
+/**
+ * Read a raw binary body with a hard size cap (checked on Content-Length first, then while streaming).
+ * Exceeding the cap answers 413 before buffering the rest of an oversized upload.
+ */
+export async function readRawBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new HttpApiError(413, 'MEDIA_TOO_LARGE', `Fichier trop volumineux (max ${Math.floor(maxBytes / 1024)} Ko).`);
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new HttpApiError(413, 'MEDIA_TOO_LARGE', `Fichier trop volumineux (max ${Math.floor(maxBytes / 1024)} Ko).`);
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** Strip leading decorative emojis from Discord labels for clean WebApp typography. */
 export function stripLeadingEmoji(label: string): string {
   return label.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || label;
@@ -74,6 +96,8 @@ function statusForGameRule(code: string): number {
   if (code === 'NOT_FOUND' || code === 'PLAYER_MISSING' || code === 'NO_BOARD') return 404;
   if (code === 'ACTIVE' || code === 'BETS_OPEN' || code === 'SEASON_ACTIVE' || code === 'CLOSED' || code === 'ALREADY' || code === 'IN_USE') return 409;
   if (code === 'FORBIDDEN' || code === 'DEV_ONLY') return 403;
+  if (code === 'MEDIA_TOO_LARGE') return 413;
+  if (code === 'MEDIA_TYPE') return 415;
   return 400;
 }
 

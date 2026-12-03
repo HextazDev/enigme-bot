@@ -66,6 +66,26 @@ export interface EnigmaBoardMirror {
   hints: [string | null, string | null, string | null];
 }
 
+/** Opaque media id: lowercase UUID v4, as produced by crypto.randomUUID(). */
+export const ENIGMA_MEDIA_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** Moment of the enigma day where media may be attached to a Discord message. */
+export type EnigmaMediaStage = 'publish' | 'hint1' | 'hint2' | 'hint3' | 'close';
+
+/**
+ * Declarative media attachment for one stage. Names are neutral attachment base names
+ * (the extension is added from the stored MIME type); opaque media ids never reach players.
+ */
+export type EnigmaMediaPlan =
+  | { kind: 'files'; images: readonly { id: string; name: string }[] }
+  | { kind: 'grid'; imageIds: readonly string[]; revealed: number; name: string };
+
+/** A media file referenced by a payload; `requiresDecoding` = the bot must decode it server-side (grid). */
+export interface EnigmaMediaReference {
+  id: string;
+  requiresDecoding: boolean;
+}
+
 export interface EnigmaFormat<TPayload extends JsonObject = JsonObject> {
   readonly id: string;
   readonly label: string;
@@ -81,6 +101,10 @@ export interface EnigmaFormat<TPayload extends JsonObject = JsonObject> {
     enigma: { payload: TPayload; reponse_principale: string; synonymes_acceptes: readonly string[] },
   ): GuessEvaluation;
   extractMirror?(payload: TPayload): EnigmaBoardMirror;
+  /** Media to attach at a given stage (hint stages return null unless the hint reveals something new). */
+  mediaPlan?(payload: TPayload, stage: EnigmaMediaStage): EnigmaMediaPlan | null;
+  /** Every media file referenced by the payload, checked against the media registry on save. */
+  mediaReferences?(payload: TPayload): EnigmaMediaReference[];
 }
 
 const CONFIG_OVERRIDE_KEYS = new Set(['enigmaRewards']);

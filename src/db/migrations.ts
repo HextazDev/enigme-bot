@@ -242,6 +242,21 @@ const migrations = [
     await db.query('CREATE UNIQUE INDEX IF NOT EXISTS enigma_attempts_enigme_player ON enigma_attempts (enigme_id, discord_id)', { transaction });
     await db.query('CREATE INDEX IF NOT EXISTS enigma_attempts_enigme_id ON enigma_attempts (enigme_id)', { transaction });
   } },
+  { name: '016-enigma-media', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const existing = await qi.showAllTables({ transaction });
+    if (!existing.includes('enigma_media')) {
+      await qi.createTable('enigma_media', {
+        id: { type: DataTypes.STRING(36), primaryKey: true, allowNull: false },
+        kind: { type: DataTypes.STRING, allowNull: false },
+        mime: { type: DataTypes.STRING, allowNull: false },
+        size: { type: DataTypes.INTEGER, allowNull: false },
+        uploaded_by: { type: DataTypes.STRING, allowNull: false },
+        created_at: { type: DataTypes.DATE, allowNull: false },
+      }, { transaction });
+    }
+    await db.query('CREATE INDEX IF NOT EXISTS enigma_media_uploaded_by ON enigma_media (uploaded_by)', { transaction });
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {
