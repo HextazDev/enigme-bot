@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from '@/lib/auth';
-import { fetchAdminSeasonOptions } from '@/lib/bot-api';
+import { BotApiError, BotOfflineError, fetchAdminSeasonOptions } from '@/lib/bot-api';
 import { AdminShell } from '@/components/AdminShell';
 import { BotOfflineScreen } from '@/components/StatusScreens';
 import { NewSeasonClient } from '@/components/admin/NewSeasonClient';
@@ -15,8 +15,11 @@ export default async function AdminNewSeasonPage() {
   let data;
   try {
     data = await fetchAdminSeasonOptions(session.discordId);
-  } catch {
-    return <BotOfflineScreen />;
+  } catch (error) {
+    // Only an unreachable bot is "offline": a refused role goes back to login, any other failure surfaces as a real error.
+    if (error instanceof BotOfflineError) return <BotOfflineScreen />;
+    if (error instanceof BotApiError && (error.status === 401 || error.status === 403)) redirect('/admin/login');
+    throw error;
   }
 
   return (

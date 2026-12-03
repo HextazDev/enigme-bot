@@ -26,6 +26,7 @@ flowchart TD
 | Frontière Discord | `discord/interaction.ts` | MJ uniquement pour `/admin`, `/dev`, `admin_*`, `reponse_*`, `modal_programmer_enigme` ; propriétaire du composant ; accusé de réception avant tout traitement ; verrou global ; `GameRuleError` → message éphémère sans `[ERROR]` ; 10062/40060 → `[TIMEOUT]`. | Logique métier. |
 | Routage / présentation | `discord/router.ts`, `commands/*.ts`, `gamemodes/*/discord.ts`, `discord/admin-interactions.ts` | Lire l'interaction, appeler un service, construire messages et composants, publier **après** validation SQL. | Écrire en base directement. |
 | Services transactionnels | `gamemodes/*/turn.ts`, `services/*.ts`, `game/endgame.ts` | Relire l'état, valider (`GameRuleError`), écrire dans **une** transaction sous `withGameLock`. | Appeler Discord. |
+| Séquences orchestrées | `game/*.ts` (`season-launch.ts`, `cron.ts`, `endgame.ts`, `enigma.ts`) | Enchaîner un service transactionnel puis, **après** commit, les effets Discord (`discord/channels.ts`, `discord/pending-timers.ts`) ; `season-launch.ts` est la séquence unique partagée par `/admin start` et l'API interne. | Écrire en base hors d'un service ; être importées par `services/` (qui n'importent jamais `src/discord/`). |
 | Règles pures | `gamemodes/mario_party/rules.ts`, `ile_defis/turn.ts#walk`, `landing.ts`, `shop.ts` | Dés, marche case par case, effets, boutique. Aléatoire injecté (`Random`). | Accès réseau. |
 | Persistance | `db/models.ts`, `db/migrations.ts` | Modèles Sequelize, migrations versionnées. | `sync({ alter })`. |
 

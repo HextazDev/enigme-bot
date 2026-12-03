@@ -118,6 +118,9 @@ export function NewSeasonClient({ initial }: { initial: AdminSeasonOptionsRespon
   const variant = mode?.variants.find(v => v.id === draft.variantId);
   const preset = presets.find(p => p.id === draft.presetId);
   const locked = initial.season.active || lockedByServer;
+  const seasonProgress = initial.season.maxTours === null
+    ? `tour ${initial.season.tour}`
+    : `tour ${initial.season.tour}/${initial.season.maxTours}`;
   const lastStep = draft.step === STEP_LABELS.length - 1;
   const canLaunch = !locked && !busy && Boolean(mode && map && variant && preset);
 
@@ -146,10 +149,11 @@ export function NewSeasonClient({ initial }: { initial: AdminSeasonOptionsRespon
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ modeId: mode.id, variantId: variant.id, mapId: map.id, presetId: preset.id }),
       });
-      const data = (await res.json()) as AdminSeasonStartResponse & { error?: string; message?: string };
+      // A proxy error page (502/504) is not JSON: keep a readable message instead of a SyntaxError.
+      const data = (await res.json().catch(() => ({}))) as AdminSeasonStartResponse & { error?: string; message?: string };
       if (!res.ok) {
         if (data.error === 'SEASON_ACTIVE') setLockedByServer(true);
-        throw new Error(data.message || 'Impossible de lancer la saison.');
+        throw new Error(data.message || `Impossible de lancer la saison (HTTP ${res.status}).`);
       }
       try {
         window.sessionStorage.removeItem(STORAGE_KEY);
@@ -231,7 +235,7 @@ export function NewSeasonClient({ initial }: { initial: AdminSeasonOptionsRespon
           <LockIcon size={18} className="mt-0.5 flex-none" />
           <span>
             {initial.season.active
-              ? `Saison en cours (tour ${initial.season.tour}/${initial.season.maxTours}) : tu peux préparer la suivante, le lancement se débloque à sa fin.`
+              ? `Saison en cours (${seasonProgress}) : tu peux préparer la suivante, le lancement se débloque à sa fin.`
               : 'Une saison vient d’être lancée ailleurs : le lancement est verrouillé.'}{' '}
             <Link href="/admin">Aller à la Supervision</Link>
           </span>
@@ -346,7 +350,7 @@ export function NewSeasonClient({ initial }: { initial: AdminSeasonOptionsRespon
               <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold text-[#F4C152]"><LockIcon size={16} /> Lancement verrouillé</h2>
               <p className="m-0 text-[13px] leading-relaxed text-[#A3ADBF]">
                 {initial.season.active
-                  ? `Une saison est en cours (tour ${initial.season.tour}/${initial.season.maxTours}). On ne change ni de mode ni de map pendant une saison.`
+                  ? `Une saison est en cours (${seasonProgress}). On ne change ni de mode ni de map pendant une saison.`
                   : 'Une saison a été lancée entre-temps. On ne change ni de mode ni de map pendant une saison.'}
               </p>
               <p className="m-0 text-[13px] leading-relaxed text-[#A3ADBF]">

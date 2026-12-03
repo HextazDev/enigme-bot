@@ -617,11 +617,11 @@ test('WEB-01: ile_defis on Sunday never reports black_market moment and derives 
   }
 });
 
-async function withSeasonServer(client, run) {
+async function withSeasonServer(client, run, now = () => new Date('2026-12-02T17:15:00.000Z')) {
   const seasonServer = createInternalApiServer({
     secret: API_SECRET,
     client,
-    now: () => new Date('2026-12-02T17:15:00.000Z'),
+    now,
   });
   await new Promise(resolve => seasonServer.listen(0, '127.0.0.1', resolve));
   const port = seasonServer.address().port;
@@ -697,6 +697,20 @@ test('ADM-07: GET /internal/admin/season/options lists registry modes, maps, var
     const ended = await call('/internal/admin/season/options');
     assert.equal(ended.json.season.active, false);
   });
+});
+
+test('ADM-07: season options keep showing the active-season lock when the stored season_config is corrupted', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const error = t.mock.method(console, 'error', () => {});
+  await withSeasonServer(createFakeClient(), async call => {
+    await sequelize.query("UPDATE plateau SET season_config = '{\"unknownRoot\":true}' WHERE id = 1");
+    const res = await call('/internal/admin/season/options');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.season, { active: true, tour: 12, maxTours: null });
+    assert.ok(res.json.modes.length > 0);
+  });
+  assert.ok(warn.mock.calls.some(c => /\[WARN\]/.test(String(c.arguments[0]))), 'corruption is reported as [WARN]');
+  assert.equal(error.mock.calls.length, 0, 'no [ERROR] for a readable lock screen');
 });
 
 test('ADM-07: GET /internal/admin/season/maps/:mode/:map/image serves only registered map images (MJ only)', async () => {
@@ -786,4 +800,27 @@ test('ADM-07: POST /internal/admin/season/start refuses non-MJ, active season an
     assert.equal(again.status, 409);
     assert.equal(again.json.error, 'SEASON_ACTIVE');
   });
+});
+
+test('ADM-07: a back-office launch on Saturday 10h-21h opens the missed bets after the season announcement (background catch-up)', async t => {
+  const { client, sent } = createAnnouncingClient();
+  const prevBoardChannel = config.boardChannelId;
+  config.boardChannelId = 'board-channel';
+  t.after(() => { config.boardChannelId = prevBoardChannel; });
+  const saturday = new Date('2026-10-10T10:25:00Z'); // Saturday 12:25 Paris
+  await withSeasonServer(client, async call => {
+    await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
+    const before = sent.length;
+    const ok = await call('/internal/admin/season/start', {
+      method: 'POST',
+      body: { modeId: 'mario_party', variantId: 'standard', mapId: 'night_sky', presetId: 'standard' },
+    });
+    assert.equal(ok.status, 200);
+    await drainGameQueue(2000);
+    const board = await Plateau.findByPk(1);
+    assert.equal(board.mode_data.paris_ouverts, true, 'missed Saturday bets are opened for the new season');
+    const published = sent.slice(before);
+    assert.match(String(published[0]), /UNE NOUVELLE SAISON COMMENCE/);
+    assert.ok(published.slice(1).some(msg => typeof msg === 'object' && msg.components), 'bet buttons posted after the announcement');
+  }, () => saturday);
 });

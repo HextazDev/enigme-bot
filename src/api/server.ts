@@ -240,7 +240,7 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
       if (pathname === '/internal/admin/season/start' && method === 'POST') {
         const actor = await resolveAdminActor(req, client);
         const body = await readJsonBody(req);
-        sendJson(res, 200, await handleAdminSeasonStart(actor, body, client));
+        sendJson(res, 200, await handleAdminSeasonStart(actor, body, client, currentNow));
         return;
       }
       const seasonMapImageMatch = /^\/internal\/admin\/season\/maps\/([^/]+)\/([^/]+)\/image$/.exec(pathname);

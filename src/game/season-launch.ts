@@ -5,6 +5,7 @@ import { clearAllPendingTimers } from '../discord/pending-timers';
 import { getMode } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
 import { invalidateBoardCache } from '../utils/canvas';
+import { gameNow } from '../utils/clock';
 import { catchUpSaturdayBets } from './cron';
 import { runBackgroundEffect } from './transaction';
 import config = require('../config');
@@ -25,6 +26,8 @@ export interface LaunchSeasonOptions {
    * `false` (HTTP): schedule them in the background so the internal API answers promptly.
    */
   awaitAnnounce?: boolean;
+  /** Game time of the launch (defaults to `gameNow()`), also used for the Saturday events catch-up. */
+  now?: Date;
 }
 
 export interface LaunchedSeason {
@@ -62,7 +65,8 @@ export async function launchSeason(
     throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
   }
   const force = params.force === true;
-  const { star, seasonConfig } = await adminService.startSeason(modeId, variantId, mapId, undefined, presetId, undefined, { force });
+  const now = options.now ?? gameNow();
+  const { star, seasonConfig } = await adminService.startSeason(modeId, variantId, mapId, undefined, presetId, now, { force });
   clearAllPendingTimers();
   invalidateBoardCache();
   console.log(`[ADMIN] Nouvelle saison initialisée (${modeId}/${variantId}/${mapId}/preset=${presetId}${force ? ', force=true' : ''}) par ${actorId}.`);
@@ -77,7 +81,7 @@ export async function launchSeason(
   };
   const publish = async () => {
     await announce(client, buildAnnouncement(launched));
-    await catchUpSaturdayBets(client);
+    await catchUpSaturdayBets(client, now);
   };
   if (options.awaitAnnounce === false) runBackgroundEffect(publish);
   else await publish();

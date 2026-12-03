@@ -401,7 +401,8 @@ export interface SeasonConfig {
 }
 
 export interface AdminSeasonOptionsResponse {
-  season: { active: boolean; tour: number; maxTours: number };
+  /** `maxTours` is `null` when the running season's stored config is unreadable. */
+  season: { active: boolean; tour: number; maxTours: number | null };
   modes: Array<{
     id: string;
     name: string;
