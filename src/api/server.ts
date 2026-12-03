@@ -24,6 +24,7 @@ import {
 } from './routes/admin';
 import { handleCreateMagicToken, handleGetPlaySession, handlePostPlayAction } from './routes/play';
 import './routes/play-quiz';
+import { ensureMotusPlayHandlerRegistered, handleGetMotusSession, handlePostMotusGuess } from './routes/play-motus';
 import {
   getPublicBoardImage,
   getPublicHallOfFame,
@@ -237,22 +238,36 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
       }
 
       // Magic-link play endpoints
+      ensureMotusPlayHandlerRegistered();
       if (pathname === '/internal/play/tokens' && method === 'POST') {
         const body = await readJsonBody(req);
         sendJson(res, 201, await handleCreateMagicToken(body, currentNow));
+        return;
+      }
+      const playMotusGuessMatch = /^\/internal\/play\/([^/]+)\/motus\/guess$/.exec(pathname);
+      if (playMotusGuessMatch && method === 'POST') {
+        const rawToken = decodeSegment(playMotusGuessMatch[1]!);
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await handlePostMotusGuess(rawToken, body, currentNow, { client }));
+        return;
+      }
+      const playMotusGetMatch = /^\/internal\/play\/([^/]+)\/motus$/.exec(pathname);
+      if (playMotusGetMatch && method === 'GET') {
+        const rawToken = decodeSegment(playMotusGetMatch[1]!);
+        sendJson(res, 200, await handleGetMotusSession(rawToken, currentNow, { client }));
         return;
       }
       const playActionMatch = /^\/internal\/play\/([^/]+)\/action$/.exec(pathname);
       if (playActionMatch && method === 'POST') {
         const rawToken = decodeSegment(playActionMatch[1]!);
         const body = await readJsonBody(req);
-        sendJson(res, 200, await handlePostPlayAction(rawToken, body, currentNow));
+        sendJson(res, 200, await handlePostPlayAction(rawToken, body, currentNow, { client }));
         return;
       }
       const playGetMatch = /^\/internal\/play\/([^/]+)$/.exec(pathname);
       if (playGetMatch && method === 'GET') {
         const rawToken = decodeSegment(playGetMatch[1]!);
-        sendJson(res, 200, await handleGetPlaySession(rawToken, currentNow));
+        sendJson(res, 200, await handleGetPlaySession(rawToken, currentNow, { client }));
         return;
       }
 

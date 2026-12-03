@@ -1,5 +1,6 @@
 import { GameRuleError, JsonObject } from '../domain/types';
 import { EnigmaFormat, isEnigmaUiMode } from './format-interface';
+import { motusFormat } from './formats/motus';
 import { texteFormat } from './formats/texte';
 
 function assertValidFormat(format: unknown): asserts format is EnigmaFormat<JsonObject> {
@@ -20,6 +21,9 @@ function assertValidFormat(format: unknown): asserts format is EnigmaFormat<Json
     if (typeof candidate[method] !== 'function') {
       throw new TypeError(`Le format "${candidate.id}" doit implémenter ${method}().`);
     }
+  }
+  if (candidate.validateAnswer !== undefined && typeof candidate.validateAnswer !== 'function') {
+    throw new TypeError(`Le format "${candidate.id}" : validateAnswer doit être une fonction.`);
   }
   if (candidate.evaluateGuess !== undefined && typeof candidate.evaluateGuess !== 'function') {
     throw new TypeError(`Le format "${candidate.id}" : evaluateGuess doit être une fonction.`);
@@ -63,6 +67,7 @@ export class EnigmaFormatRegistry {
 
 const defaultRegistry = new EnigmaFormatRegistry();
 defaultRegistry.register(texteFormat);
+defaultRegistry.register(motusFormat);
 console.log(`[REGISTRY] ${defaultRegistry.list().length} format(s) d'énigme enregistré(s) : ${defaultRegistry.list().map(f => f.id).join(', ')}`);
 
 export function registerEnigmaFormat<TPayload extends JsonObject>(format: EnigmaFormat<TPayload>): void {

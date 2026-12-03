@@ -222,6 +222,26 @@ const migrations = [
       await qi.addColumn('quiz_runs', 'choice_seed', { type: DataTypes.STRING, allowNull: true, defaultValue: null }, { transaction });
     }
   } },
+  { name: '015-enigma-attempts', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const existing = await qi.showAllTables({ transaction });
+    if (!existing.includes('enigma_attempts')) {
+      await qi.createTable('enigma_attempts', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        enigme_id: { type: DataTypes.INTEGER, allowNull: false },
+        discord_id: { type: DataTypes.STRING, allowNull: false },
+        attempts: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
+        solved: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+        reward_pieces: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        bonus_die: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+        completed_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        created_at: { type: DataTypes.DATE, allowNull: false },
+        updated_at: { type: DataTypes.DATE, allowNull: false },
+      }, { transaction });
+    }
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS enigma_attempts_enigme_player ON enigma_attempts (enigme_id, discord_id)', { transaction });
+    await db.query('CREATE INDEX IF NOT EXISTS enigma_attempts_enigme_id ON enigma_attempts (enigme_id)', { transaction });
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

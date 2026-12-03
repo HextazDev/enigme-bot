@@ -17,6 +17,7 @@ import {
 } from '../../domain/schedule';
 import { parseIslandBoardData } from '../../domain/persisted';
 import { islandZoneLabelForCell, summarizeIslandBoard } from '../../gamemodes/ile_defis/board-meta';
+import { getEnigmaFormat } from '../../enigmas/registry';
 import { getActiveMode } from '../../gamemodes/registry';
 import { getLockedUser } from '../../game/transaction';
 import { getScheduledJobCount } from '../../game/cron';
@@ -241,6 +242,8 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
 
   const islandData = islandCases ? parseIslandBoardData(plateau.mode_data) : null;
 
+  const activeEnigmeFormat = activeEnigme ? getEnigmaFormat(activeEnigme.type) : null;
+
   return {
     active: true,
     seasonNumber: currentSeasonNumber,
@@ -265,6 +268,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
     enigma: {
       status: plateau.enigme_status,
       type: activeEnigme?.type ?? 'texte',
+      uiMode: activeEnigmeFormat?.uiMode ?? 'discord',
       title: plateau.enigme_status === 'active' ? (activeEnigme?.titre ?? 'Énigme du jour') : null,
       statement: plateau.enigme_status === 'active' ? plateau.enigme_text : null,
       winnersCount: plateau.enigme_status === 'active' ? plateau.enigme_gagnants.length : 0,

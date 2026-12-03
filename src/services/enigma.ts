@@ -1,5 +1,5 @@
 import { Op, Transaction } from 'sequelize';
-import { Enigme, Joueur, Plateau, sequelize } from '../db/models';
+import { Enigme, EnigmaAttempt, Joueur, Plateau, sequelize } from '../db/models';
 import {
   BonusDieTier,
   DEFAULT_PLANNING,
@@ -14,6 +14,7 @@ import { isMarioBonusDie, marioBonusDieLabel } from '../domain/dice';
 import { DEFAULT_SEASON_CONFIG, resolveSeasonConfig } from '../domain/season-config';
 import { GameRuleError, JsonObject, MarioBonusDie } from '../domain/types';
 import {
+  EnigmaCloseAttempt,
   EnigmaConfigOverride,
   EnigmaStatus,
   validateConfigOverride,
@@ -21,6 +22,7 @@ import {
   validateEnigmaStatus,
   validateSynonyms,
 } from '../enigmas/format-interface';
+import { motusFormat } from '../enigmas/formats/motus';
 import { getEnigmaFormat, requireEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
 import { revokeMagicLinksInTransaction } from './magic-link';
@@ -75,12 +77,14 @@ export interface FinishedEnigma {
   plateau: Plateau;
   activeEnigme: Enigme | null;
   notifyPlateauOpenIds: string[];
+  attempts: EnigmaCloseAttempt[];
 }
 
 export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> {
   return withGameLock('enigma', () => sequelize.transaction(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status !== 'active') return null;
+    const now = gameNow();
     const planning = resolvePlanning(plateau);
     if (plateau.game_mode === 'ile_defis') {
       for (const winner of plateau.enigme_gagnants) {
@@ -130,8 +134,41 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
       if (winnersUpdated) plateau.enigme_gagnants = syncedWinners;
     }
     let activeEnigme: Enigme | null = null;
+    const attempts: EnigmaCloseAttempt[] = [];
     if (plateau.active_enigme_id !== null && plateau.active_enigme_id !== undefined) {
       activeEnigme = await Enigme.findByPk(plateau.active_enigme_id, { transaction });
+      if (activeEnigme && activeEnigme.type === 'motus') {
+        const payload = motusFormat.validatePayload(activeEnigme.payload);
+        const attemptRows = await EnigmaAttempt.findAll({
+          where: { enigme_id: activeEnigme.id },
+          transaction,
+        });
+        for (const row of attemptRows) {
+          if (row.attempts.length > 0 && row.completed_at === null) {
+            let reward = 0;
+            if (plateau.game_mode !== 'ile_defis' && payload.participationReward > 0) {
+              const joueur = await Joueur.findByPk(row.discord_id, { transaction });
+              if (joueur && !joueur.est_fantome) {
+                reward = payload.participationReward;
+                joueur.pieces += reward;
+                await joueur.save({ transaction });
+              }
+            }
+            row.reward_pieces = reward;
+            row.completed_at = now;
+            row.updated_at = now;
+            await row.save({ transaction });
+          }
+          attempts.push({
+            discord_id: row.discord_id,
+            attempts: [...row.attempts],
+            solved: row.solved,
+            reward_pieces: row.reward_pieces,
+            bonus_die: row.bonus_die,
+            completed_at: row.completed_at,
+          });
+        }
+      }
       if (activeEnigme && activeEnigme.statut === 'active') {
         activeEnigme.statut = 'terminee';
         await activeEnigme.save({ transaction });
@@ -140,7 +177,7 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
     plateau.enigme_status = 'finished';
     plateau.fin_enigme_timestamp = null;
     await plateau.save({ transaction });
-    await revokeMagicLinksInTransaction(transaction, { scope: ['motus', 'blind_test'] });
+    await revokeMagicLinksInTransaction(transaction, { scope: ['motus', 'blind_test'] }, now);
     await Joueur.update({ a_le_droit_de_jouer: true }, { where: { est_fantome: false }, transaction });
     await Joueur.update({ a_le_droit_de_jouer: false }, { where: { est_fantome: true }, transaction });
     const notifyPlateauOpenIds = (await Joueur.findAll({
@@ -148,7 +185,7 @@ export async function finishEnigmaWithDetails(): Promise<FinishedEnigma | null> 
       where: { est_fantome: false, auto_remind_plateau_open: true },
       transaction,
     })).map(j => j.discord_id);
-    return { plateau, activeEnigme, notifyPlateauOpenIds };
+    return { plateau, activeEnigme, notifyPlateauOpenIds, attempts };
   }), true);
 }
 
@@ -464,10 +501,11 @@ export async function addEnigmaToBank(input: BankEnigmaInput): Promise<Enigme> {
   const format = requireEnigmaFormat(type);
   const payload = format.validatePayload(input.payload);
   const titre = input.titre.trim();
-  const reponsePrincipale = input.reponse_principale.trim();
-  if (!titre || !reponsePrincipale) {
+  const rawReponse = input.reponse_principale.trim();
+  if (!titre || !rawReponse) {
     throw new GameRuleError('EMPTY', "Le titre et la réponse principale de l'énigme sont obligatoires.");
   }
+  const reponsePrincipale = format.validateAnswer ? format.validateAnswer(rawReponse, payload) : rawReponse;
   const statut = validateEnigmaStatus(input.statut ?? (input.date_programmee ? 'planifiee' : 'en_stock'), false);
   if (statut === 'active' || statut === 'terminee') {
     throw new GameRuleError('ENIGMA_STATUS', 'Une nouvelle énigme ne peut être créée qu’en statut brouillon, en_stock ou planifiee.');
@@ -528,6 +566,7 @@ export async function deleteEnigmaFromBank(id: number, actor?: EnigmaMutationAct
       }
       await plateau.save({ transaction });
     }
+    await EnigmaAttempt.destroy({ where: { enigme_id: id }, transaction });
     await enigme.destroy({ transaction });
   }));
 }
@@ -727,10 +766,11 @@ export async function updateBankEnigma(
       : format.validatePayload(row.payload);
 
     const nextTitre = patch.titre !== undefined ? patch.titre.trim() : row.titre;
-    const nextAnswer = patch.reponse_principale !== undefined ? patch.reponse_principale.trim() : row.reponse_principale;
-    if (!nextTitre || !nextAnswer) {
+    const rawNextAnswer = patch.reponse_principale !== undefined ? patch.reponse_principale.trim() : row.reponse_principale;
+    if (!nextTitre || !rawNextAnswer) {
       throw new GameRuleError('EMPTY', "Le titre et la réponse principale de l'énigme sont obligatoires.");
     }
+    const nextAnswer = format.validateAnswer ? format.validateAnswer(rawNextAnswer, nextPayload) : rawNextAnswer;
 
     const nextStatut = patch.statut !== undefined ? validateEnigmaStatus(patch.statut, false) : row.statut;
     if (nextStatut === 'active' || nextStatut === 'terminee') {

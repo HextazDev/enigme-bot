@@ -153,7 +153,7 @@ afterEach(async () => {
   config.guildId = prevGuildId;
   config.roleConcepteurEnigmeId = prevConcepteurRole;
   config.mjUserId = prevMjUserId;
-  unregisterPlaySessionHandler('motus');
+  unregisterPlaySessionHandler('blind_test');
   setEndgameWait(null);
   flushEndgameDelays();
   await drainGameQueue(2000);
@@ -359,7 +359,7 @@ test('WEB-02: admin mutations return 409 Conflict when global game lock is busy'
 
 test('MAGIC-01: /internal/play endpoints create, resolve, dispatch and return 410 on expired tokens', async () => {
   registerPlaySessionHandler({
-    scope: 'motus',
+    scope: 'blind_test',
     getState: async session => ({ wordLength: 6, player: session.discordId }),
     handleAction: async (session, payload) => ({ accepted: true, guess: payload.word, player: session.discordId }),
   });
@@ -368,7 +368,7 @@ test('MAGIC-01: /internal/play endpoints create, resolve, dispatch and return 41
     method: 'POST',
     body: {
       discordId: 'u1',
-      scope: 'motus',
+      scope: 'blind_test',
       targetId: 'enigma-99',
       expiresAt: '2026-12-02T20:00:00.000Z',
     },

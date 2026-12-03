@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { BotApiError, BotOfflineError, fetchPlaySession } from '@/lib/bot-api';
-import { isQuizPlayState, type MagicLinkScope } from '@/lib/types';
+import { isQuizPlayState, type MagicLinkScope, type MotusPlayState } from '@/lib/types';
 import { BrandWordmark } from '@/components/BrandLogo';
 import { HourglassIcon } from '@/components/Icons';
+import { MotusGameClient } from '@/components/play/MotusGameClient';
 import { QuizSessionClient } from '@/components/play/QuizSessionClient';
 import { BotOfflineScreen } from '@/components/StatusScreens';
 
@@ -118,6 +119,16 @@ export default async function MagicLinkPlayPage({
           </aside>
         </main>
       </div>
+    );
+  }
+
+  if (resolved.session.scope === 'motus' && resolved.handlerReady && resolved.state) {
+    return (
+      <MotusGameClient
+        token={token}
+        initialState={resolved.state as unknown as MotusPlayState}
+        discordUrl={discordUrl}
+      />
     );
   }
 
