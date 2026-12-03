@@ -1,0 +1,750 @@
+import { Transaction, WhereOptions } from 'sequelize';
+import {
+  Joueur,
+  Plateau,
+  QUIZ_QUESTION_STATUSES,
+  QuizQuestion,
+  QuizQuestionStatus,
+  QuizRun,
+  QuizRunAnswer,
+  QuizSession,
+  sequelize,
+} from '../db/models';
+import { resolvePlanning } from '../domain/schedule';
+import { GameRuleError, JsonObject } from '../domain/types';
+import { withGameLock } from '../game/transaction';
+import { resolveSaturdayState } from '../saturday/event-interface';
+import {
+  computeEffectiveTimeMs,
+  computeProvisionalStanding,
+  QuizDuelConfig,
+  QuizProvisionalStanding,
+  validateQuizDuelConfig,
+} from '../saturday/events/quiz-duel-config';
+import { gameNow } from '../utils/clock';
+import { parisTodayAt } from '../utils/time';
+import {
+  createMagicLinkTokenInTransaction,
+  ResolvedMagicLink,
+  revokeMagicLinksInTransaction,
+} from './magic-link';
+import config = require('../config');
+
+export const QUIZ_NETWORK_GRACE_MS = 1000;
+export const QUIZ_MAX_IMPORT_BATCH = 200;
+
+export interface QuizStaffActor {
+  discordId: string;
+  role: 'mj' | 'concepteur';
+}
+
+export interface QuizQuestionRecord {
+  id: number;
+  theme: string;
+  question: string;
+  choices: [string, string, string, string];
+  correct_index: number;
+  statut: QuizQuestionStatus;
+  auteur_id: string | null;
+  created_at: string;
+}
+
+export interface CreateQuizQuestionInput {
+  theme: string;
+  question: string;
+  choices: unknown;
+  correct_index: unknown;
+  statut?: unknown;
+  auteur_id?: string | null;
+}
+
+export interface UpdateQuizQuestionInput {
+  theme?: unknown;
+  question?: unknown;
+  choices?: unknown;
+  correct_index?: unknown;
+  statut?: unknown;
+}
+
+export interface QuizBankThemeCount {
+  theme: string;
+  inStock: number;
+  archived: number;
+}
+
+export interface QuizBankSummary {
+  totalInStock: number;
+  totalArchived: number;
+  themes: QuizBankThemeCount[];
+}
+
+export interface QuizCurrentQuestionView {
+  index: number;
+  total: number;
+  theme: string;
+  question: string;
+  choices: [string, string, string, string];
+}
+
+export interface QuizAnswerFeedback {
+  questionIndex: number;
+  selectedIndex: number | null;
+  correctIndex: number;
+  isCorrect: boolean;
+  expired: boolean;
+  timeMs: number;
+}
+
+export interface QuizPlayState {
+  sessionId: number;
+  contextType: 'saturday_ffa' | 'board_duel';
+  contextKey: string;
+  phase: 'ready' | 'playing' | 'completed';
+  theme: string | null;
+  totalQuestions: number;
+  timePerQuestionSec: number;
+  piecesPerCorrectAnswer: number;
+  rankingRewards: QuizDuelConfig['rankingRewards'];
+  serverTime: string;
+  answeredCount: number;
+  currentScore: number;
+  currentQuestion?: QuizCurrentQuestionView;
+  questionStartedAt?: string;
+  deadlineAt?: string;
+  remainingMs?: number;
+  summary?: {
+    score: number;
+    totalQuestions: number;
+    totalTimeMs: number;
+    effectiveTimeMs: number;
+    answers: QuizRunAnswer[];
+  };
+  provisionalStanding?: QuizProvisionalStanding | null;
+}
+
+export function isQuizQuestionStatus(value: unknown): value is QuizQuestionStatus {
+  return typeof value === 'string' && (QUIZ_QUESTION_STATUSES as readonly string[]).includes(value);
+}
+
+function toQuestionRecord(row: QuizQuestion): QuizQuestionRecord {
+  return {
+    id: row.id,
+    theme: row.theme,
+    question: row.question,
+    choices: [row.choices[0], row.choices[1], row.choices[2], row.choices[3]],
+    correct_index: row.correct_index,
+    statut: row.statut,
+    auteur_id: row.auteur_id,
+    created_at: new Date(row.created_at).toISOString(),
+  };
+}
+
+function validateQuestionFields(input: {
+  theme: unknown;
+  question: unknown;
+  choices: unknown;
+  correct_index: unknown;
+  statut?: unknown;
+}): {
+  theme: string;
+  question: string;
+  choices: [string, string, string, string];
+  correct_index: number;
+  statut: QuizQuestionStatus;
+} {
+  if (typeof input.theme !== 'string' || !input.theme.trim() || input.theme.trim().length > 60) {
+    throw new GameRuleError('QUIZ_VALIDATION', 'Le thème est obligatoire (1 à 60 caractères).');
+  }
+  if (typeof input.question !== 'string' || !input.question.trim() || input.question.trim().length > 500) {
+    throw new GameRuleError('QUIZ_VALIDATION', "L'intitulé de la question est obligatoire (1 à 500 caractères).");
+  }
+  if (!Array.isArray(input.choices) || input.choices.length !== 4) {
+    throw new GameRuleError('QUIZ_VALIDATION', 'Exactement 4 choix de réponse sont requis.');
+  }
+  const normalizedChoices: string[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const c = input.choices[i];
+    if (typeof c !== 'string' || !c.trim() || c.trim().length > 200) {
+      throw new GameRuleError('QUIZ_VALIDATION', `Le choix #${i + 1} doit contenir entre 1 et 200 caractères.`);
+    }
+    normalizedChoices.push(c.trim());
+  }
+  const correctIdx = typeof input.correct_index === 'number'
+    ? input.correct_index
+    : typeof input.correct_index === 'string' && /^\d+$/.test(input.correct_index)
+      ? Number(input.correct_index)
+      : NaN;
+  if (!Number.isSafeInteger(correctIdx) || correctIdx < 0 || correctIdx > 3) {
+    throw new GameRuleError('QUIZ_VALIDATION', 'correct_index doit être un entier entre 0 et 3.');
+  }
+  const statutRaw = input.statut === undefined ? 'en_stock' : input.statut;
+  if (!isQuizQuestionStatus(statutRaw)) {
+    throw new GameRuleError('QUIZ_VALIDATION', `Statut invalide : ${String(statutRaw)} (attendu en_stock ou archivee).`);
+  }
+  return {
+    theme: input.theme.trim(),
+    question: input.question.trim(),
+    choices: normalizedChoices as [string, string, string, string],
+    correct_index: correctIdx,
+    statut: statutRaw,
+  };
+}
+
+export async function listQuizQuestions(filter: {
+  statut?: QuizQuestionStatus;
+  theme?: string;
+  auteurId?: string;
+} = {}): Promise<QuizQuestionRecord[]> {
+  const where: WhereOptions = {};
+  if (filter.statut) where.statut = filter.statut;
+  if (filter.theme) where.theme = filter.theme.trim();
+  if (filter.auteurId) where.auteur_id = filter.auteurId;
+  const rows = await QuizQuestion.findAll({
+    where,
+    order: [['id', 'DESC']],
+  });
+  return rows.map(toQuestionRecord);
+}
+
+export async function getQuizBankSummary(): Promise<QuizBankSummary> {
+  const rows = await QuizQuestion.findAll({
+    attributes: ['theme', 'statut'],
+  });
+  const byTheme = new Map<string, { inStock: number; archived: number }>();
+  let totalInStock = 0;
+  let totalArchived = 0;
+  for (const r of rows) {
+    const entry = byTheme.get(r.theme) ?? { inStock: 0, archived: 0 };
+    if (r.statut === 'en_stock') {
+      entry.inStock += 1;
+      totalInStock += 1;
+    } else {
+      entry.archived += 1;
+      totalArchived += 1;
+    }
+    byTheme.set(r.theme, entry);
+  }
+  const themes: QuizBankThemeCount[] = [...byTheme.entries()]
+    .map(([theme, counts]) => ({ theme, ...counts }))
+    .sort((a, b) => a.theme.localeCompare(b.theme, 'fr'));
+  return { totalInStock, totalArchived, themes };
+}
+
+export async function createQuizQuestion(
+  input: CreateQuizQuestionInput,
+  actor?: QuizStaffActor,
+  now: Date = gameNow(),
+): Promise<QuizQuestionRecord> {
+  const validated = validateQuestionFields(input);
+  const auteurId = actor?.role === 'concepteur'
+    ? actor.discordId
+    : (typeof input.auteur_id === 'string' && input.auteur_id.trim() ? input.auteur_id.trim() : actor?.discordId ?? null);
+
+  const created = await withGameLock('mj', () => sequelize.transaction(async transaction => (
+    QuizQuestion.create({
+      theme: validated.theme,
+      question: validated.question,
+      choices: validated.choices,
+      correct_index: validated.correct_index,
+      statut: validated.statut,
+      auteur_id: auteurId,
+      created_at: now,
+    }, { transaction })
+  )));
+  return toQuestionRecord(created);
+}
+
+export async function importQuizQuestions(
+  rawItems: unknown,
+  actor: QuizStaffActor,
+  now: Date = gameNow(),
+): Promise<{ importedCount: number; questions: QuizQuestionRecord[] }> {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    throw new GameRuleError('QUIZ_VALIDATION', 'La liste de questions à importer ne peut pas être vide.');
+  }
+  if (rawItems.length > QUIZ_MAX_IMPORT_BATCH) {
+    throw new GameRuleError('QUIZ_VALIDATION', `Maximum ${QUIZ_MAX_IMPORT_BATCH} questions par import.`);
+  }
+
+  const normalized = rawItems.map((raw, idx) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new GameRuleError('QUIZ_VALIDATION', `Entrée #${idx + 1} invalide : objet JSON attendu.`);
+    }
+    const obj = raw as Record<string, unknown>;
+    const correctVal = obj.correct_index !== undefined ? obj.correct_index : obj.correctIndex;
+    try {
+      return validateQuestionFields({
+        theme: obj.theme,
+        question: obj.question,
+        choices: obj.choices,
+        correct_index: correctVal,
+        statut: obj.statut,
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Question invalide.';
+      throw new GameRuleError('QUIZ_VALIDATION', `Question #${idx + 1} : ${msg}`);
+    }
+  });
+
+  const createdRows = await withGameLock('mj', () => sequelize.transaction(async transaction => {
+    const out: QuizQuestion[] = [];
+    for (const item of normalized) {
+      const row = await QuizQuestion.create({
+        theme: item.theme,
+        question: item.question,
+        choices: item.choices,
+        correct_index: item.correct_index,
+        statut: item.statut,
+        auteur_id: actor.discordId,
+        created_at: now,
+      }, { transaction });
+      out.push(row);
+    }
+    return out;
+  }));
+
+  return {
+    importedCount: createdRows.length,
+    questions: createdRows.map(toQuestionRecord),
+  };
+}
+
+export async function updateQuizQuestion(
+  id: number,
+  patch: UpdateQuizQuestionInput,
+  actor?: QuizStaffActor,
+): Promise<QuizQuestionRecord> {
+  return withGameLock('mj', () => sequelize.transaction(async transaction => {
+    const row = await QuizQuestion.findByPk(id, { transaction });
+    if (!row) throw new GameRuleError('NOT_FOUND', `Question QCM #${id} introuvable.`);
+    if (actor?.role === 'concepteur' && row.auteur_id !== actor.discordId) {
+      throw new GameRuleError('FORBIDDEN', 'Tu ne peux modifier que tes propres questions QCM.');
+    }
+
+    const validated = validateQuestionFields({
+      theme: patch.theme !== undefined ? patch.theme : row.theme,
+      question: patch.question !== undefined ? patch.question : row.question,
+      choices: patch.choices !== undefined ? patch.choices : row.choices,
+      correct_index: patch.correct_index !== undefined ? patch.correct_index : row.correct_index,
+      statut: patch.statut !== undefined ? patch.statut : row.statut,
+    });
+
+    row.theme = validated.theme;
+    row.question = validated.question;
+    row.choices = [...validated.choices] as [string, string, string, string];
+    row.correct_index = validated.correct_index;
+    row.statut = validated.statut;
+    await row.save({ transaction });
+    return toQuestionRecord(row);
+  }));
+}
+
+export async function deleteQuizQuestion(id: number, actor?: QuizStaffActor): Promise<void> {
+  await withGameLock('mj', () => sequelize.transaction(async transaction => {
+    const row = await QuizQuestion.findByPk(id, { transaction });
+    if (!row) throw new GameRuleError('NOT_FOUND', `Question QCM #${id} introuvable.`);
+    if (actor?.role === 'concepteur' && row.auteur_id !== actor.discordId) {
+      throw new GameRuleError('FORBIDDEN', 'Tu ne peux supprimer que tes propres questions QCM.');
+    }
+    const openSessions = await QuizSession.findAll({
+      where: { status: 'open' },
+      attributes: ['id', 'question_ids'],
+      transaction,
+    });
+    if (openSessions.some(s => s.question_ids.includes(id))) {
+      throw new GameRuleError('IN_USE', 'Impossible de supprimer une question utilisée par un quiz en cours.');
+    }
+    await row.destroy({ transaction });
+  }));
+}
+
+/** Cancel any open QuizSession inside an existing transaction (used by endSeason & startSeason). */
+export async function cancelOpenQuizSessionsInTransaction(transaction: Transaction): Promise<number> {
+  const [updated] = await QuizSession.update(
+    { status: 'cancelled' },
+    { where: { status: 'open' }, transaction },
+  );
+  return updated;
+}
+
+export type IssueSaturdayQuizLinkResult =
+  | {
+    alreadyCompleted: true;
+    score: number;
+    totalQuestions: number;
+    totalTimeMs: number;
+    provisionalStanding: QuizProvisionalStanding | null;
+  }
+  | {
+    alreadyCompleted: false;
+    url: string;
+    expiresAt: string;
+    sessionId: number;
+  };
+
+/** Issue (or report completed) a personal magic-link token for the active Saturday Grand Quiz. */
+export async function issueSaturdayQuizMagicLink(
+  userId: string,
+  now: Date = gameNow(),
+): Promise<IssueSaturdayQuizLinkResult> {
+  return withGameLock(userId, () => sequelize.transaction(async transaction => {
+    const plateau = await Plateau.findByPk(1, { transaction });
+    if (!plateau || plateau.enigme_status === 'season_ended') {
+      throw new GameRuleError('CLOSED', 'Le Grand Quiz du samedi n’est pas ouvert.');
+    }
+    const satState = resolveSaturdayState(plateau);
+    if (!satState.active || satState.active.status !== 'open' || satState.active.eventId !== 'quiz_duel') {
+      throw new GameRuleError('CLOSED', 'Le Grand Quiz du samedi n’est pas ouvert.');
+    }
+    const rawSessionId = satState.active.state.sessionId;
+    if (typeof rawSessionId !== 'number' || !Number.isSafeInteger(rawSessionId)) {
+      throw new GameRuleError('CLOSED', 'Session de Grand Quiz introuvable.');
+    }
+    const session = await QuizSession.findByPk(rawSessionId, { transaction });
+    if (!session || session.status !== 'open') {
+      throw new GameRuleError('CLOSED', 'Ce Grand Quiz est déjà clôturé.');
+    }
+
+    const joueur = await Joueur.findByPk(userId, { transaction });
+    if (!joueur) {
+      throw new GameRuleError('PLAYER_MISSING', "Tu n'es pas inscrit au jeu. Utilise `/jouer` ou `/deviner` d'abord.");
+    }
+    if (joueur.est_fantome) {
+      throw new GameRuleError('GHOST', 'Tu es en mode fantôme, tu ne peux pas participer au Grand Quiz.');
+    }
+
+    const quizCfg = validateQuizDuelConfig(session.config_snapshot);
+    const existingRun = await QuizRun.findOne({
+      where: { session_id: session.id, discord_id: userId },
+      transaction,
+    });
+    if (existingRun?.completed) {
+      const allRuns = await QuizRun.findAll({ where: { session_id: session.id }, transaction });
+      const players = await Joueur.findAll({ attributes: ['discord_id', 'est_fantome'], transaction });
+      const ghostSet = new Set(players.filter(p => p.est_fantome).map(p => p.discord_id));
+      const standing = computeProvisionalStanding(
+        allRuns.map(r => ({
+          discordId: r.discord_id,
+          score: r.score,
+          totalTimeMs: r.total_time_ms,
+          answeredCount: r.answers.length,
+          completed: r.completed,
+          isGhost: ghostSet.has(r.discord_id),
+        })),
+        userId,
+        quizCfg,
+      );
+      return {
+        alreadyCompleted: true,
+        score: existingRun.score,
+        totalQuestions: session.question_ids.length,
+        totalTimeMs: existingRun.total_time_ms,
+        provisionalStanding: standing,
+      };
+    }
+
+    if (!config.webPublicUrl.trim()) {
+      throw new GameRuleError('CONFIG', "L'URL publique de la WebApp (WEB_PUBLIC_URL) n'est pas configurée.");
+    }
+
+    const planning = resolvePlanning(plateau);
+    const plannedCloseMs = parisTodayAt(planning.bets.closeHour, now);
+    const expiresAt = plannedCloseMs > now.getTime()
+      ? new Date(plannedCloseMs)
+      : new Date(now.getTime() + 12 * 3600_000);
+
+    await revokeMagicLinksInTransaction(transaction, {
+      scope: 'quiz_duel',
+      targetId: String(session.id),
+      discordId: userId,
+    }, now);
+
+    const created = await createMagicLinkTokenInTransaction(transaction, {
+      discordId: userId,
+      scope: 'quiz_duel',
+      targetId: String(session.id),
+      expiresAt,
+      now,
+    });
+    if (!created.url) {
+      throw new GameRuleError('CONFIG', "L'URL publique de la WebApp (WEB_PUBLIC_URL) n'est pas configurée.");
+    }
+
+    return {
+      alreadyCompleted: false,
+      url: created.url,
+      expiresAt: created.expiresAt,
+      sessionId: session.id,
+    };
+  }));
+}
+
+function parseSessionId(targetId: string): number {
+  if (!/^\d+$/.test(targetId)) {
+    throw new GameRuleError('NOT_FOUND', 'Session de quiz invalide.');
+  }
+  const n = Number(targetId);
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    throw new GameRuleError('NOT_FOUND', 'Session de quiz invalide.');
+  }
+  return n;
+}
+
+async function buildQuizPlayState(
+  session: QuizSession,
+  run: QuizRun | null,
+  discordId: string,
+  now: Date,
+  transaction?: Transaction,
+): Promise<QuizPlayState> {
+  const quizCfg = validateQuizDuelConfig(session.config_snapshot);
+  const totalQuestions = session.question_ids.length;
+  const base: QuizPlayState = {
+    sessionId: session.id,
+    contextType: session.context_type,
+    contextKey: session.context_key,
+    phase: 'ready',
+    theme: quizCfg.theme,
+    totalQuestions,
+    timePerQuestionSec: quizCfg.timePerQuestionSec,
+    piecesPerCorrectAnswer: quizCfg.piecesPerCorrectAnswer,
+    rankingRewards: quizCfg.rankingRewards,
+    serverTime: now.toISOString(),
+    answeredCount: run ? run.answers.length : 0,
+    currentScore: run ? run.score : 0,
+  };
+
+  if (!run || (!run.completed && run.question_started_at === null && run.current_index === 0)) {
+    return base;
+  }
+
+  if (run.completed) {
+    let provisionalStanding: QuizProvisionalStanding | null = null;
+    if (session.context_type === 'saturday_ffa') {
+      const allRuns = await QuizRun.findAll({ where: { session_id: session.id }, transaction });
+      const players = await Joueur.findAll({ attributes: ['discord_id', 'est_fantome'], transaction });
+      const ghostSet = new Set(players.filter(p => p.est_fantome).map(p => p.discord_id));
+      provisionalStanding = computeProvisionalStanding(
+        allRuns.map(r => ({
+          discordId: r.discord_id,
+          score: r.score,
+          totalTimeMs: r.total_time_ms,
+          answeredCount: r.answers.length,
+          completed: r.completed,
+          isGhost: ghostSet.has(r.discord_id),
+        })),
+        discordId,
+        quizCfg,
+      );
+    }
+
+    return {
+      ...base,
+      phase: 'completed',
+      summary: {
+        score: run.score,
+        totalQuestions,
+        totalTimeMs: run.total_time_ms,
+        effectiveTimeMs: computeEffectiveTimeMs(
+          run.total_time_ms,
+          run.answers.length,
+          totalQuestions,
+          quizCfg.timePerQuestionSec,
+        ),
+        answers: [...run.answers],
+      },
+      provisionalStanding,
+    };
+  }
+
+  const questionId = session.question_ids[run.current_index];
+  if (questionId === undefined) {
+    throw new GameRuleError('CLOSED', 'Question courante introuvable pour cette session.');
+  }
+  const qRow = await QuizQuestion.findByPk(questionId, { transaction });
+  if (!qRow) {
+    throw new GameRuleError('NOT_FOUND', `Question QCM #${questionId} introuvable.`);
+  }
+
+  const startedAt = new Date(run.question_started_at ?? now);
+  const deadlineMs = startedAt.getTime() + quizCfg.timePerQuestionSec * 1000;
+  const remainingMs = Math.max(0, deadlineMs - now.getTime());
+
+  // STRICT ANTI-CHEAT: never include correct_index or future questions.
+  return {
+    ...base,
+    phase: 'playing',
+    currentQuestion: {
+      index: run.current_index,
+      total: totalQuestions,
+      theme: qRow.theme,
+      question: qRow.question,
+      choices: [qRow.choices[0], qRow.choices[1], qRow.choices[2], qRow.choices[3]],
+    },
+    questionStartedAt: startedAt.toISOString(),
+    deadlineAt: new Date(deadlineMs).toISOString(),
+    remainingMs,
+  };
+}
+
+/** Read-only play state for a verified magic-link session. Never resets question_started_at and never leaks answers. */
+export async function getQuizPlayState(
+  magicSession: ResolvedMagicLink,
+  now: Date = gameNow(),
+): Promise<QuizPlayState> {
+  const sessionId = parseSessionId(magicSession.targetId);
+  const session = await QuizSession.findByPk(sessionId);
+  if (!session) throw new GameRuleError('NOT_FOUND', 'Session de quiz introuvable.');
+  if (session.status !== 'open') throw new GameRuleError('CLOSED', 'Ce quiz est clôturé.');
+  const run = await QuizRun.findOne({
+    where: { session_id: session.id, discord_id: magicSession.discordId },
+  });
+  return buildQuizPlayState(session, run, magicSession.discordId, now);
+}
+
+/** Start a player's quiz run atomically (idempotent: refreshing or re-calling start never resets question_started_at). */
+export async function startQuizRun(
+  magicSession: ResolvedMagicLink,
+  now: Date = gameNow(),
+): Promise<QuizPlayState> {
+  const sessionId = parseSessionId(magicSession.targetId);
+  return withGameLock(magicSession.discordId, () => sequelize.transaction(async transaction => {
+    const session = await QuizSession.findByPk(sessionId, { transaction });
+    if (!session) throw new GameRuleError('NOT_FOUND', 'Session de quiz introuvable.');
+    if (session.status !== 'open') throw new GameRuleError('CLOSED', 'Ce quiz est clôturé.');
+
+    let run = await QuizRun.findOne({
+      where: { session_id: session.id, discord_id: magicSession.discordId },
+      transaction,
+    });
+    if (!run) {
+      run = await QuizRun.create({
+        session_id: session.id,
+        discord_id: magicSession.discordId,
+        current_index: 0,
+        question_started_at: now,
+        answers: [],
+        score: 0,
+        total_time_ms: 0,
+        completed: false,
+      }, { transaction });
+    } else if (!run.completed && run.question_started_at === null) {
+      run.question_started_at = now;
+      await run.save({ transaction });
+    }
+
+    return buildQuizPlayState(session, run, magicSession.discordId, now, transaction);
+  }));
+}
+
+/** Submit an answer (or timeout null) for the current question with strict server-side timer validation. */
+export async function submitQuizAnswer(
+  magicSession: ResolvedMagicLink,
+  input: { questionIndex?: unknown; choiceIndex: unknown },
+  now: Date = gameNow(),
+): Promise<{ feedback: QuizAnswerFeedback; state: QuizPlayState }> {
+  const sessionId = parseSessionId(magicSession.targetId);
+
+  let parsedChoice: number | null;
+  if (input.choiceIndex === null || input.choiceIndex === undefined) {
+    parsedChoice = null;
+  } else if (
+    typeof input.choiceIndex === 'number'
+    && Number.isSafeInteger(input.choiceIndex)
+    && input.choiceIndex >= 0
+    && input.choiceIndex <= 3
+  ) {
+    parsedChoice = input.choiceIndex;
+  } else {
+    throw new GameRuleError('INVALID_CHOICE', 'Choix invalide (attendu 0..3 ou null).');
+  }
+
+  let expectedIndex: number | undefined;
+  if (input.questionIndex !== undefined) {
+    if (typeof input.questionIndex !== 'number' || !Number.isSafeInteger(input.questionIndex) || input.questionIndex < 0) {
+      throw new GameRuleError('STALE', 'Index de question invalide.');
+    }
+    expectedIndex = input.questionIndex;
+  }
+
+  return withGameLock(magicSession.discordId, () => sequelize.transaction(async transaction => {
+    const session = await QuizSession.findByPk(sessionId, { transaction });
+    if (!session) throw new GameRuleError('NOT_FOUND', 'Session de quiz introuvable.');
+    if (session.status !== 'open') throw new GameRuleError('CLOSED', 'Ce quiz est clôturé.');
+
+    const run = await QuizRun.findOne({
+      where: { session_id: session.id, discord_id: magicSession.discordId },
+      transaction,
+    });
+    if (!run || (!run.completed && run.question_started_at === null)) {
+      throw new GameRuleError('NOT_STARTED', 'Commence la manche avant de soumettre une réponse.');
+    }
+    if (run.completed) {
+      throw new GameRuleError('ALREADY', 'Tu as déjà terminé cette manche.');
+    }
+    if (expectedIndex !== undefined && expectedIndex !== run.current_index) {
+      throw new GameRuleError('STALE', 'Cette question a déjà été traitée.');
+    }
+
+    const questionId = session.question_ids[run.current_index];
+    if (questionId === undefined) {
+      throw new GameRuleError('ALREADY', 'Tu as déjà terminé cette manche.');
+    }
+    const qRow = await QuizQuestion.findByPk(questionId, { transaction });
+    if (!qRow) {
+      throw new GameRuleError('NOT_FOUND', `Question QCM #${questionId} introuvable.`);
+    }
+
+    const quizCfg = validateQuizDuelConfig(session.config_snapshot);
+    const startedAtMs = new Date(run.question_started_at!).getTime();
+    const elapsedMs = Math.max(0, now.getTime() - startedAtMs);
+    const maxAllowedMs = quizCfg.timePerQuestionSec * 1000 + QUIZ_NETWORK_GRACE_MS;
+    const expired = parsedChoice === null || elapsedMs > maxAllowedMs;
+    const isCorrect = !expired && parsedChoice === qRow.correct_index;
+    const recordedTimeMs = expired
+      ? quizCfg.timePerQuestionSec * 1000
+      : Math.min(elapsedMs, quizCfg.timePerQuestionSec * 1000);
+
+    const answerEntry: QuizRunAnswer = {
+      questionId: qRow.id,
+      questionIndex: run.current_index,
+      selectedIndex: expired ? null : parsedChoice,
+      correctIndex: qRow.correct_index,
+      isCorrect,
+      expired,
+      timeMs: recordedTimeMs,
+    };
+
+    // Reassign a brand-new array reference so Sequelize always persists JSON mutations (DB-04).
+    run.answers = [...run.answers, answerEntry];
+    if (isCorrect) run.score += 1;
+    run.total_time_ms += recordedTimeMs;
+    run.current_index += 1;
+
+    if (run.current_index >= session.question_ids.length) {
+      run.completed = true;
+      run.question_started_at = null;
+    } else {
+      run.question_started_at = now;
+    }
+
+    await run.save({ transaction });
+
+    const nextState = await buildQuizPlayState(session, run, magicSession.discordId, now, transaction);
+    return {
+      feedback: {
+        questionIndex: answerEntry.questionIndex,
+        selectedIndex: answerEntry.selectedIndex,
+        correctIndex: answerEntry.correctIndex,
+        isCorrect: answerEntry.isCorrect,
+        expired: answerEntry.expired,
+        timeMs: answerEntry.timeMs,
+      },
+      state: nextState,
+    };
+  }));
+}
+
+export function asJsonObject<T extends object>(value: T): JsonObject {
+  return value as unknown as JsonObject;
+}

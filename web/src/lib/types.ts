@@ -423,6 +423,38 @@ export interface AdminConfigResponse {
   }>;
 }
 
+export type QuizQuestionStatus = 'en_stock' | 'archivee';
+
+export interface QuizBankThemeCount {
+  theme: string;
+  inStock: number;
+  archived: number;
+}
+
+export interface QuizBankSummary {
+  totalInStock: number;
+  totalArchived: number;
+  themes: QuizBankThemeCount[];
+}
+
+export interface QuizQuestionRecord {
+  id: number;
+  theme: string;
+  question: string;
+  choices: [string, string, string, string];
+  correct_index: number;
+  statut: QuizQuestionStatus;
+  auteur_id: string | null;
+  created_at: string;
+}
+
+export interface AdminQuizQuestionsResponse {
+  serverTime: string;
+  role: WebRole;
+  summary: QuizBankSummary;
+  questions: QuizQuestionRecord[];
+}
+
 export interface AdminSaturdayResponse {
   enabled: boolean;
   modeSupportsSaturday: boolean;
@@ -438,6 +470,7 @@ export interface AdminSaturdayResponse {
   planning: GamePlanning;
   rotation: string[];
   eventConfigs: Record<string, Record<string, unknown>>;
+  quizBank: QuizBankSummary;
   nextPlan: {
     source: 'override' | 'rotation';
     eventId: string;
@@ -460,6 +493,66 @@ export interface AdminEnigmasListResponse {
   formats: Array<{ id: string; label: string; uiMode: 'discord' | 'web' }>;
   summary: EnigmaBankSummary;
   enigmas: BankEnigmaRecord[];
+}
+
+export interface QuizAnswerEntry {
+  questionId: number;
+  questionIndex: number;
+  selectedIndex: number | null;
+  correctIndex: number;
+  isCorrect: boolean;
+  expired: boolean;
+  timeMs: number;
+}
+
+export interface QuizAnswerFeedback {
+  questionIndex: number;
+  selectedIndex: number | null;
+  correctIndex: number;
+  isCorrect: boolean;
+  expired: boolean;
+  timeMs: number;
+}
+
+export interface QuizPlayState {
+  sessionId: number;
+  contextType: 'saturday_ffa' | 'board_duel';
+  contextKey: string;
+  phase: 'ready' | 'playing' | 'completed';
+  theme: string | null;
+  totalQuestions: number;
+  timePerQuestionSec: number;
+  piecesPerCorrectAnswer: number;
+  rankingRewards: [
+    { pieces: number; etoiles: number },
+    { pieces: number; etoiles: number },
+    { pieces: number; etoiles: number },
+  ];
+  serverTime: string;
+  answeredCount: number;
+  currentScore: number;
+  currentQuestion?: {
+    index: number;
+    total: number;
+    theme: string;
+    question: string;
+    choices: [string, string, string, string];
+  };
+  questionStartedAt?: string;
+  deadlineAt?: string;
+  remainingMs?: number;
+  summary?: {
+    score: number;
+    totalQuestions: number;
+    totalTimeMs: number;
+    effectiveTimeMs: number;
+    answers: QuizAnswerEntry[];
+  };
+  provisionalStanding?: {
+    rank: number;
+    totalCompleted: number;
+    tied: boolean;
+  } | null;
 }
 
 export interface PlaySessionResponse {

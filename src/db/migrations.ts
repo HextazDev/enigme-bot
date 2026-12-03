@@ -170,6 +170,51 @@ const migrations = [
     await db.query('CREATE INDEX IF NOT EXISTS magic_link_tokens_scope_target ON magic_link_tokens (scope, target_id)', { transaction });
     await db.query('CREATE INDEX IF NOT EXISTS magic_link_tokens_expires_at ON magic_link_tokens (expires_at)', { transaction });
   } },
+  { name: '013-quiz-duel', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const existing = await qi.showAllTables({ transaction });
+    if (!existing.includes('quiz_questions')) {
+      await qi.createTable('quiz_questions', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        theme: { type: DataTypes.STRING, allowNull: false },
+        question: { type: DataTypes.TEXT, allowNull: false },
+        choices: { type: DataTypes.JSON, allowNull: false },
+        correct_index: { type: DataTypes.INTEGER, allowNull: false },
+        statut: { type: DataTypes.STRING, allowNull: false, defaultValue: 'en_stock' },
+        auteur_id: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+        created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+      }, { transaction });
+    }
+    await db.query('CREATE INDEX IF NOT EXISTS quiz_questions_statut_theme ON quiz_questions (statut, theme)', { transaction });
+
+    if (!existing.includes('quiz_sessions')) {
+      await qi.createTable('quiz_sessions', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        context_type: { type: DataTypes.STRING, allowNull: false, defaultValue: 'saturday_ffa' },
+        context_key: { type: DataTypes.STRING, allowNull: false },
+        question_ids: { type: DataTypes.JSON, allowNull: false },
+        config_snapshot: { type: DataTypes.JSON, allowNull: false },
+        status: { type: DataTypes.STRING, allowNull: false, defaultValue: 'open' },
+        created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+      }, { transaction });
+    }
+    await db.query('CREATE INDEX IF NOT EXISTS quiz_sessions_context_status ON quiz_sessions (context_type, status)', { transaction });
+
+    if (!existing.includes('quiz_runs')) {
+      await qi.createTable('quiz_runs', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        session_id: { type: DataTypes.INTEGER, allowNull: false },
+        discord_id: { type: DataTypes.STRING, allowNull: false },
+        current_index: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        question_started_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        answers: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
+        score: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        total_time_ms: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        completed: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+      }, { transaction });
+    }
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS quiz_runs_session_player ON quiz_runs (session_id, discord_id)', { transaction });
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

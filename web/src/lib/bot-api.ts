@@ -1,6 +1,7 @@
 import type {
   AdminConfigResponse,
   AdminEnigmasListResponse,
+  AdminQuizQuestionsResponse,
   AdminSaturdayResponse,
   AdminSupervisionResponse,
   BankEnigmaRecord,
@@ -9,6 +10,7 @@ import type {
   PlaySessionResponse,
   PlayerProfileResponse,
   PublicSeasonResponse,
+  QuizQuestionRecord,
   SeasonArchivePublic,
   WebRole,
 } from './types';
@@ -208,6 +210,51 @@ export async function postAdminEndSeason(actorId: string) {
     method: 'POST',
     actorId,
     body: {},
+  });
+}
+
+export async function fetchAdminQuizQuestions(actorId: string): Promise<AdminQuizQuestionsResponse> {
+  return botRequest<AdminQuizQuestionsResponse>('/internal/admin/quiz-questions', { actorId });
+}
+
+export async function createAdminQuizQuestion(actorId: string, body: unknown): Promise<QuizQuestionRecord> {
+  return botRequest<QuizQuestionRecord>('/internal/admin/quiz-questions', {
+    method: 'POST',
+    actorId,
+    body,
+  });
+}
+
+export async function importAdminQuizQuestions(
+  actorId: string,
+  body: unknown,
+): Promise<{ importedCount: number; questions: QuizQuestionRecord[] }> {
+  return botRequest<{ importedCount: number; questions: QuizQuestionRecord[] }>('/internal/admin/quiz-questions/import', {
+    method: 'POST',
+    actorId,
+    body,
+  });
+}
+
+export async function updateAdminQuizQuestion(
+  actorId: string,
+  id: number,
+  body: unknown,
+): Promise<QuizQuestionRecord> {
+  return botRequest<QuizQuestionRecord>(`/internal/admin/quiz-questions/${id}`, {
+    method: 'PUT',
+    actorId,
+    body,
+  });
+}
+
+export async function deleteAdminQuizQuestion(
+  actorId: string,
+  id: number,
+): Promise<{ deleted: boolean; id: number }> {
+  return botRequest<{ deleted: boolean; id: number }>(`/internal/admin/quiz-questions/${id}`, {
+    method: 'DELETE',
+    actorId,
   });
 }
 

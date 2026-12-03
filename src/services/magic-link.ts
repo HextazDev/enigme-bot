@@ -112,11 +112,11 @@ function toResolved(row: MagicLinkToken): ResolvedMagicLink {
   };
 }
 
-/**
- * Generate a cryptographically random magic-link token for a player and store only its SHA-256 hash.
- * Must be sent exclusively via an ephemeral Discord message.
- */
-export async function createMagicLinkToken(input: CreateMagicLinkInput): Promise<CreatedMagicLink> {
+/** Create a magic-link token inside an existing SQL transaction (stores only SHA-256 hash). */
+export async function createMagicLinkTokenInTransaction(
+  transaction: Transaction,
+  input: CreateMagicLinkInput,
+): Promise<CreatedMagicLink> {
   const now = input.now ?? gameNow();
   const discordId = input.discordId.trim();
   const targetId = input.targetId.trim();
@@ -130,18 +130,16 @@ export async function createMagicLinkToken(input: CreateMagicLinkInput): Promise
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const tokenHash = hashMagicToken(rawToken);
 
-  const created = await withGameLock('magic-link', () => sequelize.transaction(async transaction => (
-    MagicLinkToken.create({
-      token_hash: tokenHash,
-      discord_id: discordId,
-      scope: input.scope,
-      target_id: targetId,
-      expires_at: input.expiresAt,
-      revoked_at: null,
-      used_at: null,
-      created_at: now,
-    }, { transaction })
-  )));
+  const created = await MagicLinkToken.create({
+    token_hash: tokenHash,
+    discord_id: discordId,
+    scope: input.scope,
+    target_id: targetId,
+    expires_at: input.expiresAt,
+    revoked_at: null,
+    used_at: null,
+    created_at: now,
+  }, { transaction });
 
   return {
     id: created.id,
@@ -152,6 +150,16 @@ export async function createMagicLinkToken(input: CreateMagicLinkInput): Promise
     targetId,
     expiresAt: input.expiresAt.toISOString(),
   };
+}
+
+/**
+ * Generate a cryptographically random magic-link token for a player and store only its SHA-256 hash.
+ * Must be sent exclusively via an ephemeral Discord message.
+ */
+export async function createMagicLinkToken(input: CreateMagicLinkInput): Promise<CreatedMagicLink> {
+  return withGameLock('magic-link', () => sequelize.transaction(transaction => (
+    createMagicLinkTokenInTransaction(transaction, input)
+  )));
 }
 
 async function loadAndVerifyToken(rawToken: string, now: Date, transaction?: Transaction): Promise<MagicLinkToken> {

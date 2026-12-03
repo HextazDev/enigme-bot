@@ -5,19 +5,25 @@ import { resolveActorRole, verifyBearerSecret } from './auth';
 import { HttpApiError, readJsonBody, sendBinary, sendError, sendJson } from './http';
 import {
   handleAdminCreateEnigma,
+  handleAdminCreateQuizQuestion,
   handleAdminDeleteEnigma,
+  handleAdminDeleteQuizQuestion,
   handleAdminEndSeason,
   handleAdminGetConfig,
   handleAdminGetEnigma,
   handleAdminGetSaturday,
+  handleAdminImportQuizQuestions,
   handleAdminListEnigmas,
+  handleAdminListQuizQuestions,
   handleAdminPutConfig,
   handleAdminPutSaturday,
   handleAdminResetCooldown,
   handleAdminSupervision,
   handleAdminUpdateEnigma,
+  handleAdminUpdateQuizQuestion,
 } from './routes/admin';
 import { handleCreateMagicToken, handleGetPlaySession, handlePostPlayAction } from './routes/play';
+import { handleGetPlayQuiz, handlePostPlayQuizAnswer } from './routes/play-quiz';
 import {
   getPublicBoardImage,
   getPublicHallOfFame,
@@ -186,6 +192,38 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
           return;
         }
       }
+      if (pathname === '/internal/admin/quiz-questions') {
+        const actor = await resolveAdminActor(req, client);
+        if (method === 'GET') {
+          sendJson(res, 200, await handleAdminListQuizQuestions(actor, parsed.searchParams, currentNow));
+          return;
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody(req);
+          sendJson(res, 201, await handleAdminCreateQuizQuestion(actor, body, currentNow));
+          return;
+        }
+      }
+      if (pathname === '/internal/admin/quiz-questions/import' && method === 'POST') {
+        const actor = await resolveAdminActor(req, client);
+        const body = await readJsonBody(req, 128 * 1024);
+        sendJson(res, 201, await handleAdminImportQuizQuestions(actor, body, currentNow));
+        return;
+      }
+      const quizQuestionIdMatch = /^\/internal\/admin\/quiz-questions\/([^/]+)$/.exec(pathname);
+      if (quizQuestionIdMatch) {
+        const actor = await resolveAdminActor(req, client);
+        const id = parsePositiveInt(decodeSegment(quizQuestionIdMatch[1]!), 'Identifiant de question QCM');
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          sendJson(res, 200, await handleAdminUpdateQuizQuestion(actor, id, body));
+          return;
+        }
+        if (method === 'DELETE') {
+          sendJson(res, 200, await handleAdminDeleteQuizQuestion(actor, id));
+          return;
+        }
+      }
       if (pathname === '/internal/admin/actions/reset-cooldown' && method === 'POST') {
         const actor = await resolveAdminActor(req, client);
         const body = await readJsonBody(req);
@@ -202,6 +240,19 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
       if (pathname === '/internal/play/tokens' && method === 'POST') {
         const body = await readJsonBody(req);
         sendJson(res, 201, await handleCreateMagicToken(body, currentNow));
+        return;
+      }
+      const playQuizAnswerMatch = /^\/internal\/play\/([^/]+)\/quiz\/answer$/.exec(pathname);
+      if (playQuizAnswerMatch && method === 'POST') {
+        const rawToken = decodeSegment(playQuizAnswerMatch[1]!);
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await handlePostPlayQuizAnswer(rawToken, body, currentNow));
+        return;
+      }
+      const playQuizGetMatch = /^\/internal\/play\/([^/]+)\/quiz$/.exec(pathname);
+      if (playQuizGetMatch && method === 'GET') {
+        const rawToken = decodeSegment(playQuizGetMatch[1]!);
+        sendJson(res, 200, await handleGetPlayQuiz(rawToken, currentNow));
         return;
       }
       const playActionMatch = /^\/internal\/play\/([^/]+)\/action$/.exec(pathname);

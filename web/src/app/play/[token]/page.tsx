@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { BotApiError, BotOfflineError, fetchPlaySession } from '@/lib/bot-api';
-import type { MagicLinkScope } from '@/lib/types';
+import type { MagicLinkScope, QuizPlayState } from '@/lib/types';
 import { BrandWordmark } from '@/components/BrandLogo';
 import { HourglassIcon } from '@/components/Icons';
+import { QuizSessionClient } from '@/components/play/QuizSessionClient';
 import { BotOfflineScreen } from '@/components/StatusScreens';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,7 @@ function fallbackReasonFor(scope?: MagicLinkScope): string {
     case 'blind_test':
       return 'Ce Blind Test a été clôturé ou ce lien personnel n’est plus actif.';
     case 'quiz_duel':
-      return 'Ce Duel de Quiz est terminé ou ce lien personnel n’est plus actif.';
+      return 'Ce Grand Quiz est terminé ou ce lien personnel n’est plus actif.';
     default:
       return 'Ce lien personnel de jeu a expiré ou n’est plus valide.';
   }
@@ -27,7 +28,7 @@ function scopeDisplayName(scope: MagicLinkScope): string {
     case 'blind_test':
       return 'Blind Test progressif';
     case 'quiz_duel':
-      return 'Duel de Quiz';
+      return 'Grand Quiz';
   }
 }
 
@@ -120,6 +121,10 @@ export default async function MagicLinkPlayPage({
     );
   }
 
+  const quizState = resolved.session.scope === 'quiz_duel' && resolved.handlerReady && resolved.state
+    ? (resolved.state as unknown as QuizPlayState)
+    : null;
+
   return (
     <div className="flex min-h-screen flex-col bg-[#0A0D14]">
       <header className="border-b border-[#1A202C]">
@@ -131,28 +136,32 @@ export default async function MagicLinkPlayPage({
           </span>
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col justify-center gap-5 px-5 py-12 sm:px-8">
-        <div className="card-live flex flex-col gap-4 p-7">
-          <div className="lbl text-[#45C8FF]">{scopeDisplayName(resolved.session.scope)}</div>
-          <h1 className="font-display m-0 text-[48px] font-bold leading-none">
-            TA SESSION EST PRÊTE.
-          </h1>
-          <p className="m-0 text-[15px] leading-relaxed text-[#A3ADBF]">
-            Ton lien personnel a bien été authentifié côté serveur sans connexion Discord supplémentaire.
-            {!resolved.handlerReady
-              ? ` Le module interactif « ${scopeDisplayName(resolved.session.scope)} » sera branché automatiquement dès son activation sur le bot.`
-              : null}
-          </p>
-          <div className="flex flex-wrap gap-3 pt-2">
-            <Link
-              href="/"
-              className="inline-flex h-11 items-center rounded-[10px] border border-[#2E3849] bg-[#171D29] px-4.5 text-[14px] font-semibold text-[#E8ECF4] no-underline"
-            >
-              Retour au portail
-            </Link>
+      {quizState ? (
+        <QuizSessionClient token={token} initialState={quizState} />
+      ) : (
+        <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col justify-center gap-5 px-5 py-12 sm:px-8">
+          <div className="card-live flex flex-col gap-4 p-7">
+            <div className="lbl text-[#45C8FF]">{scopeDisplayName(resolved.session.scope)}</div>
+            <h1 className="font-display m-0 text-[48px] font-bold leading-none">
+              TA SESSION EST PRÊTE.
+            </h1>
+            <p className="m-0 text-[15px] leading-relaxed text-[#A3ADBF]">
+              Ton lien personnel a bien été authentifié côté serveur sans connexion Discord supplémentaire.
+              {!resolved.handlerReady
+                ? ` Le module interactif « ${scopeDisplayName(resolved.session.scope)} » sera branché automatiquement dès son activation sur le bot.`
+                : null}
+            </p>
+            <div className="flex flex-wrap gap-3 pt-2">
+              <Link
+                href="/"
+                className="inline-flex h-11 items-center rounded-[10px] border border-[#2E3849] bg-[#171D29] px-4.5 text-[14px] font-semibold text-[#E8ECF4] no-underline"
+              >
+                Retour au portail
+              </Link>
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
+      )}
     </div>
   );
 }

@@ -208,6 +208,12 @@ export function getSaturdayJouerNotice(
   }
 }
 
+export interface SaturdayFallbackAlert {
+  fromEventId: string;
+  toEventId: string;
+  reason: string;
+}
+
 export interface OpenSaturdayResult {
   opened: boolean;
   eventId: string | null;
@@ -217,12 +223,14 @@ export interface OpenSaturdayResult {
   ghostAfterDays: number;
   planning: GamePlanning;
   saturdayKey: string;
+  fallbackAlert?: SaturdayFallbackAlert | null;
 }
 
 /**
  * Open the scheduled Saturday event (override > rotation) atomically and idempotently.
  * - Freezes configSnapshot at open time so subsequent MJ edits only apply to the next Saturday.
  * - Rejects duplicate opens while already open or already completed on the same Paris calendar day.
+ * - If the scheduled event returns a fallback outcome (e.g. insufficient QCM bank), atomically falls back to the target event.
  */
 export async function openSaturdayEvent(
   options: { now?: Date; random?: Random } = {},
@@ -235,16 +243,17 @@ export async function openSaturdayEvent(
     const plateau = await Plateau.findByPk(1, { transaction });
     const planning = resolvePlanning(plateau);
     if (!canOpenSaturdayEvent(plateau)) {
-      return { opened: false, eventId: null, config: null, state: null, ghosts: [], ghostAfterDays: 3, planning, saturdayKey };
+      return { opened: false, eventId: null, config: null, state: null, ghosts: [], ghostAfterDays: 3, planning, saturdayKey, fallbackAlert: null };
     }
     const satState = resolveSaturdayState(plateau);
     if (isSaturdayEventOpen(plateau) || satState.lastCompletedDate === saturdayKey) {
-      return { opened: false, eventId: null, config: null, state: null, ghosts: [], ghostAfterDays: 3, planning, saturdayKey };
+      return { opened: false, eventId: null, config: null, state: null, ghosts: [], ghostAfterDays: 3, planning, saturdayKey, fallbackAlert: null };
     }
 
     const cfg = resolveSeasonConfig(plateau);
     const plan = getNextSaturdayPlan(plateau);
-    const configSnapshot = structuredClone(plan.config);
+    let effectiveEvent = plan.event;
+    let configSnapshot = structuredClone(plan.config);
 
     const players = await Joueur.findAll({ transaction });
     const ghosts = applyGhostRules(players, cfg.season.ghostAfterDays);
@@ -254,7 +263,7 @@ export async function openSaturdayEvent(
       await j.save({ transaction });
     }
 
-    const openResult = await plan.event.open({
+    let openOutcome = await effectiveEvent.open({
       plateau,
       players,
       config: structuredClone(configSnapshot),
@@ -265,17 +274,43 @@ export async function openSaturdayEvent(
       saturdayKey,
     });
 
+    let fallbackAlert: SaturdayFallbackAlert | null = null;
+    if (openOutcome.status === 'fallback') {
+      const fallbackEvent = requireSaturdayEvent(openOutcome.fallbackEventId);
+      const fallbackConfig = resolveEffectiveEventConfig(plateau, fallbackEvent.id);
+      fallbackAlert = {
+        fromEventId: effectiveEvent.id,
+        toEventId: fallbackEvent.id,
+        reason: openOutcome.reason,
+      };
+      effectiveEvent = fallbackEvent;
+      configSnapshot = structuredClone(fallbackConfig);
+      openOutcome = await fallbackEvent.open({
+        plateau,
+        players,
+        config: structuredClone(configSnapshot),
+        transaction,
+        random,
+        now,
+        planning,
+        saturdayKey,
+      });
+      if (openOutcome.status === 'fallback') {
+        throw new Error(`L'événement de repli "${fallbackEvent.id}" ne peut pas lui-même demander un repli.`);
+      }
+    }
+
     const nextSatState: PersistedSaturdayState = {
       rotationIndex: plan.source === 'override' ? satState.rotationIndex : satState.rotationIndex + 1,
       nextOverride: plan.source === 'override' ? null : satState.nextOverride,
       active: {
-        eventId: plan.event.id,
+        eventId: effectiveEvent.id,
         status: 'open',
         saturdayKey,
         openedAt: now.toISOString(),
         fromOverride: plan.source === 'override',
         configSnapshot,
-        state: openResult.state,
+        state: openOutcome.state,
       },
       lastCompletedDate: satState.lastCompletedDate,
     };
@@ -286,13 +321,14 @@ export async function openSaturdayEvent(
 
     return {
       opened: true,
-      eventId: plan.event.id,
+      eventId: effectiveEvent.id,
       config: configSnapshot,
-      state: openResult.state,
+      state: openOutcome.state,
       ghosts,
       ghostAfterDays: cfg.season.ghostAfterDays,
       planning,
       saturdayKey,
+      fallbackAlert,
     };
   });
 }

@@ -4,6 +4,7 @@ import {
   unregisterSaturdayConfigValidator,
 } from './config-registry';
 import { isSaturdayUiMode, SaturdayEventDefinition } from './event-interface';
+import { quizDuelEvent } from './events/quiz-duel';
 import { yoshiRaceEvent } from './events/yoshi-race';
 
 function assertValidSaturdayEvent(
@@ -78,6 +79,8 @@ export class SaturdayEventRegistry {
 const defaultRegistry = new SaturdayEventRegistry();
 defaultRegistry.register(yoshiRaceEvent);
 registerSaturdayConfigValidator(yoshiRaceEvent.id, raw => yoshiRaceEvent.validateConfig(raw));
+defaultRegistry.register(quizDuelEvent);
+registerSaturdayConfigValidator(quizDuelEvent.id, raw => quizDuelEvent.validateConfig(raw));
 console.log(
   `[REGISTRY] ${defaultRegistry.list().length} événement(s) du samedi enregistré(s) : ${defaultRegistry.list().map(e => e.id).join(', ')}`,
 );
