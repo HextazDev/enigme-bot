@@ -2,6 +2,7 @@ import { JsonObject } from '../../domain/types';
 import {
   PlaySessionContext,
   PlaySessionHandler,
+  PlaySessionPayload,
   ResolvedMagicLink,
   getPlaySessionHandler,
   registerPlaySessionHandler,
@@ -92,7 +93,7 @@ export async function handleGetMotusSession(
   rawToken: string,
   now: Date,
   context?: PlaySessionContext,
-): Promise<JsonObject> {
+): Promise<PlaySessionPayload> {
   const session = await resolveMagicLinkToken(rawToken, now);
   return motusPlaySessionHandler.getState(session, now, context);
 }
@@ -102,7 +103,7 @@ export async function handlePostMotusGuess(
   body: Record<string, unknown>,
   now: Date,
   context?: PlaySessionContext,
-): Promise<JsonObject> {
+): Promise<PlaySessionPayload> {
   const session = await resolveMagicLinkToken(rawToken, now);
   return motusPlaySessionHandler.handleAction(session, body as JsonObject, now, context);
 }
