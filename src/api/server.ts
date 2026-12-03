@@ -22,6 +22,7 @@ import {
   handleAdminUpdateEnigma,
   handleAdminUpdateQuizQuestion,
 } from './routes/admin';
+import { handleAdminSeasonMapImage, handleAdminSeasonOptions, handleAdminSeasonStart } from './routes/admin-season';
 import { handleCreateMagicToken, handleGetPlaySession, handlePostPlayAction } from './routes/play';
 import './routes/play-quiz';
 import { ensureMotusPlayHandlerRegistered, handleGetMotusSession, handlePostMotusGuess } from './routes/play-motus';
@@ -229,6 +230,24 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
         const actor = await resolveAdminActor(req, client);
         const body = await readJsonBody(req);
         sendJson(res, 200, await handleAdminResetCooldown(actor, body));
+        return;
+      }
+      if (pathname === '/internal/admin/season/options' && method === 'GET') {
+        const actor = await resolveAdminActor(req, client);
+        sendJson(res, 200, await handleAdminSeasonOptions(actor));
+        return;
+      }
+      if (pathname === '/internal/admin/season/start' && method === 'POST') {
+        const actor = await resolveAdminActor(req, client);
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await handleAdminSeasonStart(actor, body, client, currentNow));
+        return;
+      }
+      const seasonMapImageMatch = /^\/internal\/admin\/season\/maps\/([^/]+)\/([^/]+)\/image$/.exec(pathname);
+      if (seasonMapImageMatch && method === 'GET') {
+        const actor = await resolveAdminActor(req, client);
+        const img = await handleAdminSeasonMapImage(actor, decodeSegment(seasonMapImageMatch[1]!), decodeSegment(seasonMapImageMatch[2]!));
+        sendBinary(res, 200, img.contentType, img.data);
         return;
       }
       if (pathname === '/internal/admin/actions/end-season' && method === 'POST') {

@@ -400,6 +400,36 @@ export interface SeasonConfig {
   };
 }
 
+export interface AdminSeasonOptionsResponse {
+  /** `maxTours` is `null` when the running season's stored config is unreadable. */
+  season: { active: boolean; tour: number; maxTours: number | null };
+  modes: Array<{
+    id: string;
+    name: string;
+    emoji: string;
+    description: string;
+    hasStars: boolean;
+    variants: Array<{ id: string; name: string }>;
+    maps: Array<{ id: string; name: string; cases: number }>;
+  }>;
+  presets: Array<{
+    id: BuiltinSeasonPresetId;
+    name: string;
+    emoji: string;
+    description: string;
+    config: SeasonConfig;
+  }>;
+}
+
+export interface AdminSeasonStartResponse {
+  modeId: string;
+  variantId: string;
+  mapId: string;
+  preset: string;
+  maxTours: number;
+  star: number | null;
+}
+
 export interface AdminConfigResponse {
   seasonActive: boolean;
   tour: number;

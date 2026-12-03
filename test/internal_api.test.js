@@ -616,3 +616,211 @@ test('WEB-01: ile_defis on Sunday never reports black_market moment and derives 
     });
   }
 });
+
+async function withSeasonServer(client, run, now = () => new Date('2026-12-02T17:15:00.000Z')) {
+  const seasonServer = createInternalApiServer({
+    secret: API_SECRET,
+    client,
+    now,
+  });
+  await new Promise(resolve => seasonServer.listen(0, '127.0.0.1', resolve));
+  const port = seasonServer.address().port;
+  const call = async (pathname, { method = 'GET', actor = 'test-mj', body } = {}) => {
+    const res = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${API_SECRET}`,
+        ...(actor ? { 'X-Actor-Id': actor } : {}),
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const buffer = Buffer.from(await res.arrayBuffer());
+    let json = null;
+    try { json = JSON.parse(buffer.toString('utf8')); } catch { /* binary */ }
+    return { status: res.status, headers: res.headers, json, buffer };
+  };
+  try {
+    await run(call);
+  } finally {
+    await new Promise(resolve => {
+      seasonServer.close(resolve);
+      seasonServer.closeIdleConnections?.();
+    });
+  }
+}
+
+function createAnnouncingClient() {
+  const sent = [];
+  const channel = { send: async payload => { sent.push(payload); return payload; } };
+  const client = createFakeClient();
+  client.channels = { cache: new Map(), fetch: async () => channel };
+  return { client, sent };
+}
+
+test('ADM-07: GET /internal/admin/season/options lists registry modes, maps, variants, real presets and active-season lock (MJ only)', async () => {
+  await withSeasonServer(createFakeClient(), async call => {
+    for (const actor of ['designer-1', 'u1', null]) {
+      const denied = await call('/internal/admin/season/options', { actor });
+      assert.equal(denied.status, 403, `actor ${actor} must be refused`);
+    }
+
+    const res = await call('/internal/admin/season/options');
+    assert.equal(res.status, 200);
+    const { modes, presets, season } = res.json;
+    assert.deepEqual(season, { active: true, tour: 12, maxTours: 30 });
+
+    const mario = modes.find(m => m.id === 'mario_party');
+    assert.ok(mario, 'mario_party listed from the registry');
+    assert.equal(mario.name, 'Mario Party');
+    assert.equal(mario.hasStars, true);
+    assert.ok(mario.description.length > 0);
+    assert.deepEqual(mario.variants.map(v => v.id), ['standard']);
+    const nightSky = mario.maps.find(m => m.id === 'night_sky');
+    assert.equal(nightSky.name, 'Night Sky');
+    assert.equal(nightSky.cases, 58);
+
+    const island = modes.find(m => m.id === 'ile_defis');
+    assert.equal(island.hasStars, false);
+    assert.equal(island.maps.find(m => m.id === 'board_game_island').cases, 73);
+
+    assert.deepEqual(presets.map(p => p.id), ['standard', 'turbo', 'chaos']);
+    const turbo = presets.find(p => p.id === 'turbo');
+    assert.equal(turbo.config.season.maxTours, 15);
+    assert.equal(typeof turbo.config.economy.starPrice, 'number');
+    assert.equal(typeof turbo.config.season.ghostAfterDays, 'number');
+
+    // No secret leaks in the options payload
+    assert.doesNotMatch(JSON.stringify(res.json), /SUPER_SECRET|INDICE_DEUX|SECRET_SYNONYME/);
+
+    await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
+    const ended = await call('/internal/admin/season/options');
+    assert.equal(ended.json.season.active, false);
+  });
+});
+
+test('ADM-07: season options keep showing the active-season lock when the stored season_config is corrupted', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const error = t.mock.method(console, 'error', () => {});
+  await withSeasonServer(createFakeClient(), async call => {
+    await sequelize.query("UPDATE plateau SET season_config = '{\"unknownRoot\":true}' WHERE id = 1");
+    const res = await call('/internal/admin/season/options');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.season, { active: true, tour: 12, maxTours: null });
+    assert.ok(res.json.modes.length > 0);
+  });
+  assert.ok(warn.mock.calls.some(c => /\[WARN\]/.test(String(c.arguments[0]))), 'corruption is reported as [WARN]');
+  assert.equal(error.mock.calls.length, 0, 'no [ERROR] for a readable lock screen');
+});
+
+test('ADM-07: GET /internal/admin/season/maps/:mode/:map/image serves only registered map images (MJ only)', async () => {
+  await withSeasonServer(createFakeClient(), async call => {
+    const denied = await call('/internal/admin/season/maps/mario_party/night_sky/image', { actor: 'designer-1' });
+    assert.equal(denied.status, 403);
+
+    const ok = await call('/internal/admin/season/maps/mario_party/night_sky/image');
+    assert.equal(ok.status, 200);
+    assert.match(ok.headers.get('content-type'), /^image\//);
+    assert.ok(ok.buffer.length > 1000);
+
+    for (const path of [
+      '/internal/admin/season/maps/mario_party/unknown_map/image',
+      '/internal/admin/season/maps/unknown_mode/night_sky/image',
+      '/internal/admin/season/maps/mario_party/..%2F..%2Fmode/image',
+      '/internal/admin/season/maps/ile_defis/night_sky/image',
+    ]) {
+      const res = await call(path);
+      assert.equal(res.status, 404, `${path} must be 404`);
+    }
+  });
+});
+
+test('ADM-07: POST /internal/admin/season/start refuses non-MJ, active season and invalid params; launches with the shared Discord sequence', async t => {
+  const { client, sent } = createAnnouncingClient();
+  const prevBoardChannel = config.boardChannelId;
+  config.boardChannelId = 'board-channel';
+  t.after(() => { config.boardChannelId = prevBoardChannel; });
+  await withSeasonServer(client, async call => {
+    const params = { modeId: 'mario_party', variantId: 'standard', mapId: 'night_sky', presetId: 'turbo' };
+
+    const designer = await call('/internal/admin/season/start', { method: 'POST', actor: 'designer-1', body: params });
+    assert.equal(designer.status, 403);
+
+    // Season in progress: refused by the service guard, players untouched
+    const active = await call('/internal/admin/season/start', { method: 'POST', body: params });
+    assert.equal(active.status, 409);
+    assert.equal(active.json.error, 'SEASON_ACTIVE');
+    assert.equal(await Joueur.count(), 3);
+
+    await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
+
+    // `force` is never honoured through the web API
+    const forced = await call('/internal/admin/season/start', { method: 'POST', body: { ...params, force: true } });
+    assert.equal(forced.status, 400);
+    assert.equal(forced.json.error, 'PARAMS');
+
+    for (const bad of [
+      { ...params, modeId: 'retired_mode' },
+      { ...params, mapId: 'retired_map' },
+      { ...params, variantId: 'nope' },
+      { ...params, presetId: 'custom' },
+      { ...params, mapId: 'board_game_island' },
+      { ...params, mapId: 'constructor' },
+      { ...params, variantId: '__proto__' },
+      {},
+    ]) {
+      const res = await call('/internal/admin/season/start', { method: 'POST', body: bad });
+      assert.equal(res.status, 400, `params ${JSON.stringify(bad)} must be refused`);
+      assert.equal(res.json.error, 'PARAMS');
+    }
+    assert.equal(await Joueur.count(), 3);
+
+    const ok = await call('/internal/admin/season/start', { method: 'POST', body: params });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.json.modeId, 'mario_party');
+    assert.equal(ok.json.mapId, 'night_sky');
+    assert.equal(ok.json.preset, 'turbo');
+    assert.equal(ok.json.maxTours, 15);
+    assert.equal(typeof ok.json.star, 'number');
+
+    const board = await Plateau.findByPk(1);
+    assert.equal(board.enigme_status, 'finished');
+    assert.equal(board.tour, 0);
+    assert.equal(board.game_map, 'night_sky');
+    assert.equal(await Joueur.count(), 0);
+
+    await drainGameQueue(2000);
+    const announcement = sent.find(p => /UNE NOUVELLE SAISON COMMENCE/.test(String(p)));
+    assert.ok(announcement, 'same Discord announcement as /admin start');
+    assert.match(String(announcement), /Mario Party/);
+    assert.match(String(announcement), /turbo/);
+
+    // Double click: the second launch hits the active-season guard
+    const again = await call('/internal/admin/season/start', { method: 'POST', body: params });
+    assert.equal(again.status, 409);
+    assert.equal(again.json.error, 'SEASON_ACTIVE');
+  });
+});
+
+test('ADM-07: a back-office launch on Saturday 10h-21h opens the missed bets after the season announcement (background catch-up)', async t => {
+  const { client, sent } = createAnnouncingClient();
+  const prevBoardChannel = config.boardChannelId;
+  config.boardChannelId = 'board-channel';
+  t.after(() => { config.boardChannelId = prevBoardChannel; });
+  const saturday = new Date('2026-10-10T10:25:00Z'); // Saturday 12:25 Paris
+  await withSeasonServer(client, async call => {
+    await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
+    const before = sent.length;
+    const ok = await call('/internal/admin/season/start', {
+      method: 'POST',
+      body: { modeId: 'mario_party', variantId: 'standard', mapId: 'night_sky', presetId: 'standard' },
+    });
+    assert.equal(ok.status, 200);
+    await drainGameQueue(2000);
+    const board = await Plateau.findByPk(1);
+    assert.equal(board.mode_data.paris_ouverts, true, 'missed Saturday bets are opened for the new season');
+    const published = sent.slice(before);
+    assert.match(String(published[0]), /UNE NOUVELLE SAISON COMMENCE/);
+    assert.ok(published.slice(1).some(msg => typeof msg === 'object' && msg.components), 'bet buttons posted after the announcement');
+  }, () => saturday);
+});

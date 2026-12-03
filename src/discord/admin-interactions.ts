@@ -3,14 +3,11 @@ import { ids, parseStartForce, selectedValue, withStartForce } from './custom-id
 import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, EmbedBuilder, ModalSubmitInteraction, StringSelectMenuBuilder, StringSelectMenuInteraction } from 'discord.js';
 import { SEASON_PRESET_LIST, getSeasonPreset, isBuiltinPreset } from '../domain/season-config';
 import { GameRuleError } from '../domain/types';
-import { catchUpSaturdayBets } from '../game/cron';
+import { launchSeason } from '../game/season-launch';
 import { getMapsForMode, getMode, getVariantsForMode } from '../gamemodes/registry';
 import * as adminService from '../services/admin';
 import { programEnigma } from '../services/enigma';
-import { invalidateBoardCache } from '../utils/canvas';
-import { announce } from './channels';
-import { clearAllPendingTimers, clearPendingTimer } from './pending-timers';
-import config = require('../config');
+import { clearPendingTimer } from './pending-timers';
 
 const optional = (value: string) => (value.trim() ? value.trim() : null);
 
@@ -102,18 +99,9 @@ async function startWizard(i: StringSelectMenuInteraction | ButtonInteraction): 
       new ButtonBuilder().setCustomId('admin_start_cancel').setLabel('Annuler').setStyle(ButtonStyle.Danger))] });
   } else if (id.startsWith('admin_start_confirm::')) {
     const { modeId, variantId, mapId, presetId } = ids.adminConfirm.decode(id);
-    const mode = getMode(modeId);
-    if (!mode || !isBuiltinPreset(presetId)) throw new GameRuleError('PARAMS', 'Impossible de démarrer : paramètres introuvables !');
-    const { star, seasonConfig } = await adminService.startSeason(modeId, variantId, mapId, undefined, presetId, undefined, { force });
-    clearAllPendingTimers();
-    invalidateBoardCache();
-    console.log(`[ADMIN] Nouvelle saison initialisée (${modeId}/${variantId}/${mapId}/preset=${presetId}${force ? ', force=true' : ''}) par ${i.user.id}.`);
+    const { star, seasonConfig, mode } = await launchSeason(i.client, { modeId, variantId, mapId, presetId, actorId: i.user.id, force }, { awaitAnnounce: true });
     const starConfirm = mode.hasStars ? `\nL'étoile a été placée sur la case **${star}**.` : '';
     await editReply(i, { embeds: [], components: [], content: `🎉 **La saison a été initialisée avec succès !**\n\n• **Mode :** ${mode.emoji} **${mode.name}**\n• **Variante :** 📜 **${variantId}**\n• **Map :** 🗺️ **${mapId}**\n• **Preset :** ⚙️ **${seasonConfig.preset}** (${seasonConfig.season.maxTours} tours)${starConfirm}\nLe plateau est prêt à accueillir les joueurs ! Utilisez \`/jouer\` pour rejoindre la partie.` });
-    const ping = config.roleEnigmeId ? `<@&${config.roleEnigmeId}> ` : '';
-    const starLine = mode.hasStars ? `\n🌟 L'étoile a atterri sur la case **${star}** !\n` : '';
-    await announce(i.client, `🏁 ${ping}**UNE NOUVELLE SAISON COMMENCE !** 🏁\n\nLe plateau a été réinitialisé par un administrateur avec les configurations suivantes :\n• **Mode de jeu :** ${mode.emoji} **${mode.name}**\n• **Variante :** 📜 **${variantId}**\n• **Map / Plateau :** 🗺️ **${mapId}**\n• **Preset :** ⚙️ **${seasonConfig.preset}** (${seasonConfig.season.maxTours} tours)\n${starLine}\nTous les scores sont remis à zéro. Utilisez la commande \`/jouer\` pour rejoindre la partie et faire partie de l'aventure ! Bonne chance à tous ! 🎲✨`);
-    await catchUpSaturdayBets(i.client);
   } else throw new GameRuleError('UNKNOWN', 'Action non disponible.');
 }
 
