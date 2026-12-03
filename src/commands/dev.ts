@@ -3,7 +3,7 @@ import { ChatInputCommandInteraction, SlashCommandBuilder } from 'discord.js';
 import { Joueur, Plateau } from '../db/models';
 import { GameRuleError } from '../domain/types';
 import {
-  handle15hReminder, handle17hTransition, handleSaturday10hBets, handleSaturday21hBetsResult,
+  handle15hReminder, handle17hTransition, handleMediaPurge, handleSaturday10hBets, handleSaturday21hBetsResult,
   handleSaturday8hReminder, handleSunday11hBlackMarket, publishHint,
 } from '../game/cron';
 import { triggerEnigmaEnd } from '../game/enigma';
@@ -27,6 +27,7 @@ const STEPS: Record<string, (client: Client) => Promise<unknown>> = {
   ouverture_paris: client => handleSaturday10hBets(client),
   resultat_paris: client => handleSaturday21hBetsResult(client),
   marche_noir: client => handleSunday11hBlackMarket(client),
+  purge_medias: () => handleMediaPurge(),
 };
 const DAYS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
 

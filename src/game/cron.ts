@@ -8,6 +8,7 @@ import { ChannelHost, alertChannel, announce, enigmaChannel, getChannel, sendDir
 import * as season from '../services/season';
 import * as saturday from '../services/saturday';
 import * as quizService from '../services/quiz';
+import { purgeOrphanMedia } from '../services/media';
 import {
   DEFAULT_PLANNING,
   GamePlanning,
@@ -245,6 +246,11 @@ export async function handleSaturday21hBetsResult(client: ChannelHost, pauseMs =
   await afterGameAction(() => event.announceClose(client, closeCtx));
 }
 
+/** Nightly media purge (AUD-DATA-01, MEDIA-08): leaked files and unreferenced uploads past the retention. */
+export async function handleMediaPurge(): Promise<void> {
+  await purgeOrphanMedia();
+}
+
 /** Black market day (or MJ): no enigma, the board opens with the black market. */
 export async function handleSunday11hBlackMarket(client: CronClient, manual = false): Promise<boolean> {
   const result = await season.openBlackMarket();
@@ -357,8 +363,14 @@ export function initCronJobs(client: CronClient, planning: GamePlanning = DEFAUL
   schedule(expr.betsOpen, () => handleSaturday10hBets(client));
   schedule(expr.betsClose, () => handleSaturday21hBetsResult(client));
   schedule(expr.snapshotPurge, async () => {
-    const deleted = await season.purgeOldSnapshots();
-    if (deleted) console.log(`[CRON] ${deleted} anciens snapshots de tours supprimés.`);
+    try {
+      const deleted = await season.purgeOldSnapshots();
+      if (deleted) console.log(`[CRON] ${deleted} anciens snapshots de tours supprimés.`);
+    } catch (error) {
+      // Independent housekeeping: a snapshot failure must not skip the media purge.
+      console.error('[ERROR] Purge des snapshots de tours :', error);
+    }
+    await handleMediaPurge();
   });
 }
 

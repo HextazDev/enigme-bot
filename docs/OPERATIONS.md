@@ -33,6 +33,19 @@ La commande utilise `VACUUM INTO`, puis `PRAGMA integrity_check` sur la copie. E
 
 Les images d'énigmes (#66) ne sont **pas** dans SQLite : elles vivent sous `DATA_DIR/uploads/images/`. Sauvegarder ce dossier avec la base (même moment, mêmes protections : il contient notamment les images originales secrètes des silhouettes). Un fichier absent au moment de publier n'empêche pas la publication (le message part sans lui, avec une alerte MJ).
 
+### Purge des médias orphelins (AUD-DATA-01)
+
+Chaque nuit à minuit (heure de Paris, même tâche que la purge des snapshots de tours), le bot purge sous le verrou de jeu :
+
+* les fichiers de `DATA_DIR/uploads/images/` sans ligne `enigma_media` correspondante (crash entre l'écriture du fichier et son enregistrement) et les fichiers temporaires `.<uuid>.tmp`, **plus vieux que 10 minutes** (un envoi en cours n'est jamais touché) ;
+* les médias envoyés depuis plus de **7 jours** (`MEDIA_ORPHAN_RETENTION_DAYS`) qu'**aucune** énigme ne référence (brouillons abandonnés du back-office) : ligne puis fichier.
+
+Un média référencé par une énigme, quel que soit son statut (y compris `terminee`), n'est jamais supprimé. Une énigme au payload illisible conserve tous les identifiants qu'elle mentionne (`[WARN]`). Les entrées inattendues du dossier (autres noms, sous-dossiers, liens) ne sont jamais touchées. Les suppressions sont journalisées en `[CRON] Purge des médias : …` (identifiants opaques uniquement) ; une suppression impossible donne un `[WARN]` et sera retentée la nuit suivante.
+
+* **Conséquence** : la rétention se compte depuis l'**envoi** de l'image, pas depuis son retrait. Un brouillon rouvert plus de 7 jours après l'envoi d'une image jamais enregistrée dans une énigme, ou une image retirée (énigme modifiée ou supprimée) d'une énigme dont l'image a été envoyée il y a plus de 7 jours, est purgée dès la nuit suivante : la réutiliser est refusé avec `MEDIA_MISSING` ; renvoyer le fichier.
+* **Restauration** : restaurer la base et `uploads/images/` **du même instant**. Une base plus ancienne que le dossier fait apparaître des fichiers sans ligne, supprimés par la purge suivante : arrêter le bot avant restauration et vérifier la paire avant de le redémarrer.
+* **Test manuel** : `/dev etape purge_medias` sur le bot de dev. Les âges (7 jours, 10 minutes de grâce) sont mesurés en heure réelle : décaler l'horloge simulée (`/dev horloge`) ne rend pas une image « ancienne ». Pour tester la purge d'un brouillon, utiliser une image envoyée il y a plus de 7 jours ou appeler `purgeOrphanMedia({ now })` dans un test.
+
 ## Migrer une base existante
 
 1. Arrêter le conteneur du bot et conserver une sauvegarde vérifiée.

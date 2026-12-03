@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Op, Transaction } from 'sequelize';
-import { EnigmaMedia, EnigmaMediaMime } from '../db/models';
+import { Op, QueryTypes, Transaction } from 'sequelize';
+import { EnigmaMedia, EnigmaMediaMime, sequelize } from '../db/models';
 import { createCanvas, loadImage } from 'canvas';
 import { GameRuleError } from '../domain/types';
 import { ENIGMA_MEDIA_ID_RE as MEDIA_ID_RE, EnigmaMediaReference } from '../enigmas/format-interface';
+import { getEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
 import { projectRoot } from '../runtime/paths';
 import config = require('../config');
@@ -292,4 +293,189 @@ export async function assertMediaReferences(
       throw new GameRuleError('MEDIA_TYPE', 'La grille « 4 images » accepte uniquement des images PNG ou JPEG.');
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Orphan purge (AUD-DATA-01, MEDIA-08)
+// ---------------------------------------------------------------------------
+
+/** Unreferenced uploads (abandoned back-office drafts) are kept this long before being purged. */
+export const MEDIA_ORPHAN_RETENTION_DAYS = 7;
+/**
+ * Files younger than this are never treated as orphans: storeImage writes `.<uuid>.tmp`, renames it
+ * and only then INSERTs the row, outside the game lock (an upload may be in flight during the purge).
+ */
+export const MEDIA_ORPHAN_GRACE_MS = 10 * 60_000;
+/** At most this many media ids are listed in the [CRON] summary (the count is always exact). */
+export const MEDIA_PURGE_LOGGED_IDS = 5;
+
+const MEDIA_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.(png|jpg|webp)$/;
+const MEDIA_TEMP_RE = /^\.([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.tmp$/;
+const UUID_ANYWHERE_RE = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi;
+
+export interface MediaPurgeResult {
+  rowsDeleted: number;
+  orphanFilesDeleted: number;
+  tempFilesDeleted: number;
+  ignoredEntries: number;
+}
+
+/** Every media-id-shaped string anywhere in an unreadable payload (conservative: over-keeps, never under-keeps). */
+function scanMediaIds(value: unknown, into: Set<string>): void {
+  if (typeof value === 'string') {
+    for (const match of value.matchAll(UUID_ANYWHERE_RE)) into.add(match[0].toLowerCase());
+  } else if (Array.isArray(value)) {
+    for (const item of value) scanMediaIds(item, into);
+  } else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      scanMediaIds(key, into);
+      scanMediaIds(item, into);
+    }
+  }
+}
+
+/**
+ * Media ids referenced by any enigma, whatever its status (history may still need `terminee` media).
+ * Read raw (bypassing the model's validation hooks) so one corrupted row cannot abort the scan; such a row
+ * (invalid payload or retired format) falls back to a raw UUID scan instead of counting as "references nothing".
+ */
+async function referencedMediaIds(transaction: Transaction): Promise<Set<string>> {
+  const rows = await sequelize.query<{ type: string; payload: unknown }>(
+    'SELECT type, payload FROM enigmes',
+    { type: QueryTypes.SELECT, transaction },
+  );
+  const referenced = new Set<string>();
+  let unreadable = 0;
+  for (const row of rows) {
+    const format = getEnigmaFormat(row.type);
+    if (format) {
+      try {
+        const payload: unknown = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+        for (const ref of format.mediaReferences?.(format.validatePayload(payload)) ?? []) referenced.add(ref.id);
+        continue;
+      } catch {
+        // Fall through to the conservative scan below.
+      }
+    }
+    unreadable += 1;
+    scanMediaIds(row.payload, referenced);
+  }
+  if (unreadable) {
+    console.warn(`[WARN] Purge des médias : ${unreadable} énigme(s) au payload illisible ou au format inconnu, tous les identifiants qu'elles mentionnent sont conservés.`);
+  }
+  return referenced;
+}
+
+async function removeFile(file: string, label: string): Promise<boolean> {
+  try {
+    await fs.rm(file, { force: true });
+    return true;
+  } catch (error) {
+    console.warn(`[WARN] Purge des médias : suppression de ${label} impossible, nouvel essai à la prochaine purge :`, error);
+    return false;
+  }
+}
+
+/**
+ * Daily purge of leaked media (AUD-DATA-01):
+ * 1. `enigma_media` rows older than `retentionDays` that no enigma references are deleted (one transaction),
+ *    then their files once the transaction is committed (a crash in between leaves an orphan file, caught next run);
+ * 2. files under uploads/images/ without a matching row (crash between rename and INSERT) and stale
+ *    `.<uuid>.tmp` files are deleted once older than `graceMs`.
+ * Anything else in the folder (foreign names, folders, symlinks) is left untouched.
+ * Takes the game lock itself (re-entrant under a cron or an interaction lease).
+ *
+ * Retention counts from the upload (`created_at`), not from the moment a media stopped being referenced:
+ * a media detached from its enigma more than `retentionDays` after its upload is purged at the next run.
+ *
+ * Ages are measured in real time, not on the dev virtual clock (gameNow()): this is storage housekeeping,
+ * not a game rule, and both file mtimes and `created_at` (DataTypes.NOW) are written in real time. A shifted
+ * /dev horloge would otherwise purge fresh uploads or defeat the grace period of an in-flight upload (AUD-CLK-01).
+ */
+export async function purgeOrphanMedia(options: { now?: Date; retentionDays?: number; graceMs?: number } = {}): Promise<MediaPurgeResult> {
+  // Real time on purpose (not gameNow()): see the doc comment above.
+  const now = options.now ?? new Date();
+  const retentionDays = options.retentionDays ?? MEDIA_ORPHAN_RETENTION_DAYS;
+  const graceMs = options.graceMs ?? MEDIA_ORPHAN_GRACE_MS;
+  if (!Number.isFinite(retentionDays) || retentionDays < 0 || !Number.isFinite(graceMs) || graceMs < 0) {
+    throw new RangeError('Purge des médias : rétention et délai de grâce doivent être des durées positives.');
+  }
+  const rowCutoff = new Date(now.getTime() - retentionDays * 86_400_000);
+  const fileCutoff = now.getTime() - graceMs;
+
+  return withGameLock('media-purge', async () => {
+    const root = mediaRoot();
+    const result: MediaPurgeResult = { rowsDeleted: 0, orphanFilesDeleted: 0, tempFilesDeleted: 0, ignoredEntries: 0 };
+
+    const { expired, registeredFiles, referenced } = await sequelize.transaction(async transaction => {
+      const refs = await referencedMediaIds(transaction);
+      const rows = await EnigmaMedia.findAll({ attributes: ['id', 'mime', 'created_at'], transaction });
+      const toDelete = rows.filter(row => row.created_at < rowCutoff && !refs.has(row.id));
+      if (toDelete.length) {
+        await EnigmaMedia.destroy({ where: { id: { [Op.in]: toDelete.map(row => row.id) } }, transaction });
+      }
+      const doomed = new Set(toDelete.map(row => row.id));
+      const kept = new Set(rows.filter(row => !doomed.has(row.id)).map(row => `${row.id}.${mediaExtension(row.mime)}`));
+      return { expired: toDelete, registeredFiles: kept, referenced: refs };
+    });
+    result.rowsDeleted = expired.length;
+
+    for (const row of expired) {
+      await removeFile(mediaFilePath(row.id, row.mime, root), `du fichier du média ${row.id}`);
+    }
+    if (expired.length) {
+      const listed = expired.slice(0, MEDIA_PURGE_LOGGED_IDS).map(row => row.id).join(', ');
+      const more = expired.length > MEDIA_PURGE_LOGGED_IDS ? ', …' : '';
+      console.log(`[CRON] Purge des médias : ${expired.length} média(s) envoyé(s) depuis plus de ${retentionDays} jour(s) et non référencé(s) supprimé(s) (${listed}${more}).`);
+    }
+
+    let entries: import('node:fs').Dirent[];
+    try {
+      entries = await fs.readdir(root, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn('[WARN] Purge des médias : lecture du dossier des médias impossible, nouvel essai à la prochaine purge :', error);
+      }
+      return result;
+    }
+
+    for (const entry of entries) {
+      const fileMatch = MEDIA_FILE_RE.exec(entry.name);
+      const tempMatch = fileMatch ? null : MEDIA_TEMP_RE.exec(entry.name);
+      if (!entry.isFile() || (!fileMatch && !tempMatch)) {
+        result.ignoredEntries += 1;
+        continue;
+      }
+      if (fileMatch && registeredFiles.has(entry.name)) continue;
+      const file = path.join(root, entry.name);
+      let mtime: number;
+      try {
+        mtime = (await fs.lstat(file)).mtimeMs;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          const id = (fileMatch ?? tempMatch)![1]!;
+          console.warn(`[WARN] Purge des médias : lecture de l'entrée ${id} impossible, ignorée jusqu'à la prochaine purge :`, error);
+        }
+        continue;
+      }
+      if (mtime > fileCutoff) continue;
+      const id = (fileMatch ?? tempMatch)![1]!;
+      if (fileMatch && referenced.has(id)) {
+        // Possible when the conservative scan of an unreadable payload mentions this id: keep it and flag it.
+        console.warn(`[WARN] Purge des médias : le fichier du média ${id} est référencé par une énigme mais non enregistré ; conservé.`);
+        continue;
+      }
+      if (!(await removeFile(file, fileMatch ? `du fichier orphelin ${id}` : `du fichier temporaire ${id}`))) continue;
+      if (fileMatch) result.orphanFilesDeleted += 1;
+      else result.tempFilesDeleted += 1;
+    }
+
+    if (result.orphanFilesDeleted || result.tempFilesDeleted) {
+      console.log(`[CRON] Purge des médias : ${result.orphanFilesDeleted} fichier(s) orphelin(s) et ${result.tempFilesDeleted} fichier(s) temporaire(s) supprimé(s).`);
+    }
+    if (result.ignoredEntries) {
+      console.warn(`[WARN] Purge des médias : ${result.ignoredEntries} entrée(s) inattendue(s) dans le dossier des médias ignorée(s).`);
+    }
+    return result;
+  }, true);
 }
