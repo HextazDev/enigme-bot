@@ -257,6 +257,28 @@ const migrations = [
     }
     await db.query('CREATE INDEX IF NOT EXISTS enigma_media_uploaded_by ON enigma_media (uploaded_by)', { transaction });
   } },
+  { name: '017-board-duels', up: async (db: Sequelize, transaction: Transaction) => {
+    const qi = db.getQueryInterface();
+    const existing = await qi.showAllTables({ transaction });
+    if (!existing.includes('board_duels')) {
+      await qi.createTable('board_duels', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        tour: { type: DataTypes.INTEGER, allowNull: false },
+        challenger_id: { type: DataTypes.STRING, allowNull: false },
+        opponent_id: { type: DataTypes.STRING, allowNull: false },
+        minigame_id: { type: DataTypes.STRING, allowNull: false },
+        stake: { type: DataTypes.INTEGER, allowNull: false },
+        pot: { type: DataTypes.INTEGER, allowNull: false },
+        quiz_session_id: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
+        status: { type: DataTypes.STRING, allowNull: false, defaultValue: 'open' },
+        winner_id: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+        created_at: { type: DataTypes.DATE, allowNull: false },
+        resolved_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+      }, { transaction });
+    }
+    await db.query('CREATE INDEX IF NOT EXISTS board_duels_status ON board_duels (status)', { transaction });
+    await db.query('CREATE INDEX IF NOT EXISTS board_duels_tour ON board_duels (tour)', { transaction });
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

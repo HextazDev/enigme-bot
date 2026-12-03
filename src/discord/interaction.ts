@@ -16,7 +16,7 @@ export function isPublicReply(interaction: Interaction): boolean {
 /** `showModal` must be the first response, so these interactions are not acknowledged in advance. */
 export function opensModal(interaction: Interaction): boolean {
   if (interaction.isChatInputCommand()) return interaction.commandName === 'admin' && interaction.options.getSubcommand(false) === 'programmer_enigme';
-  return interaction.isButton() && interaction.customId.startsWith('pari_');
+  return interaction.isButton() && (interaction.customId.startsWith('pari_') || interaction.customId.startsWith('duel_stake_modal_'));
 }
 // Slash commands reserved to the MJ, whatever the Discord permissions.
 const MJ_COMMANDS = ['dev', 'admin'];

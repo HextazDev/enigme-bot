@@ -28,6 +28,7 @@ import { HomestretchEntry, enterHomestretchIfDue } from '../gamemodes/mario_part
 import { isSaturdayEventOpen } from './saturday';
 import { revokeMagicLinksInTransaction } from './magic-link';
 import { cancelOpenQuizSessionsInTransaction } from './quiz';
+import { DuelResolution, cancelDuelsOfPlayerInTransaction, cancelOpenDuelsInTransaction, settleOpenDuelsInTransaction, undoDuelsInTransaction } from './board-duel';
 import { gameNow } from '../utils/clock';
 import config = require('../config');
 
@@ -107,6 +108,7 @@ export async function startSeason(
     if (!force) await checkNoActiveSeason(transaction);
     await Joueur.destroy({ where: {}, transaction });
     await TourSnapshot.destroy({ where: {}, transaction });
+    await cancelOpenDuelsInTransaction(transaction, now, false);
     await Enigme.update({ statut: 'terminee' }, { where: { statut: 'active' }, transaction });
     await cancelOpenQuizSessionsInTransaction(transaction);
     await revokeMagicLinksInTransaction(transaction, {}, now);
@@ -306,6 +308,8 @@ export async function undoTurn(userId: string): Promise<{ tour: number }> {
     if (snapshot.mode_data !== null && snapshot.mode_data !== undefined) validatePlayerModeData(snapshot.mode_data);
     if (snapshot.plateau_mode_data !== null && snapshot.plateau_mode_data !== undefined) record(snapshot.plateau_mode_data, 'plateau mode_data snapshot');
     const restoredBonusDie = validateMarioBonusDie(snapshot.de_bonus_enigme);
+    // Board duels started or settled after this snapshot (#74): cancel, or refuse to protect the escrowed coins.
+    await undoDuelsInTransaction(userId, plateau.tour, new Date(snapshot.timestamp), new Set(otherSnapshots.map(o => o.discord_id)), transaction, gameNow());
     Object.assign(joueur, {
       position: snapshot.position ?? joueur.position, temp_choix_direction: snapshot.temp_choix_direction ?? null,
       pieces: snapshot.pieces ?? joueur.pieces, etoiles: snapshot.etoiles ?? joueur.etoiles, inventaire: snapshot.inventaire ?? [],
@@ -415,7 +419,7 @@ export async function setTour(tour: number): Promise<void> {
 }
 
 /** Exceptional MJ action: start a turn without enigma. */
-export async function skipEnigma(random: Random = Math.random): Promise<{ tour: number; maxTours: number; homestretch: HomestretchEntry | null }> {
+export async function skipEnigma(random: Random = Math.random, now: Date = gameNow()): Promise<{ tour: number; maxTours: number; homestretch: HomestretchEntry | null; duels: DuelResolution[] }> {
   return run(async transaction => {
     const plateau = await requireBoard(transaction);
     if (plateau.enigme_status === 'season_ended') throw new GameRuleError('CLOSED', 'Aucune saison en cours.');
@@ -445,15 +449,17 @@ export async function skipEnigma(random: Random = Math.random): Promise<{ tour: 
     plateau.enigme_resolue = true;
     plateau.enigme_status = 'finished';
     const cfg = resolveSeasonConfig(plateau);
+    const duels = await settleOpenDuelsInTransaction(transaction, now);
     const players = await Joueur.findAll({ transaction });
     const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction);
     await plateau.save({ transaction });
-    return { tour: plateau.tour, maxTours: cfg.season.maxTours, homestretch };
+    return { tour: plateau.tour, maxTours: cfg.season.maxTours, homestretch, duels };
   });
 }
 
 export async function kickPlayer(userId: string): Promise<void> {
   return run(async transaction => {
+    await cancelDuelsOfPlayerInTransaction(userId, transaction, gameNow());
     await TourSnapshot.destroy({ where: { discord_id: userId }, transaction });
     await Joueur.destroy({ where: { discord_id: userId }, transaction });
   });

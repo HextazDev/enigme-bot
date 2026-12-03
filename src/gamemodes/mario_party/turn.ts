@@ -5,12 +5,13 @@ import { marioPending } from '../../domain/persisted';
 import { isHomestretchTurn, resolveEnabledSpecialDice, resolveEnabledStandardItems, resolveSeasonConfig } from '../../domain/season-config';
 import { Op, Transaction } from 'sequelize';
 import { Joueur, Plateau, sequelize } from '../../db/models';
-import { BoardCase, ChestKind, GameRuleError, Item, MarioDropItemPending, MarioMinigamePending, MarioPending, PushYourLuckStage, Random, isTrap, newToken, pick, randomInt } from '../../domain/types';
+import { BoardCase, ChestKind, GameRuleError, Item, MarioDropItemPending, MarioMinigamePending, MarioPending, PushYourLuckStage, Random, isDuelPending, isTrap, newToken, pick, randomInt } from '../../domain/types';
 import { withGameLock } from '../../game/transaction';
 import { getActiveBoardCases } from '../registry';
 import { gameNow } from '../../utils/clock';
 import { formatWeekday, isBlackMarketDay, resolvePlanning } from '../../domain/schedule';
 import { isSaturdayClosed } from '../../services/season';
+import { DuelStep, assertNoPendingDuelRound, planDuelAfterLanding } from '../../services/board-duel';
 import { applyLanding } from './landing';
 import { ITEMS, itemByKey } from './items';
 import {
@@ -30,7 +31,7 @@ interface State { joueur: Joueur; plateau: Plateau; cases: BoardCase[] }
 interface MoveBase { joueur: Joueur; plateau: Plateau; walked: number }
 export type MoveOutcome =
   | MoveBase & { kind: 'stopped'; stop: MarioStop; caseId: number; shop: Item[]; pending: MarioPending }
-  | MoveBase & { kind: 'landed'; caseArrivee: BoardCase; effects: LandingEvent[]; minigame: MarioMinigamePending | null; dropItem: MarioDropItemPending | null };
+  | MoveBase & { kind: 'landed'; caseArrivee: BoardCase; effects: LandingEvent[]; minigame: MarioMinigamePending | null; dropItem: MarioDropItemPending | null; duel: DuelStep | null };
 
 export interface Options { random?: Random; now?: Date }
 
@@ -55,6 +56,10 @@ function requirePending(joueur: Joueur, type: MarioStop): MarioPending {
   const pending = marioPending(joueur.action_en_attente);
   if (!pending || pending.type !== type || pending.case !== joueur.position) throw new GameRuleError('STALE', 'Cette action a expiré.');
   return pending;
+}
+/** Once the landing is settled (no choice, no step left), a `Duel` space or a shared space may start a duel set-up. */
+function planDuel(state: State, transaction: Transaction, options: Required<Options>): Promise<DuelStep | null> {
+  return planDuelAfterLanding(state.joueur, state.plateau, findCase(state.cases, state.joueur.position).type, transaction, options);
 }
 function run<T>(userId: string, action: (transaction: Transaction) => Promise<T>): Promise<T> {
   return withGameLock(userId, () => sequelize.transaction(action));
@@ -111,7 +116,8 @@ async function move(state: State, actor: Actor, resume: MarioStop | null, transa
       await joueur.save({ transaction });
     }
   }
-  return { kind: 'landed', caseArrivee, effects, minigame, dropItem, joueur, plateau, walked };
+  const duel = minigame || dropItem ? null : await planDuel(state, transaction, options);
+  return { kind: 'landed', caseArrivee, effects, minigame, dropItem, duel, joueur, plateau, walked };
 }
 
 function withDefaults(options: Options): Required<Options> {
@@ -127,6 +133,7 @@ export async function startTurn(actor: Actor, options: Options = {}): Promise<{ 
     requireAwake(joueur);
     requireBoardOpen(plateau, opts.now);
     if (joueur.action_en_attente || joueur.cases_restantes > 0) throw new GameRuleError('IN_PROGRESS', "Termine d'abord ton déplacement en cours.");
+    await assertNoPendingDuelRound(joueur.discord_id, transaction);
     await saveTurnSnapshot(joueur, plateau, transaction);
     const roll = rollTurnDice(joueur, opts.random);
     Object.assign(joueur, roll.state);
@@ -289,9 +296,9 @@ export type DropItemResolution =
 
 export type ExpiredPending =
   | { type: MarioStop; move: MoveOutcome }
-  | { type: 'coffres'; outcome: ChestResolution; joueur: Joueur; plateau: Plateau }
-  | { type: 'stop_ou_encore'; resolution: Extract<PushYourLuckResolution, { status: 'secured' }>; joueur: Joueur; plateau: Plateau }
-  | ({ type: 'drop_item'; joueur: Joueur; plateau: Plateau } & Extract<DropItemResolution, { keptNew: false }>);
+  | { type: 'coffres'; outcome: ChestResolution; joueur: Joueur; plateau: Plateau; duel: DuelStep | null }
+  | { type: 'stop_ou_encore'; resolution: Extract<PushYourLuckResolution, { status: 'secured' }>; joueur: Joueur; plateau: Plateau; duel: DuelStep | null }
+  | ({ type: 'drop_item'; joueur: Joueur; plateau: Plateau; duel: DuelStep | null } & Extract<DropItemResolution, { keptNew: false }>);
 
 export type PushYourLuckTurnOutcome =
   | {
@@ -307,6 +314,7 @@ export type PushYourLuckTurnOutcome =
     pending: null;
     joueur: Joueur;
     plateau: Plateau;
+    duel: DuelStep | null;
   };
 
 function isChestChoice(value: number): value is ChestChoice {
@@ -318,9 +326,10 @@ async function applyChestSelection(
   chests: readonly [ChestKind, ChestKind, ChestKind],
   choice: ChestChoice,
   transaction: Transaction,
-  random: Random,
-): Promise<{ outcome: ChestResolution; joueur: Joueur; plateau: Plateau }> {
+  options: Required<Options>,
+): Promise<{ outcome: ChestResolution; joueur: Joueur; plateau: Plateau; duel: DuelStep | null }> {
   const { joueur, plateau } = state;
+  const random = options.random;
   const seasonConfig = resolveSeasonConfig(plateau);
   const standardItems = resolveEnabledStandardItems(seasonConfig);
   const outcome = resolveChestOutcome({
@@ -338,7 +347,7 @@ async function applyChestSelection(
   }
   joueur.action_en_attente = null;
   await joueur.save({ transaction });
-  return { outcome, joueur, plateau };
+  return { outcome, joueur, plateau, duel: await planDuel(state, transaction, options) };
 }
 
 /** Open one of the 3 chests in an active Chests mini-game. */
@@ -346,7 +355,7 @@ export async function chooseChest(
   actor: Actor,
   chestIndex: number,
   options: Options = {},
-): Promise<{ outcome: ChestResolution; joueur: Joueur; plateau: Plateau }> {
+): Promise<{ outcome: ChestResolution; joueur: Joueur; plateau: Plateau; duel: DuelStep | null }> {
   if (!isChestChoice(chestIndex)) throw new GameRuleError('ACTION', 'Coffre invalide.');
   const opts = withDefaults(options);
   return run(actor.id, async transaction => {
@@ -356,7 +365,7 @@ export async function chooseChest(
     if (!pending || pending.type !== 'coffres') {
       throw new GameRuleError('STALE', 'Ce mini-jeu a expiré.');
     }
-    return applyChestSelection(state, pending.chests, chestIndex, transaction, opts.random);
+    return applyChestSelection(state, pending.chests, chestIndex, transaction, opts);
   });
 }
 
@@ -396,7 +405,7 @@ export async function playPushYourLuck(
     }
     state.joueur.action_en_attente = null;
     await state.joueur.save({ transaction });
-    return { kind: 'finished', resolution, pending: null, joueur: state.joueur, plateau: state.plateau };
+    return { kind: 'finished', resolution, pending: null, joueur: state.joueur, plateau: state.plateau, duel: await planDuel(state, transaction, opts) };
   });
 }
 
@@ -406,7 +415,7 @@ export async function resolveDroppedItem(
   choice: string,
   options: Options = {},
   expectedToken?: string,
-): Promise<DropItemResolution & { joueur: Joueur; plateau: Plateau }> {
+): Promise<DropItemResolution & { joueur: Joueur; plateau: Plateau; duel: DuelStep | null }> {
   const opts = withDefaults(options);
   return run(actor.id, async transaction => {
     const state = await load(actor.id, transaction);
@@ -423,7 +432,7 @@ export async function resolveDroppedItem(
     if (choice === 'new') {
       state.joueur.action_en_attente = null;
       await state.joueur.save({ transaction });
-      return { keptNew: false, discardedName: dropped.name, joueur: state.joueur, plateau: state.plateau };
+      return { keptNew: false, discardedName: dropped.name, joueur: state.joueur, plateau: state.plateau, duel: await planDuel(state, transaction, opts) };
     }
     if (choice === 'keep') {
       const limit = resolveSeasonConfig(state.plateau).economy.inventoryLimit;
@@ -433,7 +442,7 @@ export async function resolveDroppedItem(
       state.joueur.inventaire = [...state.joueur.inventaire, dropped.name];
       state.joueur.action_en_attente = null;
       await state.joueur.save({ transaction });
-      return { keptNew: true, discardedName: null, receivedName: dropped.name, joueur: state.joueur, plateau: state.plateau };
+      return { keptNew: true, discardedName: null, receivedName: dropped.name, joueur: state.joueur, plateau: state.plateau, duel: await planDuel(state, transaction, opts) };
     }
     if (!/^\d+$/.test(choice)) {
       throw new GameRuleError('SLOT', "L'objet à remplacer n'existe plus.");
@@ -447,7 +456,7 @@ export async function resolveDroppedItem(
     state.joueur.inventaire = inventory;
     state.joueur.action_en_attente = null;
     await state.joueur.save({ transaction });
-    return { keptNew: true, discardedName, receivedName: dropped.name, joueur: state.joueur, plateau: state.plateau };
+    return { keptNew: true, discardedName, receivedName: dropped.name, joueur: state.joueur, plateau: state.plateau, duel: await planDuel(state, transaction, opts) };
   });
 }
 
@@ -457,7 +466,8 @@ export async function expirePending(actor: Actor, token: string, options: Option
   return run(actor.id, async transaction => {
     const joueur = await Joueur.findByPk(actor.id, { transaction });
     const pending = joueur ? marioPending(joueur.action_en_attente) : null;
-    if (!pending || pending.token !== token) return null;
+    // Duel set-ups expire through board-duel.ts (expireDuelPending).
+    if (!pending || pending.token !== token || isDuelPending(pending)) return null;
     const state = await load(actor.id, transaction);
     if (pending.type === 'coffres' || pending.type === 'stop_ou_encore' || pending.type === 'drop_item') {
       if (state.plateau.enigme_status === 'active' || isSaturdayClosed(state.plateau, opts.now)) return null;
@@ -465,7 +475,7 @@ export async function expirePending(actor: Actor, token: string, options: Option
     if (pending.type === 'coffres') {
       const randomChoice = Math.floor(opts.random() * 3);
       const choice: ChestChoice = randomChoice === 1 ? 1 : randomChoice === 2 ? 2 : 0;
-      const result = await applyChestSelection(state, pending.chests, choice, transaction, opts.random);
+      const result = await applyChestSelection(state, pending.chests, choice, transaction, opts);
       return { type: 'coffres', ...result };
     }
     if (pending.type === 'stop_ou_encore') {
@@ -474,13 +484,13 @@ export async function expirePending(actor: Actor, token: string, options: Option
       state.joueur.pieces += resolution.gained;
       state.joueur.action_en_attente = null;
       await state.joueur.save({ transaction });
-      return { type: 'stop_ou_encore', resolution, joueur: state.joueur, plateau: state.plateau };
+      return { type: 'stop_ou_encore', resolution, joueur: state.joueur, plateau: state.plateau, duel: await planDuel(state, transaction, opts) };
     }
     if (pending.type === 'drop_item') {
       const dropped = itemByKey(pending.itemKey);
       state.joueur.action_en_attente = null;
       await state.joueur.save({ transaction });
-      return { type: 'drop_item', keptNew: false, discardedName: dropped.name, joueur: state.joueur, plateau: state.plateau };
+      return { type: 'drop_item', keptNew: false, discardedName: dropped.name, joueur: state.joueur, plateau: state.plateau, duel: await planDuel(state, transaction, opts) };
     }
     const type = pending.type;
     if (type === 'intersection') state.joueur.temp_choix_direction = at(findCase(state.cases, state.joueur.position).next, 0);

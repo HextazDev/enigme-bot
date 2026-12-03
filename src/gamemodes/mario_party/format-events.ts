@@ -206,6 +206,7 @@ export function formatLandingEvent(event: LandingEvent): string {
     case 'duel_win': return `\n🏆 **${event.actorName}** gagne le duel et vole ${event.amount} pièces ! *(${event.actorName}: ${event.playerCoins} 🪙 | <@${event.targetId}>: ${event.targetCoins} 🪙)*`;
     case 'duel_loss': return `\n🏆 <@${event.targetId}> gagne le duel et vole ${event.amount} pièces ! *(<@${event.targetId}>: ${event.targetCoins} 🪙 | ${event.actorName}: ${event.playerCoins} 🪙)*`;
     case 'duel_tie': return `\n🤝 Égalité ! Rien ne se passe.`;
+    case 'duel_space': return `\n⚔️ **Case Duel !** **${event.actorName}** va défier un adversaire en 1v1 !`;
     case 'duel_no_target': return `\n🎭 **Coup du Sort !** Duel annulé, pas d'adversaire.`;
     case 'fate_gift': return `\n🎭 **Coup du Sort !** **${event.actorName}** doit donner ${event.amount} pièces à <@${event.targetId}> ! *(Reste: ${event.playerCoins} 🪙 | <@${event.targetId}> a ${event.targetCoins} 🪙)*`;
     case 'fate_no_gift': return `\n🎭 **Coup du Sort !** Don annulé, personne à qui donner.`;

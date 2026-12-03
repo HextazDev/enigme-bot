@@ -35,6 +35,7 @@ test('HOME-01: default homestretch config is present in defaults and every built
     doubleBlueRed: true,
     lastPlaceBonus: { enabled: true, pieces: 10, giveRandomItem: true },
     blackMarketShop: true,
+    sameSpaceDuel: true,
   };
   assert.deepEqual(DEFAULT_SEASON_CONFIG.homestretch, expected);
   for (const preset of Object.values(SEASON_PRESETS)) assert.deepEqual(preset.homestretch, expected);
@@ -57,6 +58,7 @@ test('HOME-01: partial homestretch input merges onto the base and switches the p
     doubleBlueRed: true,
     lastPlaceBonus: { enabled: true, pieces: 4, giveRandomItem: true },
     blackMarketShop: true,
+    sameSpaceDuel: true,
   });
 });
 
@@ -72,7 +74,7 @@ test('HOME-01: invalid homestretch values are refused with CONFIG', () => {
     { lastPlaceBonus: { enabled: 'true' } },
     { lastPlaceBonus: { unknown: true } },
     { lastPlaceBonus: [] },
-    { sameSpaceDuel: true },
+    { sameSpaceDuel: 'true' },
     'nope',
   ];
   for (const homestretch of bad) {
@@ -138,6 +140,8 @@ test('HOME-03: entering the homestretch at 17h announces once and boosts every t
     doubleBlueRed: { blue: 6, red: 6 },
     lastPlaceBonus: { pieces: 10, giveRandomItem: true },
     blackMarketShop: true,
+    sameSpaceDuel: true,
+    duelSpaceStake: null,
   });
   assert.deepEqual(entry.recipients.map(r => r.discordId).sort(), ['last_a', 'last_b']);
   const a = await Joueur.findByPk('last_a');
@@ -187,10 +191,10 @@ test('HOME-03: before the threshold, disabled homestretch, single active player 
 });
 
 test('HOME-03: only enabled effects are announced; disabled boost grants nothing', async () => {
-  await setup({ tour: 25, season_config: cfgWith({ doubleBlueRed: false, blackMarketShop: false, lastPlaceBonus: { enabled: false } }) });
+  await setup({ tour: 25, season_config: cfgWith({ doubleBlueRed: false, blackMarketShop: false, sameSpaceDuel: false, lastPlaceBonus: { enabled: false } }) });
   await Joueur.bulkCreate([{ discord_id: 'p1', etoiles: 1 }, { discord_id: 'p2', pieces: 2 }]);
   const result = await season.dailyTransition(WED_17H, () => 0);
-  assert.deepEqual(result.homestretch.effects, { doubleBlueRed: null, lastPlaceBonus: null, blackMarketShop: false });
+  assert.deepEqual(result.homestretch.effects, { doubleBlueRed: null, lastPlaceBonus: null, blackMarketShop: false, sameSpaceDuel: false, duelSpaceStake: null });
   assert.deepEqual(result.homestretch.recipients, []);
   assert.equal((await Joueur.findByPk('p2')).pieces, 2);
   const text = formatHomestretchAnnouncement(result.homestretch, id => id);
@@ -203,7 +207,7 @@ test('HOME-03: only enabled effects are announced; disabled boost grants nothing
 test('HOME-03: announcement lists enabled effects and boosted players', async () => {
   const text = formatHomestretchAnnouncement({
     tour: 26, threshold: 26, turns: 5, maxTours: 30,
-    effects: { doubleBlueRed: { blue: 6, red: 6 }, lastPlaceBonus: { pieces: 10, giveRandomItem: true }, blackMarketShop: true },
+    effects: { doubleBlueRed: { blue: 6, red: 6 }, lastPlaceBonus: { pieces: 10, giveRandomItem: true }, blackMarketShop: true, sameSpaceDuel: false, duelSpaceStake: null },
     recipients: [{ discordId: 'x', pieces: 10, item: '🍄 Champignon' }, { discordId: 'y', pieces: 10, item: null }],
   }, id => `Nom-${id}`);
   assert.match(text, /5 derniers tours/);
@@ -306,7 +310,7 @@ test('HOME-05: the MJ skip to the last turn keeps the board open, so the homestr
 test('HOME-06: a late entry announces the turns actually left, not the configured duration', () => {
   const entry = {
     tour: 28, threshold: 26, turns: 5, maxTours: 30,
-    effects: { doubleBlueRed: null, lastPlaceBonus: null, blackMarketShop: false },
+    effects: { doubleBlueRed: null, lastPlaceBonus: null, blackMarketShop: false, sameSpaceDuel: false, duelSpaceStake: null },
     recipients: [],
   };
   const text = formatHomestretchAnnouncement(entry, id => id);
@@ -319,7 +323,7 @@ test('HOME-06: a late entry announces the turns actually left, not the configure
 test('HOME-06: the last turn alone is announced in the singular', () => {
   const text = formatHomestretchAnnouncement({
     tour: 30, threshold: 30, turns: 1, maxTours: 30,
-    effects: { doubleBlueRed: null, lastPlaceBonus: null, blackMarketShop: false },
+    effects: { doubleBlueRed: null, lastPlaceBonus: null, blackMarketShop: false, sameSpaceDuel: false, duelSpaceStake: null },
     recipients: [],
   }, id => id);
   assert.match(text, /dernier tour/);

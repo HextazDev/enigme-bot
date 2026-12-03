@@ -7,6 +7,8 @@ import { resolveSeasonConfig } from '../domain/season-config';
 import { PromptRow } from '../gamemodes/mode-interface';
 import { loadGameMenu } from '../services/player';
 import { getSaturdayJouerNotice, isSaturdayClosed } from '../services/saturday';
+import { getPlayerDuelStatus } from '../services/board-duel';
+import { duelPlayRow } from '../gamemodes/mario_party/duel-discord';
 import { BOARD_IMAGE_EXTENSION, generateZoomedBoardImage } from '../utils/canvas';
 
 export const data = new SlashCommandBuilder()
@@ -69,8 +71,18 @@ export async function execute(interaction: ChatInputCommandInteraction | ButtonI
   let content = `${header}\n**Tes statistiques :**\n${statsLine}${modifiersLine}\n\nTu es sur la case **${joueur.position}**. Que veux-tu faire ?`;
   const saturday = mode.hasShop && isSaturdayClosed(plateau);
   const locked = plateau.enigme_status === 'active';
-  const canPlay = joueur.a_le_droit_de_jouer && !saturday && !locked;
+  // Board duel (#74): an unfinished round blocks the die (anti-dodge) until it is played or the turn ends.
+  const duel = mode.hasShop ? await getPlayerDuelStatus(joueur.discord_id) : null;
+  const duelBlocks = !!duel && !duel.myRoundDone;
+  const canPlay = joueur.a_le_droit_de_jouer && !saturday && !locked && !duelBlocks;
   const components: PromptRow[] = [];
+  if (duel) {
+    const stake = `mise ${duel.duel.stake} pièce${duel.duel.stake > 1 ? 's' : ''}, pot ${duel.duel.pot}`;
+    if (duelBlocks) {
+      content += `\n\n⚔️ **Duel en cours contre <@${duel.rivalId}>** (${stake}) : joue ta manche pour débloquer ton lancer de dé !`;
+      components.push(duelPlayRow());
+    } else content += `\n\n⚔️ **Duel contre <@${duel.rivalId}>** (${stake}) : ta manche est jouée, en attente de <@${duel.rivalId}> (verdict au plus tard à la fin du tour).`;
+  }
   const pending = mode.getInteractions().renderPending(joueur, plateau);
   const actions = new ActionRowBuilder<ButtonBuilder>();
   if (pending) {

@@ -3,6 +3,7 @@ import { Joueur, Plateau } from '../../db/models';
 import { SeasonConfig, homestretchThreshold, resolveEnabledStandardItems } from '../../domain/season-config';
 import { compareStarScore } from '../../domain/ranking';
 import { Random, pick } from '../../domain/types';
+import { getActiveBoardCases } from '../registry';
 
 export interface HomestretchRecipient {
   discordId: string;
@@ -22,6 +23,9 @@ export interface HomestretchEntry {
     doubleBlueRed: { blue: number; red: number } | null;
     lastPlaceBonus: { pieces: number; giveRandomItem: boolean } | null;
     blackMarketShop: boolean;
+    sameSpaceDuel: boolean;
+    /** Boosted stake of the `Duel` spaces, or null when this board has none. */
+    duelSpaceStake: number | null;
   };
   recipients: HomestretchRecipient[];
 }
@@ -87,6 +91,8 @@ export async function enterHomestretchIfDue(
         ? { pieces: rules.lastPlaceBonus.pieces, giveRandomItem: rules.lastPlaceBonus.giveRandomItem }
         : null,
       blackMarketShop: rules.blackMarketShop,
+      sameSpaceDuel: rules.sameSpaceDuel,
+      duelSpaceStake: getActiveBoardCases(plateau).some(c => c.type === 'Duel') ? cfg.duel.homestretchStake : null,
     },
     recipients,
   };
@@ -102,9 +108,11 @@ export function formatHomestretchAnnouncement(entry: HomestretchEntry, nameOf: (
     '🏁 **DERNIÈRE LIGNE DROITE !** 🏁',
     `Nous entrons dans ${span} de la saison (tour ${entry.tour}/${entry.maxTours}${late}). Tout peut encore basculer !`,
   ];
-  const { doubleBlueRed, lastPlaceBonus, blackMarketShop } = entry.effects;
+  const { doubleBlueRed, lastPlaceBonus, blackMarketShop, sameSpaceDuel, duelSpaceStake } = entry.effects;
   if (doubleBlueRed) lines.push(`🔵🔴 Les cases Bleues et Rouges sont doublées : **+${doubleBlueRed.blue}** / **-${doubleBlueRed.red}** pièces.`);
   if (blackMarketShop) lines.push('🛍️ Les objets du **Marché Noir** rejoignent les boutiques jusqu’à la fin de la saison.');
+  if (sameSpaceDuel) lines.push('⚔️ Atterrir sur la case d’un autre joueur déclenche un **Duel 1v1** à mise libre !');
+  if (duelSpaceStake !== null) lines.push(`⚔️ La mise des cases Duel passe à **${duelSpaceStake} pièces**.`);
   if (lastPlaceBonus) {
     if (entry.recipients.length) {
       const boosted = entry.recipients

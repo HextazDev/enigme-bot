@@ -45,4 +45,5 @@ export type LandingEvent =
   | { kind: 'fate_coins'; actorName: string; targetId: string; playerCoins: number; targetCoins: number }
   | { kind: 'fate_no_coins' }
   | { kind: 'fate_stars'; actorName: string; targetId: string; playerStars: number; targetStars: number }
-  | { kind: 'fate_no_stars' };
+  | { kind: 'fate_no_stars' }
+  | { kind: 'duel_space'; actorName: string };

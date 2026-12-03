@@ -10,6 +10,18 @@ function formatSec(ms: number): string {
   return `${(Math.max(0, ms) / 1000).toFixed(1).replace('.', ',')}s`;
 }
 
+function duelOutcomeText(duel: NonNullable<QuizPlayState['duel']>): string {
+  switch (duel.outcome) {
+    case 'won': return `🏆 Victoire ! Tu remportes le pot de ${duel.pot} pièces.`;
+    case 'lost': return `Défaite : ton adversaire remporte le pot de ${duel.pot} pièces.`;
+    case 'tie': return `Égalité parfaite : tu récupères ta mise de ${duel.stake} pièces.`;
+    case 'cancelled': return `Duel annulé : ta mise de ${duel.stake} pièces t’a été rendue.`;
+    default: return duel.rivalDone
+      ? 'Verdict en cours…'
+      : 'En attente de la manche de ton adversaire : le verdict tombera sur Discord dès qu’il aura joué (au plus tard à la fin du tour).';
+  }
+}
+
 function formatRewardLabel(reward: { pieces: number; etoiles: number }): string {
   const parts: string[] = [];
   if (reward.pieces > 0) parts.push(`${reward.pieces} pièce${reward.pieces > 1 ? 's' : ''}`);
@@ -162,6 +174,8 @@ export function QuizSessionClient({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [state.phase, busy, submitAnswer]);
 
+  const duel = state.contextType === 'board_duel' ? state.duel ?? null : null;
+
   if (state.phase === 'ready') {
     const superSamedi = state.rankingRewards.some(r => r.etoiles > 0);
     return (
@@ -169,7 +183,7 @@ export function QuizSessionClient({
         <div className="card-live flex flex-col gap-5 p-6 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="lbl text-[#45C8FF]">
-              {superSamedi ? 'Super Samedi · Grand Quiz FFA' : 'Grand Quiz du samedi · Tous contre tous'}
+              {duel ? 'Duel 1v1 · Plateau' : superSamedi ? 'Super Samedi · Grand Quiz FFA' : 'Grand Quiz du samedi · Tous contre tous'}
             </span>
             <span className="rounded-full border border-[#2E3849] bg-[#171D29] px-3 py-1 text-[12px] font-semibold text-[#C9D0DC]">
               {state.theme ?? 'Thème aléatoire'}
@@ -177,12 +191,14 @@ export function QuizSessionClient({
           </div>
 
           <h1 className="font-display m-0 text-[44px] font-bold leading-[0.94] sm:text-[56px]">
-            PRÊT POUR LE GRAND QUIZ ?
+            {duel ? 'PRÊT POUR LE DUEL ?' : 'PRÊT POUR LE GRAND QUIZ ?'}
           </h1>
 
           <p className="m-0 text-[15px] leading-relaxed text-[#A3ADBF]">
-            Tous les joueurs reçoivent exactement les mêmes questions dans le même ordre. Le chrono de chaque question
-            est vérifié côté serveur dès son affichage : ne lance la manche que quand tu es prêt.
+            {duel
+              ? 'Ton adversaire reçoit exactement les mêmes questions. Le plus de bonnes réponses l’emporte, puis le temps cumulé départage. '
+              : 'Tous les joueurs reçoivent exactement les mêmes questions dans le même ordre. '}
+            Le chrono de chaque question est vérifié côté serveur dès son affichage : ne lance la manche que quand tu es prêt.
           </p>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -199,21 +215,28 @@ export function QuizSessionClient({
               </div>
             </div>
             <div className="col-span-2 rounded-xl border border-[#232B3A] bg-[#0D1119] p-4 sm:col-span-1">
-              <div className="lbl">1re place</div>
+              <div className="lbl">{duel ? 'Pot du duel' : '1re place'}</div>
               <div className="font-display mt-1 text-[24px] font-bold leading-tight text-[#F4C152]">
-                {formatRewardLabel(state.rankingRewards[0])}
+                {duel ? `${duel.pot} pièces` : formatRewardLabel(state.rankingRewards[0])}
               </div>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#1A202C] bg-[#0D1119] px-4 py-3 text-[13px] text-[#A3ADBF]">
-            Podium : <strong className="text-[#F4C152]">1er</strong> {formatRewardLabel(state.rankingRewards[0])} ·{' '}
-            <strong className="text-[#D5DBE6]">2e</strong> {formatRewardLabel(state.rankingRewards[1])} ·{' '}
-            <strong className="text-[#E0A273]">3e</strong> {formatRewardLabel(state.rankingRewards[2])}
-            {state.piecesPerCorrectAnswer > 0
-              ? ` · +${state.piecesPerCorrectAnswer} pièce${state.piecesPerCorrectAnswer > 1 ? 's' : ''} / bonne réponse`
-              : ''}
-          </div>
+          {duel ? (
+            <div className="rounded-xl border border-[#1A202C] bg-[#0D1119] px-4 py-3 text-[13px] text-[#A3ADBF]">
+              Mise de <strong className="text-[#E8ECF4]">{duel.stake} pièces</strong> chacun, déjà en séquestre. Égalité parfaite : chacun
+              récupère sa mise. Sans manche jouée avant la fin du tour, ton adversaire gagne par forfait.
+            </div>
+          ) : (
+            <div className="rounded-xl border border-[#1A202C] bg-[#0D1119] px-4 py-3 text-[13px] text-[#A3ADBF]">
+              Podium : <strong className="text-[#F4C152]">1er</strong> {formatRewardLabel(state.rankingRewards[0])} ·{' '}
+              <strong className="text-[#D5DBE6]">2e</strong> {formatRewardLabel(state.rankingRewards[1])} ·{' '}
+              <strong className="text-[#E0A273]">3e</strong> {formatRewardLabel(state.rankingRewards[2])}
+              {state.piecesPerCorrectAnswer > 0
+                ? ` · +${state.piecesPerCorrectAnswer} pièce${state.piecesPerCorrectAnswer > 1 ? 's' : ''} / bonne réponse`
+                : ''}
+            </div>
+          )}
 
           {errorMsg ? (
             <div className="rounded-xl border border-[#6A3030] bg-[#160E10] px-4 py-3 text-[13px] text-[#FF8A8A]">
@@ -248,7 +271,7 @@ export function QuizSessionClient({
       <div className="mx-auto flex w-full max-w-[820px] flex-1 flex-col justify-center gap-5 px-5 py-10 sm:px-8">
         <div className="card-gold flex flex-col gap-5 p-6 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="lbl text-[#F4C152]">Manche terminée · Grand Quiz</span>
+            <span className="lbl text-[#F4C152]">{duel ? 'Manche terminée · Duel 1v1' : 'Manche terminée · Grand Quiz'}</span>
             <span className="rounded-full bg-[#3DD68C]/15 px-3 py-1 text-[12px] font-semibold text-[#3DD68C]">
               Score enregistré
             </span>
@@ -279,7 +302,7 @@ export function QuizSessionClient({
           </div>
 
           <p className="m-0 text-[14px] leading-relaxed text-[#A3ADBF]">
-            Le classement définitif et la distribution des récompenses auront lieu à la clôture sur Discord.
+            {duel ? duelOutcomeText(duel) : 'Le classement définitif et la distribution des récompenses auront lieu à la clôture sur Discord.'}
           </p>
 
           <div className="flex flex-col gap-2">

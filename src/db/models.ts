@@ -188,6 +188,28 @@ export class QuizRun extends Model<InferAttributes<QuizRun>, InferCreationAttrib
   declare choice_seed: CreationOptional<string | null>;
 }
 
+export const BOARD_DUEL_STATUSES = ['open', 'resolved', 'cancelled'] as const;
+export type BoardDuelStatus = (typeof BOARD_DUEL_STATUSES)[number];
+/** `dice_1v1` is the instant fallback when the QCM bank cannot feed a `quiz_1v1`. */
+export const BOARD_DUEL_MINIGAMES = ['quiz_1v1', 'dice_1v1'] as const;
+export type BoardDuelMinigameId = (typeof BOARD_DUEL_MINIGAMES)[number];
+
+/** 1v1 board duel (#74): both stakes are held in escrow in `pot` until the verdict or the end of the turn. */
+export class BoardDuel extends Model<InferAttributes<BoardDuel>, InferCreationAttributes<BoardDuel>> {
+  declare id: CreationOptional<number>;
+  declare tour: number;
+  declare challenger_id: string;
+  declare opponent_id: string;
+  declare minigame_id: BoardDuelMinigameId;
+  declare stake: number;
+  declare pot: number;
+  declare quiz_session_id: CreationOptional<number | null>;
+  declare status: CreationOptional<BoardDuelStatus>;
+  declare winner_id: CreationOptional<string | null>;
+  declare created_at: Date;
+  declare resolved_at: CreationOptional<Date | null>;
+}
+
 export class EnigmaAttempt extends Model<InferAttributes<EnigmaAttempt>, InferCreationAttributes<EnigmaAttempt>> {
   declare id: CreationOptional<number>;
   declare enigme_id: number;
@@ -1116,6 +1138,52 @@ QuizQuestion.addHook('afterFind', result => {
       integer(row.correct_index, 'correct_index', 0);
       if (row.correct_index > 3) throw new TypeError('correct_index hors bornes (0..3).');
     }
+  }
+});
+
+BoardDuel.init({
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  tour: { type: DataTypes.INTEGER, allowNull: false },
+  challenger_id: { type: DataTypes.STRING, allowNull: false },
+  opponent_id: { type: DataTypes.STRING, allowNull: false },
+  minigame_id: { type: DataTypes.STRING, allowNull: false },
+  stake: { type: DataTypes.INTEGER, allowNull: false },
+  pot: { type: DataTypes.INTEGER, allowNull: false },
+  quiz_session_id: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
+  status: { type: DataTypes.STRING, allowNull: false, defaultValue: 'open' },
+  winner_id: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+  created_at: { type: DataTypes.DATE, allowNull: false },
+  resolved_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+}, {
+  sequelize,
+  modelName: 'BoardDuel',
+  tableName: 'board_duels',
+  timestamps: false,
+  indexes: [
+    { name: 'board_duels_status', fields: ['status'] },
+    { name: 'board_duels_tour', fields: ['tour'] },
+  ],
+});
+
+function assertBoardDuel(row: BoardDuel, where: string): void {
+  if (Object.hasOwn(row.dataValues, 'status') && !(BOARD_DUEL_STATUSES as readonly string[]).includes(row.status)) {
+    throw new TypeError(`status de duel invalide${where} : ${String(row.status)}`);
+  }
+  if (Object.hasOwn(row.dataValues, 'minigame_id') && !(BOARD_DUEL_MINIGAMES as readonly string[]).includes(row.minigame_id)) {
+    throw new TypeError(`mini-jeu de duel invalide${where} : ${String(row.minigame_id)}`);
+  }
+  if (Object.hasOwn(row.dataValues, 'stake')) integer(row.stake, 'board_duels.stake', 1);
+  if (Object.hasOwn(row.dataValues, 'pot')) integer(row.pot, 'board_duels.pot', 0);
+  if (Object.hasOwn(row.dataValues, 'challenger_id') && Object.hasOwn(row.dataValues, 'opponent_id') && row.challenger_id === row.opponent_id) {
+    throw new TypeError(`duel contre soi-même${where}`);
+  }
+}
+BoardDuel.addHook('beforeSave', row => {
+  if (row instanceof BoardDuel) assertBoardDuel(row, '');
+});
+BoardDuel.addHook('afterFind', result => {
+  for (const row of Array.isArray(result) ? result : [result]) {
+    if (row instanceof BoardDuel) assertBoardDuel(row, ' en base');
   }
 });
 

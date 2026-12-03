@@ -69,6 +69,15 @@ export interface HomestretchRules {
   doubleBlueRed: boolean;
   lastPlaceBonus: LastPlaceBonusRules;
   blackMarketShop: boolean;
+  /** Landing on a space occupied by other active players triggers a 1v1 duel (free stake). */
+  sameSpaceDuel: boolean;
+}
+
+/** Board duels (#74): stakes of the `Duel` space and question count of the 1v1 quiz. */
+export interface DuelRules {
+  defaultStake: number;
+  homestretchStake: number;
+  quizQuestionCount: number;
 }
 
 export interface HomestretchInput {
@@ -76,6 +85,7 @@ export interface HomestretchInput {
   doubleBlueRed?: boolean;
   lastPlaceBonus?: Partial<LastPlaceBonusRules>;
   blackMarketShop?: boolean;
+  sameSpaceDuel?: boolean;
 }
 
 export interface SaturdaySeasonConfig {
@@ -91,6 +101,7 @@ export interface SeasonConfig {
   events: EventRules;
   saturday: SaturdaySeasonConfig;
   homestretch: HomestretchRules;
+  duel: DuelRules;
 }
 
 export interface SeasonConfigInput {
@@ -101,6 +112,7 @@ export interface SeasonConfigInput {
   events?: Partial<EventRules>;
   saturday?: Partial<SaturdaySeasonConfig>;
   homestretch?: HomestretchInput;
+  duel?: Partial<DuelRules>;
 }
 
 export interface ResolvedItem extends Item {
@@ -111,13 +123,18 @@ export interface ResolvedItem extends Item {
 
 const VALID_PRESETS: readonly SeasonPresetId[] = ['standard', 'turbo', 'chaos', 'custom'];
 const BUILTIN_PRESETS: readonly BuiltinSeasonPresetId[] = ['standard', 'turbo', 'chaos'];
-const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events', 'saturday', 'homestretch']);
+const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events', 'saturday', 'homestretch', 'duel']);
 const SEASON_KEYS = new Set(['maxTours', 'ghostAfterDays', 'bonusStarsCount', 'enabledBonusStars']);
 const ECONOMY_KEYS = new Set(['starPrice', 'booStarPrice', 'blueCoins', 'redCoins', 'inventoryLimit', 'enigmaRewards']);
 const EVENT_KEYS = new Set(['hiddenBlocks', 'saturdayBets', 'sundayBlackMarket', 'bowser', 'coupDuSort', 'miniGames', 'specialDice', 'enigmaBonusDice']);
 const SATURDAY_KEYS = new Set(['rotation', 'eventConfigs']);
 const ITEM_RULE_KEYS = new Set(['enabled', 'price', 'sundayOnly']);
-const HOMESTRETCH_KEYS = new Set(['turns', 'doubleBlueRed', 'lastPlaceBonus', 'blackMarketShop']);
+const HOMESTRETCH_KEYS = new Set(['turns', 'doubleBlueRed', 'lastPlaceBonus', 'blackMarketShop', 'sameSpaceDuel']);
+const DUEL_KEYS = new Set(['defaultStake', 'homestretchStake', 'quizQuestionCount']);
+export const DUEL_MAX_STAKE = 1000;
+/** Same bounds as the Saturday Grand Quiz (`validateQuizDuelConfig`). */
+export const DUEL_QUIZ_MIN_QUESTIONS = 3;
+export const DUEL_QUIZ_MAX_QUESTIONS = 15;
 const LAST_PLACE_BONUS_KEYS = new Set(['enabled', 'pieces', 'giveRandomItem']);
 export const HOMESTRETCH_MAX_TURNS = 10;
 
@@ -133,7 +150,12 @@ function defaultHomestretch(): HomestretchRules {
     doubleBlueRed: true,
     lastPlaceBonus: { enabled: true, pieces: 10, giveRandomItem: true },
     blackMarketShop: true,
+    sameSpaceDuel: true,
   };
+}
+
+function defaultDuel(): DuelRules {
+  return { defaultStake: 10, homestretchStake: 20, quizQuestionCount: 5 };
 }
 
 function defaultSaturdayConfig(): SaturdaySeasonConfig {
@@ -172,6 +194,7 @@ export const DEFAULT_SEASON_CONFIG: SeasonConfig = {
   },
   saturday: defaultSaturdayConfig(),
   homestretch: defaultHomestretch(),
+  duel: defaultDuel(),
 };
 
 export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
@@ -210,6 +233,7 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
     },
     saturday: defaultSaturdayConfig(),
     homestretch: defaultHomestretch(),
+    duel: defaultDuel(),
   },
   chaos: {
     preset: 'chaos',
@@ -248,6 +272,7 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
     },
     saturday: defaultSaturdayConfig(),
     homestretch: defaultHomestretch(),
+    duel: defaultDuel(),
   },
 };
 
@@ -347,6 +372,7 @@ function matchesBuiltinPreset(cfg: SeasonConfig, preset: BuiltinSeasonPresetId):
     if (a?.enabled !== b?.enabled || a?.price !== b?.price || a?.sundayOnly !== b?.sundayOnly) return false;
   }
   if (JSON.stringify(cfg.homestretch) !== JSON.stringify(ref.homestretch)) return false;
+  if (JSON.stringify(cfg.duel) !== JSON.stringify(ref.duel)) return false;
   const cfgEventKeys = Object.keys(cfg.saturday.eventConfigs).sort();
   const refEventKeys = Object.keys(ref.saturday.eventConfigs).sort();
   if (
@@ -377,6 +403,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     && input.events === undefined
     && input.saturday === undefined
     && input.homestretch === undefined
+    && input.duel === undefined
   ) {
     preset = 'standard';
   }
@@ -517,6 +544,18 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
       giveRandomItem: bonusRaw.giveRandomItem === undefined ? baseBonus.giveRandomItem : bool(bonusRaw.giveRandomItem, 'homestretch.lastPlaceBonus.giveRandomItem'),
     },
     blackMarketShop: homestretchRaw.blackMarketShop === undefined ? base.homestretch.blackMarketShop : bool(homestretchRaw.blackMarketShop, 'homestretch.blackMarketShop'),
+    sameSpaceDuel: homestretchRaw.sameSpaceDuel === undefined ? base.homestretch.sameSpaceDuel : bool(homestretchRaw.sameSpaceDuel, 'homestretch.sameSpaceDuel'),
+  };
+
+  // Duel section (absent in historical JSON: base defaults apply)
+  const duelRaw = input.duel === undefined ? {} : asObject(input.duel, 'duel');
+  assertAllowedKeys(duelRaw, DUEL_KEYS, 'duel');
+  const duel: DuelRules = {
+    defaultStake: duelRaw.defaultStake === undefined ? base.duel.defaultStake : boundedInt(duelRaw.defaultStake, 'duel.defaultStake', 1, DUEL_MAX_STAKE),
+    homestretchStake: duelRaw.homestretchStake === undefined ? base.duel.homestretchStake : boundedInt(duelRaw.homestretchStake, 'duel.homestretchStake', 1, DUEL_MAX_STAKE),
+    quizQuestionCount: duelRaw.quizQuestionCount === undefined
+      ? base.duel.quizQuestionCount
+      : boundedInt(duelRaw.quizQuestionCount, 'duel.quizQuestionCount', DUEL_QUIZ_MIN_QUESTIONS, DUEL_QUIZ_MAX_QUESTIONS),
   };
 
   const normalized: SeasonConfig = {
@@ -527,6 +566,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     events,
     saturday: { rotation, eventConfigs },
     homestretch,
+    duel,
   };
   if (isBuiltinPreset(preset) && !matchesBuiltinPreset(normalized, preset)) {
     normalized.preset = 'custom';

@@ -25,6 +25,7 @@ import {
   openSaturdayEvent,
   placeYoshiBet,
 } from './saturday';
+import { DuelResolution, settleOpenDuelsInTransaction } from './board-duel';
 import { countAvailableBankEnigmas, enigmaMediaPlan, resolveEffectiveRewards } from './enigma';
 import { gameNow } from '../utils/clock';
 import { parisDateKey, parisTodayAt } from '../utils/time';
@@ -94,6 +95,7 @@ export type Transition =
       planning: GamePlanning;
       lowStock: LowStockAlert | null;
       homestretch: HomestretchEntry | null;
+      duels: DuelResolution[];
     }
   | {
       kind: 'no_enigma';
@@ -104,6 +106,7 @@ export type Transition =
       planning: GamePlanning;
       lowStock: LowStockAlert | null;
       homestretch: HomestretchEntry | null;
+      duels: DuelResolution[];
     };
 
 /** Enigma publication time: publish programmed/planned/stock enigma and lock the board, or keep it open for another turn. */
@@ -148,6 +151,8 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
     const hasEnigma = legacyProgrammed || selectedBank !== null;
     if (plateau.tour === 0 && !hasEnigma) return { kind: 'skip' };
 
+    // End of the turn: open board duels are settled (forfeit / refund) before anyone is reloaded (#74).
+    const duels = await settleOpenDuelsInTransaction(transaction, now);
     const players = await Joueur.findAll({ transaction });
     const threshold = config.seuilStockAlerte;
 
@@ -244,6 +249,7 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
         planning,
         lowStock,
         homestretch,
+        duels,
       };
     }
 
@@ -277,21 +283,23 @@ export async function dailyTransition(now: Date = gameNow(), random: Random = Ma
       planning,
       lowStock,
       homestretch,
+      duels,
     };
   });
 }
 
 /** Black market day (or MJ): no enigma, the board opens with the black market. Idempotent per Paris calendar day. */
-export interface BlackMarketOpening { opened: boolean; tour: number; seasonOver: boolean; homestretch: HomestretchEntry | null }
+export interface BlackMarketOpening { opened: boolean; tour: number; seasonOver: boolean; homestretch: HomestretchEntry | null; duels: DuelResolution[] }
 
 export async function openBlackMarket(now: Date = gameNow(), random: Random = Math.random): Promise<BlackMarketOpening> {
   const today = parisDateKey(now);
   return run(async transaction => {
     const plateau = await Plateau.findByPk(1, { transaction });
-    if (!plateau || !isSeasonActive(plateau) || !modeSupportsSaturdayEvents(plateau)) return { opened: false, tour: plateau?.tour ?? 0, seasonOver: false, homestretch: null };
+    if (!plateau || !isSeasonActive(plateau) || !modeSupportsSaturdayEvents(plateau)) return { opened: false, tour: plateau?.tour ?? 0, seasonOver: false, homestretch: null, duels: [] };
     const cfg = resolveSeasonConfig(plateau);
-    if (!cfg.events.sundayBlackMarket) return { opened: false, tour: plateau.tour, seasonOver: false, homestretch: null };
-    if (plateau.mode_data.marche_noir_date === today) return { opened: false, tour: plateau.tour, seasonOver: false, homestretch: null };
+    if (!cfg.events.sundayBlackMarket) return { opened: false, tour: plateau.tour, seasonOver: false, homestretch: null, duels: [] };
+    if (plateau.mode_data.marche_noir_date === today) return { opened: false, tour: plateau.tour, seasonOver: false, homestretch: null, duels: [] };
+    const duels = await settleOpenDuelsInTransaction(transaction, now);
     const players = await Joueur.findAll({ transaction });
     for (const j of players) {
       j.a_le_droit_de_jouer = !j.est_fantome;
@@ -304,7 +312,7 @@ export async function openBlackMarket(now: Date = gameNow(), random: Random = Ma
     const seasonOver = plateau.tour >= cfg.season.maxTours;
     const homestretch = await enterHomestretchIfDue(plateau, players, cfg, random, transaction, seasonOver);
     await plateau.save({ transaction });
-    return { opened: true, tour: plateau.tour, seasonOver, homestretch };
+    return { opened: true, tour: plateau.tour, seasonOver, homestretch, duels };
   });
 }
 

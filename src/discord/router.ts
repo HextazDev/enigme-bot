@@ -16,6 +16,7 @@ import { BOARD_IMAGE_EXTENSION, generateBoardImage } from '../utils/canvas';
 import { enigmaChannel } from './channels';
 import * as admin from './admin-interactions';
 import { showZone } from '../commands/plateau';
+import { handleDuelStakeModal } from '../gamemodes/mario_party/duel-discord';
 import { handleSettingsToggle } from '../commands/settings';
 import { gameNow, toGameTime } from '../utils/clock';
 import { scheduleGuessReminder } from './pending-timers';
@@ -163,6 +164,7 @@ export function createDispatcher(commands: CommandRegistry) {
     }
     if (interaction.isModalSubmit()) {
       if (interaction.customId.startsWith('modal_pari_')) await handleModalPari(interaction);
+      else if (interaction.customId.startsWith('modal_duel_stake_')) await handleDuelStakeModal(interaction);
       else if (interaction.customId === 'modal_programmer_enigme' || interaction.customId === 'modal_programmer_enigme:auto') {
         await admin.handleProgrammerEnigmeModal(interaction);
       } else throw new GameRuleError('UNKNOWN', 'Action non disponible.');

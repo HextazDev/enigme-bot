@@ -74,6 +74,8 @@ export type PlaySessionPayload = object;
 export interface PlaySessionContext {
   client?: {
     users?: Pick<import('discord.js').Client['users'], 'cache' | 'fetch'>;
+    /** Board channel access for post-commit announcements (board duel verdicts). */
+    channels?: import('../discord/channels').ChannelHost['channels'];
   } | null;
 }
 

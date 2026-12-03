@@ -360,6 +360,9 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
         } else if (caseArrivee.type === 'Bowser' && seasonConfig.events.bowser) {
             joueur.stat_cases_malchance = (joueur.stat_cases_malchance || 0) + 1;
             await applyBowserRoulette();
+        } else if (caseArrivee.type === 'Duel') {
+            // The duel itself (opponent, mini-game, escrow) is set up once the landing is settled: see board-duel.ts.
+            events.push({ kind: 'duel_space', actorName: actor.username });
         }
 
     await joueur.save({ transaction });

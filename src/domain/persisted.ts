@@ -1,5 +1,5 @@
 import { ITEMS } from './items';
-import { ChestKind, IlePending, JsonObject, MarioBonusDie, MarioPending, PUSH_STAGE_POTS, PendingAction, PushYourLuckStage, at } from './types';
+import { ChestKind, DuelOrigin, IlePending, JsonObject, MAX_DUEL_CANDIDATES, MarioBonusDie, MarioPending, PUSH_STAGE_POTS, PendingAction, PushYourLuckStage, at } from './types';
 
 export function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`Données invalides : ${label}`);
@@ -37,6 +37,21 @@ function parseDropItemKey(value: unknown): string {
   }
   return value;
 }
+const DISCORD_ID = /^\d{1,25}$|^[\w-]{1,64}$/;
+function duelOrigin(value: unknown): DuelOrigin {
+  if (value !== 'same_space' && value !== 'duel_space') throw new TypeError('Origine du duel invalide');
+  return value;
+}
+function duelPlayerId(value: unknown): string {
+  if (typeof value !== 'string' || !DISCORD_ID.test(value)) throw new TypeError('Adversaire du duel invalide');
+  return value;
+}
+function duelIds(value: unknown, label: string, max: number): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) throw new TypeError(`${label} invalides`);
+  const ids = value.map(duelPlayerId);
+  if (new Set(ids).size !== ids.length) throw new TypeError(`${label} invalides`);
+  return ids;
+}
 export function parsePending(value: unknown, mode: string): PendingAction | null {
   if (value === null) return null;
   const data = record(value, 'choix en attente');
@@ -49,6 +64,15 @@ export function parsePending(value: unknown, mode: string): PendingAction | null
     if (type === 'coffres') return { ...fields, type, chests: parseChests(data.chests) };
     if (type === 'stop_ou_encore') return { ...fields, type, ...parsePushYourLuck(data.stage, data.pot) };
     if (type === 'drop_item') return { ...fields, type, itemKey: parseDropItemKey(data.itemKey) };
+    if (type === 'duel_pick_target') return { ...fields, type, origin: duelOrigin(data.origin), candidates: duelIds(data.candidates, 'Adversaires du duel', MAX_DUEL_CANDIDATES) };
+    if (type === 'duel_pick_game') {
+      if (data.origin !== 'duel_space') throw new TypeError('Origine du duel invalide');
+      return { ...fields, type, origin: 'duel_space', opponentId: duelPlayerId(data.opponentId), games: duelIds(data.games, 'Mini-jeux du duel', 3) };
+    }
+    if (type === 'duel_pick_stake') {
+      if (data.origin !== 'same_space') throw new TypeError('Origine du duel invalide');
+      return { ...fields, type, origin: 'same_space', opponentId: duelPlayerId(data.opponentId) };
+    }
   }
   if (mode === 'ile_defis') {
     if (type === 'portail') return data.target === undefined ? { ...fields, type }
@@ -68,6 +92,9 @@ export function marioPending(value: unknown): MarioPending | null {
     || pending.type === 'coffres'
     || pending.type === 'stop_ou_encore'
     || pending.type === 'drop_item'
+    || pending.type === 'duel_pick_target'
+    || pending.type === 'duel_pick_game'
+    || pending.type === 'duel_pick_stake'
   ) return pending;
   throw new TypeError('Choix Mario incompatible');
 }
