@@ -87,8 +87,9 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
       break;
     }
     case 'limited_die':
+      // Already limited: the announcement still holds, but nothing new happened to count.
+      if (!joueur.de_limite) countApplied();
       joueur.de_limite = true;
-      countApplied();
       events.push({ kind: 'event_space_die', actorName });
       break;
     case 'steal_5': {

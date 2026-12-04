@@ -314,6 +314,22 @@ test('an applied effect still counts once (AUD-GAME-02)', async () => {
   assert.deepEqual(stats(await joueur.reload()), [0, 1]);
 });
 
+test('limited_die on an already limited die counts no Malchance (AUD-GAME-05)', async () => {
+  const { joueur, plateau } = await setup({ effects: ['limited_die'] });
+  joueur.de_limite = true;
+  await joueur.save();
+  await land(joueur, plateau);
+  const after = await joueur.reload();
+  assert.equal(after.de_limite, true);
+  assert.deepEqual(stats(after), [0, 0]);
+});
+
+test('limited_die on a free die counts one Malchance (AUD-GAME-05)', async () => {
+  const { joueur, plateau } = await setup({ effects: ['limited_die'] });
+  await land(joueur, plateau);
+  assert.deepEqual(stats(await joueur.reload()), [0, 1]);
+});
+
 test('coin loss announces the coins actually lost', async () => {
   const { joueur, plateau } = await setup({ effects: ['lose_10'], pieces: 4 });
   const events = await land(joueur, plateau);
