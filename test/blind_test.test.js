@@ -84,6 +84,23 @@ function apeTag(text) {
   return Buffer.concat([item, footer]);
 }
 
+/** ID3v2.4 tag appended at the end of the stream (footer flag set, closed by a "3DI" footer). */
+function id3v24Appended(text) {
+  const body = Buffer.from(`TIT2${text}`, 'latin1');
+  const header = Buffer.concat([Buffer.from('ID3', 'latin1'), Buffer.from([4, 0, 0x10]), syncsafe(body.length)]);
+  const footer = Buffer.concat([Buffer.from('3DI', 'latin1'), Buffer.from([4, 0, 0x10]), syncsafe(body.length)]);
+  return Buffer.concat([header, body, footer]);
+}
+
+function lyrics3v2(text) {
+  const content = Buffer.from(`LYRICSBEGINLYR${String(text.length).padStart(5, '0')}${text}`, 'latin1');
+  return Buffer.concat([content, Buffer.from(`${String(content.length).padStart(6, '0')}LYRICS200`, 'latin1')]);
+}
+
+function lyrics3v1(text) {
+  return Buffer.from(`LYRICSBEGIN${text}LYRICSEND`, 'latin1');
+}
+
 function mp3WithTags(secret = 'SECRET-TRACK-TITLE') {
   return Buffer.concat([id3v2(secret), mp3Frame(), mp3Frame(), mp3Frame(), apeTag(`${secret}-APE`), id3v1(`${secret}-V1`)]);
 }
@@ -95,12 +112,12 @@ function riffChunk(type, body) {
   return Buffer.concat([header, body, body.length % 2 ? Buffer.alloc(1) : Buffer.alloc(0)]);
 }
 
-function wavWithInfo(secret = 'SECRET-WAV-ARTIST') {
+function wavWithInfo(secret = 'SECRET-WAV-ARTIST', { byteRate = 16000, dataBytes = 800 } = {}) {
   const fmt = Buffer.alloc(16);
   fmt.writeUInt16LE(1, 0); fmt.writeUInt16LE(1, 2); fmt.writeUInt32LE(8000, 4);
-  fmt.writeUInt32LE(16000, 8); fmt.writeUInt16LE(2, 12); fmt.writeUInt16LE(16, 14);
+  fmt.writeUInt32LE(byteRate, 8); fmt.writeUInt16LE(2, 12); fmt.writeUInt16LE(16, 14);
   const list = riffChunk('LIST', Buffer.concat([Buffer.from('INFO', 'latin1'), riffChunk('IART', Buffer.from(`${secret}\0`, 'latin1'))]));
-  const body = Buffer.concat([Buffer.from('WAVE', 'latin1'), riffChunk('fmt ', fmt), list, riffChunk('data', Buffer.alloc(800, 1))]);
+  const body = Buffer.concat([Buffer.from('WAVE', 'latin1'), riffChunk('fmt ', fmt), list, riffChunk('data', Buffer.alloc(dataBytes, 1))]);
   const header = Buffer.alloc(8);
   header.write('RIFF', 0, 'latin1');
   header.writeUInt32LE(body.length, 4);
@@ -333,6 +350,27 @@ test('BLIND-02: sanitizeAudio strips ID3v2, APEv2 and ID3v1 tags from MP3 and ke
   assert.deepEqual(media.sanitizeAudio(mp3Frame()).data, mp3Frame());
 });
 
+test('BLIND-02: sanitizeAudio also strips an appended ID3v2.4 tag and Lyrics3 v1/v2 blocks (AUD-SEC-01)', () => {
+  const frames = Buffer.concat([mp3Frame(), mp3Frame()]);
+  const v2 = Buffer.concat([frames, lyrics3v2('SECRET-LYRICS-V2'), id3v1('SECRET-V1')]);
+  assert.deepEqual(media.sanitizeAudio(v2).data, frames);
+  const v1 = Buffer.concat([frames, lyrics3v1('SECRET-LYRICS-V1'), id3v1('SECRET-V1')]);
+  assert.deepEqual(media.sanitizeAudio(v1).data, frames);
+  const appended = Buffer.concat([id3v2('SECRET-FRONT'), frames, id3v24Appended('SECRET-APPENDED'), apeTag('SECRET-APE')]);
+  const cleaned = media.sanitizeAudio(appended).data;
+  assert.deepEqual(cleaned, frames);
+  assert.equal(cleaned.includes(Buffer.from('3DI')), false);
+  assert.throws(() => media.sanitizeAudio(Buffer.concat([frames.subarray(0, 4), Buffer.from('000999LYRICS200')])), code('MEDIA_INVALID'),
+    'a Lyrics3 size larger than the file is refused');
+});
+
+test('BLIND-02: a WAV clip longer than 60 s or without a byte rate is refused (AUD-DATA-01)', () => {
+  // 60 s exactly at 100 bytes/s is accepted, one more second is not.
+  assert.equal(media.sanitizeAudio(wavWithInfo('x', { byteRate: 100, dataBytes: 6000 })).mime, 'audio/wav');
+  assert.throws(() => media.sanitizeAudio(wavWithInfo('x', { byteRate: 100, dataBytes: 6100 })), code('MEDIA_INVALID'));
+  assert.throws(() => media.sanitizeAudio(wavWithInfo('x', { byteRate: 0 })), code('MEDIA_INVALID'));
+});
+
 test('BLIND-02: sanitizeAudio keeps only fmt/data chunks of a WAV (LIST/INFO dropped, RIFF size rewritten)', () => {
   const { data, mime } = media.sanitizeAudio(wavWithInfo());
   assert.equal(mime, 'audio/wav');
@@ -461,7 +499,7 @@ test('BLIND-03: state never leaks the answer nor clip ids, and audio is served o
     }
     assert.equal((await api.call('/internal/play/not-a-token/blind-test/audio/1')).status, 401);
 
-    const wrong = await api.call(`/internal/play/${t}/action`, { method: 'POST', body: { action: 'guess', answer: 'Stairway to Heaven' } });
+    const wrong = await api.call(`/internal/play/${t}/action`, { method: 'POST', body: { action: 'guess', stage: 1, answer: 'Stairway to Heaven' } });
     assert.equal(wrong.status, 200);
     assert.equal(wrong.json.result.currentStage, 2);
     assert.equal(wrong.json.result.stages[0].guess, 'Stairway to Heaven');
@@ -476,15 +514,15 @@ test('BLIND-03: state never leaks the answer nor clip ids, and audio is served o
 test('BLIND-03: wrong guess and skip unlock the next stage, duplicates and empty answers consume nothing, solving credits the stage reward once', async () => {
   await activeBlindTest();
   const { session, token } = await sessionFor('u1');
-  const s1 = await submitBlindTestAction(session, { action: 'guess', answer: 'Stairway' }, PLAY);
+  const s1 = await submitBlindTestAction(session, { action: 'guess', stage: 1, answer: 'Stairway' }, PLAY);
   assert.equal(s1.currentStage, 2);
-  await assert.rejects(submitBlindTestAction(session, { action: 'guess', answer: 'stairway' }, PLAY), code('BLIND_DUPLICATE'));
-  await assert.rejects(submitBlindTestAction(session, { action: 'guess', answer: '  ?! ' }, PLAY), code('BLIND_EMPTY'));
-  await assert.rejects(submitBlindTestAction(session, { action: 'dance' }, PLAY), code('BLIND_ACTION'));
-  const s2 = await submitBlindTestAction(session, { action: 'skip' }, PLAY);
+  await assert.rejects(submitBlindTestAction(session, { action: 'guess', stage: 2, answer: 'stairway' }, PLAY), code('BLIND_DUPLICATE'));
+  await assert.rejects(submitBlindTestAction(session, { action: 'guess', stage: 2, answer: '  ?! ' }, PLAY), code('BLIND_EMPTY'));
+  await assert.rejects(submitBlindTestAction(session, { action: 'dance', stage: 2 }, PLAY), code('BLIND_ACTION'));
+  const s2 = await submitBlindTestAction(session, { action: 'skip', stage: 2 }, PLAY);
   assert.equal(s2.currentStage, 3);
   assert.equal(s2.stages[1].skipped, true);
-  const s3 = await submitBlindTestAction(session, { action: 'guess', answer: 'bohemian rapsody' }, PLAY);
+  const s3 = await submitBlindTestAction(session, { action: 'guess', stage: 3, answer: 'bohemian rapsody' }, PLAY);
   assert.equal(s3.solved, true);
   assert.equal(s3.completed, true);
   assert.equal(s3.solvedStage, 3);
@@ -495,7 +533,7 @@ test('BLIND-03: wrong guess and skip unlock the next stage, duplicates and empty
   assert.deepEqual(plateau.enigme_gagnants.map(g => g.discord_id), ['u1']);
   // The link is consumed: no more state, actions or audio.
   await assert.rejects(resolveMagicLinkToken(token, PLAY), err => err instanceof MagicLinkError && err.code === 'USED');
-  await assert.rejects(submitBlindTestAction(session, { action: 'skip' }, PLAY), err => err instanceof MagicLinkError && err.code === 'USED');
+  await assert.rejects(submitBlindTestAction(session, { action: 'skip', stage: 3 }, PLAY), err => err instanceof MagicLinkError && err.code === 'USED');
   // Clicking the Discord button again gives the personal recap, not a new link.
   const again = await createBlindTestMagicLinkForPlayer('u1', PLAY);
   assert.equal(again.kind, 'already_completed');
@@ -505,15 +543,15 @@ test('BLIND-03: wrong guess and skip unlock the next stage, duplicates and empty
 test('BLIND-03: first-stage solve pays 10, three misses complete the game with the participation reward', async () => {
   await activeBlindTest({ payload: { participationReward: 1 } });
   const a = await sessionFor('u1');
-  const won = await submitBlindTestAction(a.session, { action: 'guess', answer: 'Queen Bohemian Rhapsody' }, PLAY);
+  const won = await submitBlindTestAction(a.session, { action: 'guess', stage: 1, answer: 'Queen Bohemian Rhapsody' }, PLAY);
   assert.equal(won.solvedStage, 1);
   assert.equal(won.rewardPieces, 10);
   assert.equal((await Joueur.findByPk('u1')).pieces, 30);
 
   const b = await sessionFor('u2');
-  await submitBlindTestAction(b.session, { action: 'guess', answer: 'one' }, PLAY);
-  await submitBlindTestAction(b.session, { action: 'guess', answer: 'two' }, PLAY);
-  const lost = await submitBlindTestAction(b.session, { action: 'guess', answer: 'three' }, PLAY);
+  await submitBlindTestAction(b.session, { action: 'guess', stage: 1, answer: 'one' }, PLAY);
+  await submitBlindTestAction(b.session, { action: 'guess', stage: 2, answer: 'two' }, PLAY);
+  const lost = await submitBlindTestAction(b.session, { action: 'guess', stage: 3, answer: 'three' }, PLAY);
   assert.equal(lost.completed, true);
   assert.equal(lost.solved, false);
   assert.equal(lost.rewardPieces, 1);
@@ -522,7 +560,7 @@ test('BLIND-03: first-stage solve pays 10, three misses complete the game with t
 
   // Skipping all three stages never earns the participation reward (anti-farming).
   const c = await sessionFor('u3');
-  for (let i = 0; i < 3; i += 1) await submitBlindTestAction(c.session, { action: 'skip' }, PLAY);
+  for (let i = 0; i < 3; i += 1) await submitBlindTestAction(c.session, { action: 'skip', stage: i + 1 }, PLAY);
   const row = await EnigmaAttempt.findOne({ where: { discord_id: 'u3' } });
   assert.ok(row.completed_at);
   assert.equal(row.reward_pieces, 0);
@@ -533,14 +571,55 @@ test('BLIND-03: concurrent submissions are serialized (no double credit, no stag
   await activeBlindTest();
   const { session } = await sessionFor('u1');
   const results = await Promise.allSettled([
-    submitBlindTestAction(session, { action: 'guess', answer: 'Bohemian Rhapsody' }, PLAY),
-    submitBlindTestAction(session, { action: 'guess', answer: 'Bohemian Rhapsody!' }, PLAY),
-    submitBlindTestAction(session, { action: 'skip' }, PLAY),
+    submitBlindTestAction(session, { action: 'guess', stage: 1, answer: 'Bohemian Rhapsody' }, PLAY),
+    submitBlindTestAction(session, { action: 'guess', stage: 1, answer: 'Bohemian Rhapsody!' }, PLAY),
+    submitBlindTestAction(session, { action: 'skip', stage: 1 }, PLAY),
   ]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1, 'only the first action on stage 1 is applied');
   assert.ok(results.some(r => r.status === 'fulfilled' && r.value.solved));
   assert.equal((await Joueur.findByPk('u1')).pieces, 30);
   const row = await EnigmaAttempt.findOne({ where: { discord_id: 'u1' } });
   assert.ok(row.attempts.length <= BLIND_TEST_STAGES);
+});
+
+test('BLIND-03: an action aimed at a stage already played is refused STALE (double tap, second tab — AUD-LOCK-01)', async () => {
+  await activeBlindTest();
+  const { session } = await sessionFor('u1');
+  // Parallel double tap: the second one is refused (lock busy, or STALE once the first has committed).
+  const results = await Promise.allSettled([
+    submitBlindTestAction(session, { action: 'skip', stage: 1 }, PLAY),
+    submitBlindTestAction(session, { action: 'skip', stage: 1 }, PLAY),
+  ]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  // Replayed after the first one committed (slow network, second tab): STALE, stage 2 untouched.
+  await assert.rejects(submitBlindTestAction(session, { action: 'skip', stage: 1 }, PLAY), code('STALE'));
+  let row = await EnigmaAttempt.findOne({ where: { discord_id: 'u1' } });
+  assert.deepEqual(row.attempts, [''], 'stage 2 is still to play');
+
+  // A guess sent for the old stage does not consume stage 2 either.
+  await assert.rejects(submitBlindTestAction(session, { action: 'guess', stage: 1, answer: 'Stairway' }, PLAY), code('STALE'));
+  // Missing, non-integer or out-of-range stage: malformed action, nothing consumed.
+  for (const stage of [undefined, '2', 2.5, 0, 4]) {
+    await assert.rejects(submitBlindTestAction(session, { action: 'skip', stage }, PLAY), code('BLIND_ACTION'));
+  }
+  row = await EnigmaAttempt.findOne({ where: { discord_id: 'u1' } });
+  assert.equal(row.attempts.length, 1);
+  assert.equal((await submitBlindTestAction(session, { action: 'skip', stage: 2 }, PLAY)).currentStage, 3);
+});
+
+test('BLIND-03: the internal API answers 400 STALE for an outdated stage (same contract as the quiz)', async () => {
+  await activeBlindTest();
+  const api = await startApi(PLAY);
+  try {
+    const { token } = await sessionFor('u1');
+    const t = encodeURIComponent(token);
+    assert.equal((await api.call(`/internal/play/${t}/action`, { method: 'POST', body: { action: 'skip', stage: 1 } })).status, 200);
+    const stale = await api.call(`/internal/play/${t}/action`, { method: 'POST', body: { action: 'skip', stage: 1 } });
+    assert.equal(stale.status, 400);
+    assert.equal(stale.json.error, 'STALE');
+  } finally {
+    await api.close();
+  }
 });
 
 test('BLIND-03: ghosts, ile_defis (bonus die, no coins), closed enigma and wrong scope are handled', async () => {
@@ -551,7 +630,7 @@ test('BLIND-03: ghosts, ile_defis (bonus die, no coins), closed enigma and wrong
 
   await Plateau.update({ game_mode: 'ile_defis', mode_data: {} }, { where: { id: 1 } });
   const { session } = await sessionFor('u1');
-  const won = await submitBlindTestAction(session, { action: 'guess', answer: 'Bohemian Rhapsody' }, PLAY);
+  const won = await submitBlindTestAction(session, { action: 'guess', stage: 1, answer: 'Bohemian Rhapsody' }, PLAY);
   assert.equal(won.rewardPieces, 0);
   assert.ok(won.bonusDie, 'ile_defis grants the bracket die');
   assert.equal((await Joueur.findByPk('u1')).pieces, 20);
@@ -610,11 +689,11 @@ test('BLIND-04: the play_enigma_web button issues a blind test link when the act
 test('BLIND-04: 21:00 close pays participation to unfinished players who guessed, revokes links and announces winners by stage', async () => {
   await activeBlindTest({ payload: { participationReward: 2 } });
   const a = await sessionFor('u1');
-  await submitBlindTestAction(a.session, { action: 'guess', answer: 'Bohemian Rhapsody' }, PLAY);
+  await submitBlindTestAction(a.session, { action: 'guess', stage: 1, answer: 'Bohemian Rhapsody' }, PLAY);
   const b = await sessionFor('u2');
-  await submitBlindTestAction(b.session, { action: 'guess', answer: 'Wrong Song' }, PLAY);
+  await submitBlindTestAction(b.session, { action: 'guess', stage: 1, answer: 'Wrong Song' }, PLAY);
   const c = await sessionFor('u3');
-  await submitBlindTestAction(c.session, { action: 'skip' }, PLAY);
+  await submitBlindTestAction(c.session, { action: 'skip', stage: 1 }, PLAY);
 
   setDevClock(CLOSE);
   const client = createFakeClient();

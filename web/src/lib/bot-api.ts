@@ -83,17 +83,20 @@ async function botRequest<T>(
     }
   }
 
-  if (!response.ok) {
-    const code = typeof parsed?.error === 'string' ? parsed.error : `HTTP_${response.status}`;
-    const message = typeof parsed?.message === 'string' ? parsed.message : 'Erreur de communication avec le bot.';
-    const scope =
-      parsed?.scope === 'motus' || parsed?.scope === 'quiz_duel' || parsed?.scope === 'blind_test'
-        ? parsed.scope
-        : undefined;
-    throw new BotApiError(response.status, code, message, scope);
-  }
+  if (!response.ok) throw botApiErrorFrom(response.status, parsed, 'Erreur de communication avec le bot.');
 
   return parsed as T;
+}
+
+/** BotApiError from the bot's JSON error body (`error`, `message`, `scope`), with a fallback message. */
+function botApiErrorFrom(status: number, parsed: Record<string, unknown> | null, fallbackMessage: string): BotApiError {
+  const code = typeof parsed?.error === 'string' ? parsed.error : `HTTP_${status}`;
+  const message = typeof parsed?.message === 'string' ? parsed.message : fallbackMessage;
+  const scope =
+    parsed?.scope === 'motus' || parsed?.scope === 'quiz_duel' || parsed?.scope === 'blind_test'
+      ? parsed.scope
+      : undefined;
+  return new BotApiError(status, code, message, scope);
 }
 
 export async function fetchPublicSeason(): Promise<PublicSeasonResponse> {
@@ -392,21 +395,14 @@ export async function fetchBlindTestAudioRaw(
     response = await fetch(`${baseUrl}/internal/play/${encodeURIComponent(token)}/blind-test/audio/${stage}`, {
       headers: { Authorization: `Bearer ${secret}` },
       cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(8000),
     });
   } catch {
     throw new BotOfflineError();
   }
   if (!response.ok) {
-    let parsed: Record<string, unknown> | null = null;
-    try {
-      parsed = (await response.json()) as Record<string, unknown>;
-    } catch {
-      parsed = null;
-    }
-    const code = typeof parsed?.error === 'string' ? parsed.error : `HTTP_${response.status}`;
-    const message = typeof parsed?.message === 'string' ? parsed.message : 'Extrait indisponible.';
-    throw new BotApiError(response.status, code, message, 'blind_test');
+    const parsed = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    throw botApiErrorFrom(response.status, parsed, 'Extrait indisponible.');
   }
   return {
     contentType: response.headers.get('content-type') || 'application/octet-stream',

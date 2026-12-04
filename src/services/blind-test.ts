@@ -77,7 +77,8 @@ export interface BlindTestPlayState extends JsonObject {
   player: { discordId: string; username: string; avatarUrl: string | null };
 }
 
-export type BlindTestAction = { action: 'guess'; answer: string } | { action: 'skip' };
+/** `stage` is the stage the player is answering (1-based): an action aimed at a stage already played is STALE. */
+export type BlindTestAction = { action: 'guess'; stage: number; answer: string } | { action: 'skip'; stage: number };
 
 export type BlindTestMagicLinkIssueResult =
   | { kind: 'link'; link: CreatedMagicLink; closeHour: number; currentStage: number; durations: number[] }
@@ -192,22 +193,26 @@ export async function getBlindTestPlayState(
 function parseAction(raw: unknown): BlindTestAction {
   if (!raw || typeof raw !== 'object') throw new GameRuleError('BLIND_ACTION', 'Action de Blind Test invalide.');
   const body = raw as Record<string, unknown>;
-  if (body.action === 'skip') return { action: 'skip' };
-  if (body.action === 'guess') {
-    const answer = typeof body.answer === 'string' ? body.answer.trim() : '';
-    if (!normalizeAnswer(answer)) throw new GameRuleError('BLIND_EMPTY', 'Écris une réponse avant de valider.');
-    if (answer.length > MAX_BLIND_TEST_ANSWER_LENGTH) {
-      throw new GameRuleError('BLIND_EMPTY', `Ta réponse ne doit pas dépasser ${MAX_BLIND_TEST_ANSWER_LENGTH} caractères.`);
-    }
-    return { action: 'guess', answer };
+  if (body.action !== 'skip' && body.action !== 'guess') {
+    throw new GameRuleError('BLIND_ACTION', 'Action de Blind Test inconnue (guess ou skip).');
   }
-  throw new GameRuleError('BLIND_ACTION', 'Action de Blind Test inconnue (guess ou skip).');
+  const stage = body.stage;
+  if (typeof stage !== 'number' || !Number.isSafeInteger(stage) || stage < 1 || stage > BLIND_TEST_STAGES) {
+    throw new GameRuleError('BLIND_ACTION', 'Palier de Blind Test manquant ou invalide.');
+  }
+  if (body.action === 'skip') return { action: 'skip', stage };
+  const answer = typeof body.answer === 'string' ? body.answer.trim() : '';
+  if (!normalizeAnswer(answer)) throw new GameRuleError('BLIND_EMPTY', 'Écris une réponse avant de valider.');
+  if (answer.length > MAX_BLIND_TEST_ANSWER_LENGTH) {
+    throw new GameRuleError('BLIND_EMPTY', `Ta réponse ne doit pas dépasser ${MAX_BLIND_TEST_ANSWER_LENGTH} caractères.`);
+  }
+  return { action: 'guess', stage, answer };
 }
 
 /**
  * Play the current stage (answer or skip) under the game lock and one SQL transaction.
- * Invalid, empty or repeated answers are refused without consuming the stage. Coins / bonus die are
- * credited once when the game ends, and the magic link is consumed.
+ * Invalid, empty or repeated answers, and actions aimed at another stage (STALE), are refused without
+ * consuming the stage. Coins / bonus die are credited once when the game ends, and the magic link is consumed.
  */
 export async function submitBlindTestAction(
   session: ResolvedMagicLink,
@@ -233,6 +238,10 @@ export async function submitBlindTestAction(
     let attemptRow = await EnigmaAttempt.findOne({ where: { enigme_id: enigmaId, discord_id: session.discordId }, transaction });
     if (isCompleted(attemptRow)) throw new GameRuleError('ALREADY', 'Tu as déjà terminé le Blind Test du jour !');
     const played = attemptRow?.attempts ?? [];
+    // Re-read under the lock: a double tap or a second tab must not play (and lose) the next stage unheard.
+    if (action.stage !== played.length + 1) {
+      throw new GameRuleError('STALE', 'Ce palier a déjà été joué : recharge la page pour reprendre ta partie.');
+    }
 
     let entry = BLIND_TEST_SKIP;
     let solved = false;

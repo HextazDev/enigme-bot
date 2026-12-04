@@ -40,6 +40,8 @@ export function BlindTestGameClient({
   const [submitting, setSubmitting] = useState(false);
   const [loadingStage, setLoadingStage] = useState<number | null>(null);
   const [playingStage, setPlayingStage] = useState<number | null>(null);
+  // Synchronous guard: `submitting` is only visible on the next render, too late for a double tap.
+  const inFlight = useRef(false);
   const clipUrls = useRef(new Map<number, string>());
   const audio = useRef<HTMLAudioElement | null>(null);
 
@@ -87,16 +89,23 @@ export function BlindTestGameClient({
   }, [token]);
 
   const send = useCallback(async (body: { action: 'guess'; answer: string } | { action: 'skip' }) => {
-    if (submitting || state.completed) return;
+    if (inFlight.current || state.completed || state.currentStage === null) return;
+    inFlight.current = true;
     setSubmitting(true);
     setMessage('');
     try {
+      // The stage being answered: the bot refuses (STALE) an action aimed at a stage already played.
       const res = await fetch(`/api/play/${encodeURIComponent(token)}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, stage: state.currentStage }),
       });
-      const data = (await res.json()) as { result?: BlindTestPlayState; message?: string };
+      const data = (await res.json()) as { result?: BlindTestPlayState; error?: string; message?: string };
+      if (data.error === 'STALE') {
+        // Played from another tab: reload the real state rather than guess it.
+        window.location.reload();
+        return;
+      }
       if (!res.ok || !data.result) {
         setMessage(data.message || 'Action refusée.');
         return;
@@ -110,9 +119,10 @@ export function BlindTestGameClient({
     } catch {
       setMessage('Connexion au bot impossible. Réessaie dans un instant.');
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
-  }, [submitting, state.completed, state.currentStage, token]);
+  }, [state.completed, state.currentStage, token]);
 
   const closeLabel = formatCloseHour(state.closeHour);
   const current = state.currentStage ? state.stages[state.currentStage - 1] : null;
@@ -308,7 +318,7 @@ export function BlindTestGameClient({
             <p className="m-0 min-h-[20px] text-[14px] text-[#FFB547]" role="status" aria-live="polite">{message}</p>
             <p className="m-0 text-[12px] text-[#6B7488]">
               Une réponse par palier. Une réponse fausse débloque l’extrait suivant
-              {state.participationReward > 0 && !ile ? `, et finir sans trouver rapporte ${state.participationReward} pièce${state.participationReward > 1 ? 's' : ''}` : ''}.
+              {state.participationReward > 0 && !ile ? `, et finir sans trouver après au moins une vraie réponse rapporte ${state.participationReward} pièce${state.participationReward > 1 ? 's' : ''}` : ''}.
             </p>
           </section>
         ) : null}

@@ -15,6 +15,7 @@ import {
 import { createCanvas, loadImage } from 'canvas';
 import { GameRuleError } from '../domain/types';
 import { ENIGMA_MEDIA_ID_RE as MEDIA_ID_RE, EnigmaMediaReference } from '../enigmas/format-interface';
+import { MAX_BLIND_TEST_DURATION_SECONDS } from '../enigmas/formats/blind-test';
 import { getEnigmaFormat } from '../enigmas/registry';
 import { withGameLock } from '../game/transaction';
 import { projectRoot } from '../runtime/paths';
@@ -29,8 +30,9 @@ import config = require('../config');
  *   so a full-resolution re-encode of a huge image would stall the event loop (Discord 3 s rule) for seconds;
  * - WebP (not decodable by node-canvas) keeps only its allow-listed RIFF chunks;
  * - the stored file never exceeds MAX_STORED_IMAGE_BYTES, so Discord always accepts it as an attachment;
- * - audio (MP3, WAV) is never decoded: tags are cut out (ID3v2/APEv2/ID3v1, RIFF LIST/INFO) so that no
- *   title or artist reaches a player, and the stream must start with a valid MPEG frame / fmt+data chunks.
+ * - audio (MP3, WAV) is never decoded: tags are cut out (ID3v2 leading or appended, APEv2, Lyrics3, ID3v1,
+ *   RIFF LIST/INFO) so that no title or artist reaches a player, and the stream must start with a valid MPEG
+ *   frame / fmt+data chunks; a WAV longer than the longest allowed stage (60 s) is refused.
  */
 
 export const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -284,31 +286,70 @@ export function detectAudioMime(data: Buffer): EnigmaAudioMime | null {
   return null;
 }
 
-/** Remove leading ID3v2 tags and trailing ID3v1 / APEv2 tags; the remaining stream must start with a frame. */
+/** Size of an ID3v2 tag from its 4 syncsafe bytes (each < 0x80). */
+function id3SyncsafeSize(data: Buffer, offset: number): number {
+  const sizeBytes = data.subarray(offset, offset + 4);
+  if (sizeBytes.some(b => b > 0x7f)) throw invalid('Tag ID3 illisible.');
+  return (sizeBytes[0]! << 21) | (sizeBytes[1]! << 14) | (sizeBytes[2]! << 7) | sizeBytes[3]!;
+}
+
+const LYRICS3_BEGIN = Buffer.from('LYRICSBEGIN', 'latin1');
+/** Lyrics3 v1 blocks are at most 5100 bytes of lyrics between their begin and end markers. */
+const LYRICS3_V1_MAX_BYTES = 5100;
+
+/** Byte length of the tag ending at `end` (ID3v1, ID3v2.4 appended, Lyrics3 v1/v2, APEv2), or 0 if none. */
+function trailingTagLength(data: Buffer, start: number, end: number): number {
+  const available = end - start;
+  const endsWith = (marker: string, at = end) =>
+    at - start >= marker.length && data.subarray(at - marker.length, at).toString('latin1') === marker;
+
+  if (available >= 128 && data.subarray(end - 128, end - 125).toString('latin1') === 'TAG') return 128;
+  if (available >= 32 && data.subarray(end - 32, end - 24).toString('latin1') === 'APETAGEX') {
+    const size = data.readUInt32LE(end - 20); // items + footer
+    const hasHeader = (data.readUInt32LE(end - 12) & 0x80000000) !== 0;
+    const total = size + (hasHeader ? 32 : 0);
+    if (total < 32 || total > available) throw invalid('Tag APE illisible.');
+    return total;
+  }
+  if (available >= 20 && data.subarray(end - 10, end - 7).toString('latin1') === '3DI') {
+    // ID3v2.4 tag appended after the audio: header + body + "3DI" footer.
+    const total = id3SyncsafeSize(data, end - 4) + 20;
+    if (total > available || data.subarray(end - total, end - total + 3).toString('latin1') !== 'ID3') {
+      throw invalid('Tag ID3 de fin de fichier illisible.');
+    }
+    return total;
+  }
+  if (endsWith('LYRICS200')) {
+    const digits = available >= 15 ? data.subarray(end - 15, end - 9).toString('latin1') : '';
+    const total = /^\d{6}$/.test(digits) ? Number(digits) + 15 : Infinity;
+    if (total > available || !data.subarray(end - total, end - total + LYRICS3_BEGIN.length).equals(LYRICS3_BEGIN)) {
+      throw invalid('Bloc Lyrics3 illisible.');
+    }
+    return total;
+  }
+  if (endsWith('LYRICSEND')) {
+    const floor = Math.max(start, end - 9 - LYRICS3_V1_MAX_BYTES - LYRICS3_BEGIN.length);
+    const begin = data.lastIndexOf(LYRICS3_BEGIN, end - 9 - LYRICS3_BEGIN.length);
+    if (begin < floor) throw invalid('Bloc Lyrics3 illisible.');
+    return end - begin;
+  }
+  return 0;
+}
+
+/**
+ * Remove leading ID3v2 tags and every trailing tag (ID3v1, ID3v2.4 appended, Lyrics3 v1/v2, APEv2, in any
+ * order); the remaining stream must start with a frame.
+ */
 function stripMp3Tags(data: Buffer): Buffer {
   let start = 0;
   while (start + 10 <= data.length && data.subarray(start, start + 3).toString('latin1') === 'ID3') {
-    const sizeBytes = data.subarray(start + 6, start + 10);
-    if (sizeBytes.some(b => b > 0x7f)) throw invalid('Tag ID3 illisible.');
-    const size = (sizeBytes[0]! << 21) | (sizeBytes[1]! << 14) | (sizeBytes[2]! << 7) | sizeBytes[3]!;
+    const size = id3SyncsafeSize(data, start + 6);
     const footer = (data[start + 5]! & 0x10) !== 0 ? 10 : 0;
     start += 10 + size + footer;
   }
   let end = data.length;
-  for (let changed = true; changed;) {
-    changed = false;
-    if (end - start >= 128 && data.subarray(end - 128, end - 125).toString('latin1') === 'TAG') {
-      end -= 128;
-      changed = true;
-    }
-    if (end - start >= 32 && data.subarray(end - 32, end - 24).toString('latin1') === 'APETAGEX') {
-      const size = data.readUInt32LE(end - 20); // items + footer
-      const hasHeader = (data.readUInt32LE(end - 12) & 0x80000000) !== 0;
-      const total = size + (hasHeader ? 32 : 0);
-      if (total < 32 || total > end - start) throw invalid('Tag APE illisible.');
-      end -= total;
-      changed = true;
-    }
+  for (let length = trailingTagLength(data, start, end); length > 0; length = trailingTagLength(data, start, end)) {
+    end -= length;
   }
   if (start >= end) throw invalid('Fichier MP3 sans flux audio.');
   if (!isMpegFrameHeader(data, start)) throw invalid('Fichier MP3 illisible (aucune trame audio valide au début du flux).');
@@ -320,8 +361,14 @@ const WAV_KEPT_CHUNKS = new Set(['fmt ', 'data', 'fact']);
 
 function stripWavMetadata(data: Buffer): Buffer {
   const chunks = readRiffChunks(data, 'Fichier WAV');
-  if (!chunks.some(c => c.type === 'fmt ') || !chunks.some(c => c.type === 'data')) {
-    throw invalid('Fichier WAV sans format ou sans données audio.');
+  const fmt = chunks.find(c => c.type === 'fmt ');
+  const audio = chunks.find(c => c.type === 'data');
+  if (!fmt || !audio) throw invalid('Fichier WAV sans format ou sans données audio.');
+  // The stage durations are only labels: refuse a clip longer than any stage may be (e.g. the whole song).
+  const byteRate = fmt.end - fmt.start >= 8 + 16 ? data.readUInt32LE(fmt.start + 16) : 0;
+  if (byteRate === 0) throw invalid('Fichier WAV illisible (débit nul).');
+  if (data.readUInt32LE(audio.start + 4) / byteRate > MAX_BLIND_TEST_DURATION_SECONDS) {
+    throw invalid(`Extrait WAV trop long : ${MAX_BLIND_TEST_DURATION_SECONDS} s maximum.`);
   }
   return rebuildRiff('WAVE', chunks
     .filter(c => WAV_KEPT_CHUNKS.has(c.type))
