@@ -88,6 +88,10 @@ export interface EnigmaMediaReference {
   id: string;
   kind: 'image' | 'audio';
   requiresDecoding: boolean;
+  /** Audio only: longest length allowed for this clip (blind test stage), checked against `duration_ms`. */
+  maxDurationSeconds?: number;
+  /** Where the media sits, for error messages (e.g. "palier 2"). */
+  label?: string;
 }
 
 export interface EnigmaFormat<TPayload extends JsonObject = JsonObject> {

@@ -245,6 +245,8 @@ export class EnigmaMedia extends Model<InferAttributes<EnigmaMedia>, InferCreati
   declare size: number;
   declare uploaded_by: string;
   declare created_at: CreationOptional<Date>;
+  /** Measured clip length (audio only, migration 018); null for images and clips uploaded before 018. */
+  declare duration_ms: CreationOptional<number | null>;
 }
 
 export class TourSnapshot extends Model<InferAttributes<TourSnapshot>, InferCreationAttributes<TourSnapshot>> {
@@ -900,6 +902,7 @@ EnigmaMedia.init({
   size: { type: DataTypes.INTEGER, allowNull: false },
   uploaded_by: { type: DataTypes.STRING, allowNull: false },
   created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  duration_ms: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
 }, {
   sequelize,
   modelName: 'EnigmaMedia',
@@ -920,10 +923,17 @@ function assertEnigmaMediaRow(row: EnigmaMedia, partial = false): void {
     throw new TypeError(`Type MIME ${row.mime} incohérent avec le type de média ${row.kind}`);
   }
   if (has('size')) integer(row.size, 'size', 1);
+  if (has('duration_ms') && row.duration_ms !== null && row.duration_ms !== undefined) {
+    integer(row.duration_ms, 'duration_ms', 0);
+    if (row.kind === 'image') throw new TypeError('Une image ne peut pas avoir de durée.');
+  }
 }
 
 EnigmaMedia.addHook('beforeCreate', row => {
   if (row instanceof EnigmaMedia) assertEnigmaMediaRow(row);
+});
+EnigmaMedia.addHook('beforeUpdate', row => {
+  if (row instanceof EnigmaMedia) assertEnigmaMediaRow(row, true);
 });
 EnigmaMedia.addHook('afterFind', result => {
   for (const row of Array.isArray(result) ? result : [result]) {

@@ -32,7 +32,9 @@ import config = require('../config');
  * - the stored file never exceeds MAX_STORED_IMAGE_BYTES, so Discord always accepts it as an attachment;
  * - audio (MP3, WAV) is never decoded: tags are cut out (ID3v2 leading or appended, APEv2, Lyrics3, ID3v1,
  *   RIFF LIST/INFO) so that no title or artist reaches a player, and the stream must start with a valid MPEG
- *   frame / fmt+data chunks; a WAV longer than the longest allowed stage (60 s) is refused.
+ *   frame / fmt+data chunks; its real length is measured (MPEG frames walked, WAV data size / byte rate),
+ *   stored in `duration_ms` and compared to the stage it is attached to (BLIND-06); a clip longer than the
+ *   longest allowed stage (60 s + tolerance) is refused at upload.
  */
 
 export const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -57,6 +59,8 @@ export interface StoredMedia {
   id: string;
   mime: EnigmaMediaMime;
   size: number;
+  /** Measured clip length (audio only). */
+  durationMs: number | null;
 }
 
 export interface MediaActor {
@@ -275,6 +279,104 @@ function isMpegFrameHeader(data: Buffer, offset: number): boolean {
   return MPEG_BITRATES_KBPS[`${version}-${layer}`]?.[bitrateIndex] !== undefined;
 }
 
+/** Sample rates by version bits (11 = MPEG-1, 10 = MPEG-2, 00 = MPEG-2.5) and 2-bit rate index. */
+const MPEG_SAMPLE_RATES: Record<number, readonly number[]> = {
+  3: [44100, 48000, 32000],
+  2: [22050, 24000, 16000],
+  0: [11025, 12000, 8000],
+};
+
+interface MpegFrame {
+  length: number;
+  /** Duration of the frame in seconds (samples per frame / sample rate). */
+  seconds: number;
+}
+
+/** Length and duration of the frame starting at `offset`, or null (no frame, or free-format bitrate). */
+function mpegFrameAt(data: Buffer, offset: number): MpegFrame | null {
+  if (!isMpegFrameHeader(data, offset)) return null;
+  const b1 = data[offset + 1]!;
+  const b2 = data[offset + 2]!;
+  const versionBits = (b1 >> 3) & 0x03;
+  const version = versionBits === 0x03 ? 1 : 2;
+  const layer = 4 - ((b1 >> 1) & 0x03);
+  const bitrate = MPEG_BITRATES_KBPS[`${version}-${layer}`]![b2 >> 4]! * 1000;
+  if (bitrate === 0) return null; // free format: the frame length cannot be derived from the header
+  const sampleRate = MPEG_SAMPLE_RATES[versionBits]![(b2 >> 2) & 0x03]!;
+  const padding = (b2 >> 1) & 0x01;
+  if (layer === 1) return { length: (Math.floor((12 * bitrate) / sampleRate) + padding) * 4, seconds: 384 / sampleRate };
+  const samples = layer === 3 && version === 2 ? 576 : 1152;
+  return { length: Math.floor(((samples / 8) * bitrate) / sampleRate) + padding, seconds: samples / sampleRate };
+}
+
+/** True when the frame at `offset` is a Xing/Info or VBRI header (a silent metadata frame, not audio). */
+function isVbrHeaderFrame(data: Buffer, offset: number, frame: MpegFrame): boolean {
+  const b1 = data[offset + 1]!;
+  const mono = data[offset + 3]! >> 6 === 0x03;
+  const mpeg1 = ((b1 >> 3) & 0x03) === 0x03;
+  const sideInfo = mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17);
+  const tagAt = (at: number) => (at + 4 <= offset + frame.length && at + 4 <= data.length ? data.subarray(at, at + 4).toString('latin1') : '');
+  const xing = tagAt(offset + 4 + sideInfo);
+  return xing === 'Xing' || xing === 'Info' || tagAt(offset + 36) === 'VBRI';
+}
+
+/** Next offset >= `from` where two consecutive frames (or a last frame ending the file) are found, or -1. */
+function resyncMpeg(data: Buffer, from: number): number {
+  for (let at = data.indexOf(0xff, from); at !== -1; at = data.indexOf(0xff, at + 1)) {
+    const frame = mpegFrameAt(data, at);
+    if (frame && (at + frame.length >= data.length || mpegFrameAt(data, at + frame.length))) return at;
+  }
+  return -1;
+}
+
+/**
+ * Real length of a tag-free MPEG audio stream, frame by frame (exact for CBR and VBR alike: every frame
+ * carries its own bitrate). A leading Xing/Info/VBRI frame is skipped, junk between frames is resynchronized
+ * (never trusted to end the stream early) and a truncated last frame still counts: the result never
+ * underestimates what a browser will play.
+ */
+export function mp3DurationMs(data: Buffer): number {
+  let offset = 0;
+  let seconds = 0;
+  const first = mpegFrameAt(data, 0);
+  if (first && isVbrHeaderFrame(data, 0, first)) offset = first.length;
+  while (offset < data.length) {
+    const frame = mpegFrameAt(data, offset);
+    if (frame) {
+      seconds += frame.seconds;
+      offset += frame.length;
+      continue;
+    }
+    const next = resyncMpeg(data, offset + 1);
+    if (next === -1) break;
+    offset = next;
+  }
+  if (seconds === 0) throw invalid('Durée de l’extrait MP3 illisible (débit libre ou trames invalides) : réexporte-le en MP3 standard.');
+  return Math.round(seconds * 1000);
+}
+
+/** Real length of a WAV clip from its `data` chunk size and the `fmt ` byte rate. */
+function wavDurationMs(data: Buffer, chunks: readonly RiffChunk[]): number {
+  const fmt = chunks.find(c => c.type === 'fmt ');
+  const audio = chunks.find(c => c.type === 'data');
+  if (!fmt || !audio) throw invalid('Fichier WAV sans format ou sans données audio.');
+  const byteRate = fmt.end - fmt.start >= 8 + 16 ? data.readUInt32LE(fmt.start + 16) : 0;
+  if (byteRate === 0) throw invalid('Fichier WAV illisible (débit nul).');
+  return Math.round((data.readUInt32LE(audio.start + 4) * 1000) / byteRate);
+}
+
+/** Real length of a stored (already sanitized) clip. */
+export function audioDurationMs(data: Buffer, mime: EnigmaAudioMime): number {
+  return mime === 'audio/mpeg' ? mp3DurationMs(data) : wavDurationMs(data, readRiffChunks(data, 'Fichier WAV'));
+}
+
+/** "1,5 s" under a minute, "3:42" beyond (stage errors shown to the MJ). */
+export function formatClipDuration(ms: number): string {
+  if (ms < 60_000) return `${(Math.round(ms / 100) / 10).toLocaleString('fr-FR')} s`;
+  const total = Math.round(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
 export function detectAudioMime(data: Buffer): EnigmaAudioMime | null {
   if (data.length >= 3 && data.subarray(0, 3).toString('latin1') === 'ID3') return 'audio/mpeg';
   if (isMpegFrameHeader(data, 0)) return 'audio/mpeg';
@@ -359,30 +461,48 @@ function stripMp3Tags(data: Buffer): Buffer {
 /** WAV keeps its audio-bearing chunks only: LIST/INFO (artist, title), id3, bext... are dropped. */
 const WAV_KEPT_CHUNKS = new Set(['fmt ', 'data', 'fact']);
 
-function stripWavMetadata(data: Buffer): Buffer {
+function stripWavMetadata(data: Buffer): { data: Buffer; durationMs: number } {
   const chunks = readRiffChunks(data, 'Fichier WAV');
-  const fmt = chunks.find(c => c.type === 'fmt ');
-  const audio = chunks.find(c => c.type === 'data');
-  if (!fmt || !audio) throw invalid('Fichier WAV sans format ou sans données audio.');
-  // The stage durations are only labels: refuse a clip longer than any stage may be (e.g. the whole song).
-  const byteRate = fmt.end - fmt.start >= 8 + 16 ? data.readUInt32LE(fmt.start + 16) : 0;
-  if (byteRate === 0) throw invalid('Fichier WAV illisible (débit nul).');
-  if (data.readUInt32LE(audio.start + 4) / byteRate > MAX_BLIND_TEST_DURATION_SECONDS) {
-    throw invalid(`Extrait WAV trop long : ${MAX_BLIND_TEST_DURATION_SECONDS} s maximum.`);
-  }
-  return rebuildRiff('WAVE', chunks
-    .filter(c => WAV_KEPT_CHUNKS.has(c.type))
-    .map(c => Buffer.from(data.subarray(c.start, c.end))));
+  const durationMs = wavDurationMs(data, chunks);
+  return {
+    data: rebuildRiff('WAVE', chunks
+      .filter(c => WAV_KEPT_CHUNKS.has(c.type))
+      .map(c => Buffer.from(data.subarray(c.start, c.end)))),
+    durationMs,
+  };
 }
 
-/** Validate an uploaded clip and return a tag-free copy (throws GameRuleError MEDIA_*). */
-export function sanitizeAudio(data: Buffer, maxBytes: number = maxAudioBytes()): { data: Buffer; mime: EnigmaAudioMime } {
+/** Overrun tolerated between a clip and its stage label (hand-cut files, encoder padding). */
+export const BLIND_TEST_DURATION_TOLERANCE_MS = 500;
+
+/** True when a clip of `durationMs` is too long for a stage of `seconds` (shorter clips are the MJ's choice). */
+export function exceedsStageDuration(durationMs: number, seconds: number): boolean {
+  return durationMs > seconds * 1000 + BLIND_TEST_DURATION_TOLERANCE_MS;
+}
+
+/** Validate an uploaded clip and return a tag-free copy and its real length (throws GameRuleError MEDIA_*). */
+export function sanitizeAudio(
+  data: Buffer,
+  maxBytes: number = maxAudioBytes(),
+): { data: Buffer; mime: EnigmaAudioMime; durationMs: number } {
   if (data.length > maxBytes) {
     throw new GameRuleError('MEDIA_TOO_LARGE', `Extrait audio trop volumineux (max ${Math.floor(maxBytes / 1024)} Ko).`);
   }
   const mime = detectAudioMime(data);
   if (!mime) throw new GameRuleError('MEDIA_TYPE', 'Format audio non pris en charge : MP3 ou WAV uniquement (convertis un OGG en MP3).');
-  return { data: mime === 'audio/mpeg' ? stripMp3Tags(data) : stripWavMetadata(data), mime };
+  let cleaned: Buffer;
+  let durationMs: number;
+  if (mime === 'audio/mpeg') {
+    cleaned = stripMp3Tags(data);
+    durationMs = mp3DurationMs(cleaned);
+  } else {
+    ({ data: cleaned, durationMs } = stripWavMetadata(data));
+  }
+  // The stage durations are only labels: refuse a clip longer than any stage may be (e.g. the whole song).
+  if (exceedsStageDuration(durationMs, MAX_BLIND_TEST_DURATION_SECONDS)) {
+    throw invalid(`Extrait trop long (${formatClipDuration(durationMs)}) : ${MAX_BLIND_TEST_DURATION_SECONDS} s maximum.`);
+  }
+  return { data: cleaned, mime, durationMs };
 }
 
 export function isAudioMime(mime: EnigmaMediaMime): mime is EnigmaAudioMime {
@@ -409,7 +529,7 @@ export async function storeImage(
 ): Promise<StoredMedia> {
   assertUploader(uploadedBy);
   const { data, mime } = await sanitizeImage(raw, options.maxBytes ?? maxImageBytes());
-  return writeMedia(data, mime, uploadedBy);
+  return writeMedia(data, mime, uploadedBy, null);
 }
 
 /** Sanitize (tags removed), write atomically and register a blind test clip (same guarantees as storeImage). */
@@ -419,8 +539,8 @@ export async function storeAudio(
   options: { maxBytes?: number } = {},
 ): Promise<StoredMedia> {
   assertUploader(uploadedBy);
-  const { data, mime } = sanitizeAudio(raw, options.maxBytes ?? maxAudioBytes());
-  return writeMedia(data, mime, uploadedBy);
+  const { data, mime, durationMs } = sanitizeAudio(raw, options.maxBytes ?? maxAudioBytes());
+  return writeMedia(data, mime, uploadedBy, durationMs);
 }
 
 /** Back-office upload: the kind comes from the magic bytes only (audio signature, image otherwise). */
@@ -434,7 +554,7 @@ function assertUploader(uploadedBy: string): void {
   }
 }
 
-async function writeMedia(data: Buffer, mime: EnigmaMediaMime, uploadedBy: string): Promise<StoredMedia> {
+async function writeMedia(data: Buffer, mime: EnigmaMediaMime, uploadedBy: string, durationMs: number | null): Promise<StoredMedia> {
   const kind = enigmaMediaKindOf(mime);
   const id = randomUUID();
   const root = mediaRoot(kind);
@@ -445,7 +565,7 @@ async function writeMedia(data: Buffer, mime: EnigmaMediaMime, uploadedBy: strin
   try {
     await fs.rename(temp, file);
     await withGameLock('media-upload', () => EnigmaMedia.create({
-      id, kind, mime, size: data.length, uploaded_by: uploadedBy,
+      id, kind, mime, size: data.length, uploaded_by: uploadedBy, duration_ms: durationMs,
     }));
   } catch (error) {
     await fs.rm(temp, { force: true });
@@ -453,7 +573,7 @@ async function writeMedia(data: Buffer, mime: EnigmaMediaMime, uploadedBy: strin
     throw error;
   }
   console.log(`[ADMIN] Média ${id} enregistré (${mime}, ${data.length} octets).`);
-  return { id, mime, size: data.length };
+  return { id, mime, size: data.length, durationMs };
 }
 
 /** Load a registered media file; null (with a warning) when unknown, invalid or missing on disk. */
@@ -501,7 +621,8 @@ export async function openMediaStream(
 /**
  * Check the media referenced by an enigma payload, inside the caller's transaction:
  * every id must be registered, a Concepteur may only use their own uploads (or ids already
- * attached to the enigma), and grid images must be decodable by the bot (PNG/JPEG).
+ * attached to the enigma), grid images must be decodable by the bot (PNG/JPEG), and a blind test clip
+ * must not outlast its stage by more than BLIND_TEST_DURATION_TOLERANCE_MS (BLIND-06).
  */
 export async function assertMediaReferences(
   references: readonly EnigmaMediaReference[],
@@ -527,7 +648,35 @@ export async function assertMediaReferences(
     if (ref.requiresDecoding && row.mime === 'image/webp') {
       throw new GameRuleError('MEDIA_TYPE', 'La grille « 4 images » accepte uniquement des images PNG ou JPEG.');
     }
+    if (ref.maxDurationSeconds !== undefined && isAudioMime(row.mime)) {
+      const durationMs = row.duration_ms ?? await backfillClipDuration(row, options.transaction);
+      if (durationMs !== null && exceedsStageDuration(durationMs, ref.maxDurationSeconds)) {
+        throw new GameRuleError(
+          'MEDIA_DURATION',
+          `L’extrait du ${ref.label ?? 'palier'} dure ${formatClipDuration(durationMs)}, attendu ${ref.maxDurationSeconds} s `
+          + `(tolérance ${formatClipDuration(BLIND_TEST_DURATION_TOLERANCE_MS)}) : recoupe-le ou change la durée du palier.`,
+        );
+      }
+    }
   }
+}
+
+/**
+ * Clips uploaded before migration 018 have no recorded length: measure the stored file at the first save
+ * that references them, and record it in the caller's transaction (rolled back with a refused save).
+ * An unreadable or missing file never blocks the save (null + [WARN]): it is checked again at the next one.
+ */
+async function backfillClipDuration(row: EnigmaMedia, transaction?: Transaction): Promise<number | null> {
+  if (!isAudioMime(row.mime)) return null;
+  let durationMs: number;
+  try {
+    durationMs = audioDurationMs(await fs.readFile(mediaFilePath(row.id, row.mime)), row.mime);
+  } catch (error) {
+    console.warn(`[WARN] Durée de l'extrait ${row.id} non mesurable, contrôle du palier ignoré :`, error);
+    return null;
+  }
+  await row.update({ duration_ms: durationMs }, { transaction });
+  return durationMs;
 }
 
 // ---------------------------------------------------------------------------

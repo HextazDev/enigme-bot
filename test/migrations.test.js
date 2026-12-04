@@ -6,7 +6,7 @@ const { migrate } = require('../src/db/migrations');
 test('migrations bootstrap once and preserve existing player data', async () => {
   const db = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false });
   try {
-    assert.deepEqual(await migrate(db), ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open', '011-enigma-bonus-die', '012-magic-link-tokens', '013-quiz-duel', '014-quiz-run-choice-seed', '015-enigma-attempts', '016-enigma-media', '017-board-duels']);
+    assert.deepEqual(await migrate(db), ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open', '011-enigma-bonus-die', '012-magic-link-tokens', '013-quiz-duel', '014-quiz-run-choice-seed', '015-enigma-attempts', '016-enigma-media', '017-board-duels', '018-enigma-media-duration']);
     await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('test', 42)");
     assert.deepEqual(await migrate(db), []);
     const [row] = await db.query("SELECT pieces, auto_remind_plateau_open, de_bonus_enigme FROM joueurs WHERE discord_id = 'test'", { type: QueryTypes.SELECT });
@@ -69,9 +69,10 @@ test('migrations bootstrap once and preserve existing player data', async () => 
     assert.ok(attemptIndexes.some(i => i.name === 'enigma_attempts_enigme_player'));
     assert.ok(attemptIndexes.some(i => i.name === 'enigma_attempts_enigme_id'));
     const mediaCols = await db.getQueryInterface().describeTable('enigma_media');
-    for (const col of ['id', 'kind', 'mime', 'size', 'uploaded_by', 'created_at']) {
+    for (const col of ['id', 'kind', 'mime', 'size', 'uploaded_by', 'created_at', 'duration_ms']) {
       assert.ok(mediaCols[col], `missing column enigma_media.${col}`);
     }
+    assert.equal(mediaCols.duration_ms.allowNull, true, 'clips uploaded before 018 have no measured duration');
     const duelCols = await db.getQueryInterface().describeTable('board_duels');
     for (const col of ['id', 'tour', 'challenger_id', 'opponent_id', 'minigame_id', 'stake', 'pot', 'quiz_session_id', 'status', 'winner_id', 'created_at', 'resolved_at']) {
       assert.ok(duelCols[col], `missing column board_duels.${col}`);
@@ -106,7 +107,7 @@ test('a valid legacy v1 database is adopted without losing data and newer schema
     await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('legacy', 99)");
     await db.query('DROP TABLE schema_migrations');
     const applied = await migrate(db);
-    assert.deepEqual(applied, ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open', '011-enigma-bonus-die', '012-magic-link-tokens', '013-quiz-duel', '014-quiz-run-choice-seed', '015-enigma-attempts', '016-enigma-media', '017-board-duels']);
+    assert.deepEqual(applied, ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open', '011-enigma-bonus-die', '012-magic-link-tokens', '013-quiz-duel', '014-quiz-run-choice-seed', '015-enigma-attempts', '016-enigma-media', '017-board-duels', '018-enigma-media-duration']);
     const [row] = await db.query("SELECT pieces FROM joueurs WHERE discord_id = 'legacy'", { type: QueryTypes.SELECT });
     assert.equal(row.pieces, 99);
     await db.query("INSERT INTO schema_migrations (name) VALUES ('999-future-schema')");

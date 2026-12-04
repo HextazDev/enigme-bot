@@ -221,7 +221,13 @@ function closeBlindTest(ctx: EnigmaCloseContext<BlindTestPayload>): string {
 }
 
 function blindTestMediaReferences(payload: BlindTestPayload): EnigmaMediaReference[] {
-  return payload.clips.map(id => ({ id, requiresDecoding: false, kind: 'audio' as const }));
+  return payload.clips.map((id, idx) => ({
+    id,
+    requiresDecoding: false,
+    kind: 'audio' as const,
+    maxDurationSeconds: payload.durations[idx],
+    label: `palier ${idx + 1}`,
+  }));
 }
 
 export const blindTestFormat: EnigmaFormat<BlindTestPayload> = Object.freeze({

@@ -430,7 +430,7 @@ export async function handleAdminUpdateEnigma(actor: AdminActor, id: number, bod
 export async function handleAdminUploadMedia(actor: AdminActor, data: Buffer) {
   assertStaff(actor);
   const stored = await mediaService.storeUploadedMedia(data, actor.discordId);
-  return { id: stored.id, mime: stored.mime, size: stored.size };
+  return { id: stored.id, mime: stored.mime, size: stored.size, durationMs: stored.durationMs };
 }
 
 /**

@@ -60,6 +60,20 @@ function mp3Frame(fill = 0x55) {
   return frame;
 }
 
+/** One MPEG frame from its 4 header bytes; `length` must match the header (bitrate, rate, padding). */
+function mpegFrame(header, length, fill = 0x55) {
+  const frame = Buffer.alloc(length, fill);
+  Buffer.from(header).copy(frame, 0);
+  return frame;
+}
+
+/** `frames` MPEG-1 Layer III frames of 26.12 ms each (1152 samples at 44.1 kHz). */
+function mp3Clip(frames, fill = 0x55) {
+  return Buffer.concat(Array.from({ length: frames }, () => mp3Frame(fill)));
+}
+
+const MP3_FRAME_MS = 1152 / 44.1;
+
 function syncsafe(size) {
   return Buffer.from([(size >> 21) & 0x7f, (size >> 14) & 0x7f, (size >> 7) & 0x7f, size & 0x7f]);
 }
@@ -267,9 +281,9 @@ test('BLIND-01: blind_test is a registered web format with defaults 1s/3s/5s and
     { clips: [CLIP_A, CLIP_B, CLIP_C], durations: [2, 4, 8], rewardsByStage: [12, 6, 0], participationReward: 1 },
   );
   assert.deepEqual(format.mediaReferences(format.validatePayload({ clips: [CLIP_A, CLIP_B, CLIP_C] })), [
-    { id: CLIP_A, requiresDecoding: false, kind: 'audio' },
-    { id: CLIP_B, requiresDecoding: false, kind: 'audio' },
-    { id: CLIP_C, requiresDecoding: false, kind: 'audio' },
+    { id: CLIP_A, requiresDecoding: false, kind: 'audio', maxDurationSeconds: 1, label: 'palier 1' },
+    { id: CLIP_B, requiresDecoding: false, kind: 'audio', maxDurationSeconds: 3, label: 'palier 2' },
+    { id: CLIP_C, requiresDecoding: false, kind: 'audio', maxDurationSeconds: 5, label: 'palier 3' },
   ]);
 });
 
@@ -419,10 +433,13 @@ test('BLIND-02: admin upload API accepts MP3/WAV by magic bytes (10 MB), preview
     const wav = await api.call('/internal/admin/media', { method: 'POST', body: wavWithInfo(), actor: 'designer-1' });
     assert.equal(wav.status, 201);
     assert.equal(wav.json.mime, 'audio/wav');
-    // A 6 MB MP3 exceeds the image cap (5 MB) but not the audio cap (10 MB).
-    const big = Buffer.concat(Array.from({ length: 15_000 }, () => mp3Frame()));
+    // A 6 MB WAV (34 s of CD audio) exceeds the image cap (5 MB) but not the audio cap (10 MB).
+    const big = wavWithInfo('x', { byteRate: 176_400, dataBytes: 6_000_000 });
     assert.ok(big.length > 5 * 1024 * 1024);
-    assert.equal((await api.call('/internal/admin/media', { method: 'POST', body: big, actor: 'test-mj' })).status, 201);
+    const bigUp = await api.call('/internal/admin/media', { method: 'POST', body: big, actor: 'test-mj' });
+    assert.equal(bigUp.status, 201);
+    assert.equal(bigUp.json.durationMs, 34_014);
+    assert.equal(up.json.durationMs, Math.round(3 * MP3_FRAME_MS), 'the upload answer carries the measured duration');
     const ogg = await api.call('/internal/admin/media', { method: 'POST', body: Buffer.from('OggS\0\x02aaaaaaaaaaaaaaaaaaaaaaa'), actor: 'test-mj' });
     assert.equal(ogg.status, 415);
     const preview = await api.call(`/internal/admin/media/${up.json.id}`, { actor: 'test-mj' });
@@ -459,6 +476,125 @@ test('BLIND-02: the orphan purge also cleans uploads/audio and keeps clips refer
   assert.equal(fs.existsSync(orphan), false);
   for (const id of clips) assert.ok(fs.existsSync(path.join(AUDIO_ROOT, `${id}.mp3`)), 'referenced clip kept');
   assert.equal(await EnigmaMedia.count(), 3);
+});
+
+// ===========================================================================
+// BLIND-06: real clip duration, measured at upload and checked against its stage
+// ===========================================================================
+
+test('BLIND-06: sanitizeAudio measures MP3 duration by walking frames (CBR, VBR, MPEG-2, Xing/Info frame skipped)', () => {
+  assert.equal(media.sanitizeAudio(mp3Clip(38)).durationMs, Math.round(38 * MP3_FRAME_MS));
+  // VBR without Xing: each frame has its own bitrate (and length), the duration only depends on the frame count.
+  const frame320 = mpegFrame([0xff, 0xfb, 0xe0, 0x64], 1044);
+  const vbr = Buffer.concat([mp3Frame(), frame320, mp3Frame(), frame320]);
+  assert.equal(media.sanitizeAudio(vbr).durationMs, Math.round(4 * MP3_FRAME_MS));
+  // A leading Xing/Info frame is metadata (silent), not audio.
+  const info = mp3Frame(); info.write('Info', 4 + 32, 'latin1');
+  assert.equal(media.sanitizeAudio(Buffer.concat([info, mp3Clip(10)])).durationMs, Math.round(10 * MP3_FRAME_MS));
+  const xing = mp3Frame(); xing.write('Xing', 4 + 32, 'latin1');
+  assert.equal(media.sanitizeAudio(Buffer.concat([xing, mp3Clip(10)])).durationMs, Math.round(10 * MP3_FRAME_MS));
+  // MPEG-2 Layer III: 576 samples per frame at 22.05 kHz (64 kbps = 208 bytes).
+  const mpeg2 = Buffer.concat(Array.from({ length: 5 }, () => mpegFrame([0xff, 0xf3, 0x80, 0x64], 208)));
+  assert.equal(media.sanitizeAudio(mpeg2).durationMs, Math.round(5 * 576 / 22.05));
+  // Junk between frames does not hide the rest of the stream: the walk resynchronizes on the next frames.
+  const junk = Buffer.concat([mp3Clip(5), Buffer.alloc(300, 0x00), mp3Clip(5)]);
+  assert.equal(media.sanitizeAudio(junk).durationMs, Math.round(10 * MP3_FRAME_MS));
+  // A truncated last frame still counts (fail closed: never underestimate).
+  assert.equal(media.sanitizeAudio(Buffer.concat([mp3Clip(3), mp3Frame().subarray(0, 100)])).durationMs, Math.round(4 * MP3_FRAME_MS));
+});
+
+test('BLIND-06: WAV duration comes from data size / byte rate; a clip over 60 s is refused in MP3 too', () => {
+  assert.equal(media.sanitizeAudio(wavWithInfo('x', { byteRate: 100, dataBytes: 250 })).durationMs, 2500);
+  // 60.5 s tolerated (60 s stage + 0.5 s), 61 s refused, in both formats.
+  assert.equal(media.sanitizeAudio(wavWithInfo('x', { byteRate: 100, dataBytes: 6050 })).durationMs, 60_500);
+  assert.throws(() => media.sanitizeAudio(mp3Clip(2340)), err => err?.code === 'MEDIA_INVALID' && /1:01/.test(err.message),
+    '2340 frames = 61.1 s');
+  assert.ok(media.sanitizeAudio(mp3Clip(2310)).durationMs <= 60_500, '2310 frames = 60.3 s accepted');
+  // Free-format MP3 (bitrate index 0) cannot be measured: refused with a clear message instead of guessing.
+  const free = mp3Frame(); free[2] = 0x00;
+  assert.throws(() => media.sanitizeAudio(free), err => err?.code === 'MEDIA_INVALID' && /durée/i.test(err.message));
+});
+
+test('BLIND-06: storeAudio records duration_ms, images keep it null', async () => {
+  const clip = await media.storeAudio(mp3Clip(38), 'test-mj');
+  assert.equal(clip.durationMs, Math.round(38 * MP3_FRAME_MS));
+  assert.equal((await EnigmaMedia.findByPk(clip.id)).duration_ms, Math.round(38 * MP3_FRAME_MS));
+  const image = await media.storeImage(require('canvas').createCanvas(8, 8).toBuffer('image/png'), 'test-mj');
+  assert.equal((await EnigmaMedia.findByPk(image.id)).duration_ms, null);
+});
+
+async function storeClips(frameCounts) {
+  const ids = [];
+  for (const [idx, frames] of frameCounts.entries()) ids.push((await media.storeAudio(mp3Clip(frames, 0x11 * (idx + 1)), 'test-mj')).id);
+  return ids;
+}
+
+test('BLIND-06: a clip longer than its stage + 0.5 s is refused at save (MEDIA_DURATION), shorter clips are accepted', async () => {
+  // 1 s stage: 57 frames = 1.489 s accepted, 58 frames = 1.515 s refused.
+  const ok = await storeClips([57, 100, 150]);
+  await addEnigmaToBank({ titre: 'ok', type: 'blind_test', payload: { clips: ok }, reponse_principale: 'X', statut: 'en_stock' });
+  const [tooLong] = await storeClips([58]);
+  const [, c2, c3] = await storeClips([1, 100, 150]);
+  await assert.rejects(
+    addEnigmaToBank({ titre: 'ko', type: 'blind_test', payload: { clips: [tooLong, c2, c3] }, reponse_principale: 'X', statut: 'en_stock' }),
+    err => err?.code === 'MEDIA_DURATION' && /palier 1/.test(err.message) && /1,5 s/.test(err.message) && /attendu 1 s/.test(err.message),
+  );
+  // A much longer clip (52 s, e.g. the wrong file) names its stage and real length.
+  const [song] = await storeClips([2000]);
+  await assert.rejects(
+    addEnigmaToBank({ titre: 'song', type: 'blind_test', payload: { clips: [c2, c3, song], durations: [5, 10, 30] }, reponse_principale: 'X', statut: 'en_stock' }),
+    err => err?.code === 'MEDIA_DURATION' && /palier 3/.test(err.message) && /52,2 s/.test(err.message) && /attendu 30 s/.test(err.message),
+  );
+  // A clip shorter than its stage is the MJ's choice.
+  const [short] = await storeClips([10]);
+  await addEnigmaToBank({ titre: 'short', type: 'blind_test', payload: { clips: [short, c2, c3], durations: [1, 5, 10] }, reponse_principale: 'X', statut: 'en_stock' });
+});
+
+test('BLIND-06: lowering a stage duration on edit re-checks the clips; the API answers 400 MEDIA_DURATION', async () => {
+  const clips = await storeClips([30, 100, 180]); // 0.78 s, 2.6 s, 4.7 s
+  const row = await addEnigmaToBank({ titre: 'edit', type: 'blind_test', payload: { clips }, reponse_principale: 'X', statut: 'en_stock' });
+  const { updateBankEnigma } = require('../src/services/enigma');
+  await assert.rejects(
+    updateBankEnigma(row.id, { payload: { clips, durations: [1, 2, 5] } }),
+    err => err?.code === 'MEDIA_DURATION' && /palier 2/.test(err.message),
+  );
+  const api = await startApi(PLAY);
+  try {
+    const res = await api.call(`/internal/admin/enigmas/${row.id}`, { method: 'PUT', body: { payload: { clips, durations: [1, 2, 5] } }, actor: 'test-mj' });
+    assert.equal(res.status, 400);
+    assert.equal(res.json.error, 'MEDIA_DURATION');
+  } finally {
+    await api.close();
+  }
+});
+
+test('BLIND-06: clips uploaded before the migration (duration_ms null) are measured and backfilled at the next save, never blocked when unreadable', async () => {
+  const clips = await storeClips([30, 100, 180]);
+  await EnigmaMedia.update({ duration_ms: null }, { where: {} });
+  await addEnigmaToBank({ titre: 'legacy', type: 'blind_test', payload: { clips }, reponse_principale: 'X', statut: 'en_stock' });
+  assert.equal((await EnigmaMedia.findByPk(clips[0])).duration_ms, Math.round(30 * MP3_FRAME_MS), 'backfilled from the stored file');
+
+  // A legacy clip too long for its stage is caught by that measurement.
+  const [long] = await storeClips([200]);
+  await EnigmaMedia.update({ duration_ms: null }, { where: { id: long } });
+  await assert.rejects(
+    addEnigmaToBank({ titre: 'legacy-long', type: 'blind_test', payload: { clips: [long, clips[1], clips[2]] }, reponse_principale: 'X', statut: 'en_stock' }),
+    code('MEDIA_DURATION'),
+  );
+  assert.equal((await EnigmaMedia.findByPk(long)).duration_ms, null, 'the refused save rolled back the backfill');
+
+  // File gone from disk: the save is not blocked (measured later, served as a clean 404 meanwhile).
+  const [gone] = await storeClips([20]);
+  await EnigmaMedia.update({ duration_ms: null }, { where: { id: gone } });
+  fs.rmSync(path.join(AUDIO_ROOT, `${gone}.mp3`));
+  const warn = console.warn; const warnings = [];
+  console.warn = (...args) => warnings.push(args.map(String).join(' '));
+  try {
+    await addEnigmaToBank({ titre: 'legacy-gone', type: 'blind_test', payload: { clips: [gone, clips[1], clips[2]] }, reponse_principale: 'X', statut: 'en_stock' });
+  } finally {
+    console.warn = warn;
+  }
+  assert.ok(warnings.some(w => w.includes(gone) && w.startsWith('[WARN]')));
 });
 
 // ===========================================================================

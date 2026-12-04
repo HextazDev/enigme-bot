@@ -279,6 +279,13 @@ const migrations = [
     await db.query('CREATE INDEX IF NOT EXISTS board_duels_status ON board_duels (status)', { transaction });
     await db.query('CREATE INDEX IF NOT EXISTS board_duels_tour ON board_duels (tour)', { transaction });
   } },
+  { name: '018-enigma-media-duration', up: async (db: Sequelize, transaction: Transaction) => {
+    // Measured length of blind test clips (#51): null for images and clips uploaded before this migration.
+    const columns = await describeTableSilent(db, 'enigma_media', transaction);
+    if (!columns.duration_ms) {
+      await db.getQueryInterface().addColumn('enigma_media', 'duration_ms', { type: DataTypes.INTEGER, allowNull: true, defaultValue: null }, { transaction });
+    }
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

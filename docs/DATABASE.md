@@ -173,6 +173,7 @@ Registre des fichiers joints aux énigmes (images #66, extraits audio du Blind T
 | `size` | INTEGER | NOT NULL, ≥ 1 (octets après nettoyage des métadonnées) |
 | `uploaded_by` | STRING | NOT NULL, Discord ID de l'envoyeur (index `enigma_media_uploaded_by`, contrôle Concepteur) |
 | `created_at` | DATE | NOT NULL, défaut maintenant |
+| `duration_ms` | INTEGER | NULL (migration 018) : durée réelle mesurée d'un extrait audio (trames MPEG / taille `data` WAV) ; toujours NULL pour une image ; NULL pour un extrait envoyé avant 018, mesuré et rempli au premier enregistrement d'énigme qui le référence |
 
 ### `board_duels` (migration 017, #74)
 
@@ -280,6 +281,7 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `012-magic-link-tokens` à `015-enigma-attempts` : liens magiques, Grand Quiz et essais d'énigmes web (voir `src/db/migrations.ts`).
 - `016-enigma-media` : crée la table `enigma_media` (registre des images d'énigmes, #66).
 - `017-board-duels` : crée la table `board_duels` (duels 1v1 du plateau, index `board_duels_status` et `board_duels_tour`, #74).
+- `018-enigma-media-duration` : ajoute `enigma_media.duration_ms` (durée réelle des extraits du Blind Test, contrôlée contre la durée de leur palier, #51).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).

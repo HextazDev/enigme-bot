@@ -7,6 +7,15 @@ const DEFAULT_DURATIONS = [1, 3, 5];
 const DEFAULT_REWARDS = [10, 7, 4];
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const AUDIO_ACCEPT = 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,.mp3,.wav';
+/** Same overrun tolerance as the bot (BLIND_TEST_DURATION_TOLERANCE_MS), which refuses the save beyond it. */
+const DURATION_TOLERANCE_SECONDS = 0.5;
+
+/** "1,5 s" under a minute, "3:42" beyond. */
+export function formatClipSeconds(seconds: number): string {
+  if (seconds < 60) return `${(Math.round(seconds * 10) / 10).toLocaleString('fr-FR')} s`;
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
 
 export interface BlindTestDraft {
   clips: (string | null)[];
@@ -50,16 +59,22 @@ export function blindTestPayloadFromDraft(draft: BlindTestDraft):
 function AudioSlot({
   label,
   value,
+  stageSeconds,
   readOnly,
   onChange,
 }: {
   label: string;
   value: string | null;
+  stageSeconds: number;
   readOnly: boolean;
   onChange: (id: string | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Length read by the browser from the clip metadata (comfort only: the bot measures and enforces it).
+  const [measured, setMeasured] = useState<{ id: string; seconds: number } | null>(null);
+  const seconds = measured && measured.id === value ? measured.seconds : null;
+  const tooLong = seconds !== null && seconds > stageSeconds + DURATION_TOLERANCE_SECONDS;
 
   async function upload(file: File) {
     setBusy(true);
@@ -84,7 +99,16 @@ function AudioSlot({
       <span className="text-[13px] font-semibold text-[#E8ECF4]">{label}</span>
       {value ? (
         // Pre-listening through the authenticated back-office proxy (never cached).
-        <audio controls preload="none" src={`/api/admin/media/${value}`} className="w-full">
+        <audio
+          controls
+          preload="metadata"
+          src={`/api/admin/media/${value}`}
+          className="w-full"
+          onLoadedMetadata={e => {
+            const length = e.currentTarget.duration;
+            if (Number.isFinite(length)) setMeasured({ id: value, seconds: length });
+          }}
+        >
           <track kind="captions" />
         </audio>
       ) : (
@@ -114,6 +138,16 @@ function AudioSlot({
             </button>
           ) : null}
         </div>
+      ) : null}
+      {seconds !== null ? (
+        tooLong ? (
+          <div role="alert" className="text-[12px] text-[#FF8A8A]">
+            Cet extrait dure {formatClipSeconds(seconds)} pour un palier de {stageSeconds} s : recoupe-le, sinon
+            l’enregistrement sera refusé.
+          </div>
+        ) : (
+          <div className="text-[12px] text-[#8A94A8]">Durée réelle : {formatClipSeconds(seconds)}</div>
+        )
       ) : null}
       {error ? <div role="alert" className="text-[12px] text-[#FF8A8A]">{error}</div> : null}
     </div>
@@ -145,8 +179,9 @@ export function BlindTestFields({
   return (
     <div className="flex flex-col gap-4">
       <div className="text-[12px] leading-relaxed text-[#A3ADBF]">
-        Un extrait par palier, déjà découpé à la bonne durée : MP3 ou WAV, {maxSizeLabel} maximum. Les tags (titre,
-        artiste) sont retirés à l’envoi et les joueurs ne reçoivent jamais le nom du fichier.
+        Un extrait par palier, déjà découpé à la bonne durée : MP3 ou WAV, {maxSizeLabel} maximum. Un extrait qui
+        dépasse la durée de son palier de plus de 0,5 s est refusé à l’enregistrement. Les tags (titre, artiste) sont
+        retirés à l’envoi et les joueurs ne reçoivent jamais le nom du fichier.
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {value.clips.map((clip, idx) => (
@@ -154,6 +189,7 @@ export function BlindTestFields({
             <AudioSlot
               label={`Palier ${idx + 1} · ${value.durations[idx]} s`}
               value={clip}
+              stageSeconds={value.durations[idx]!}
               readOnly={readOnly}
               onChange={id => setAt('clips', idx, id)}
             />
