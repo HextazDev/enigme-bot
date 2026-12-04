@@ -13,6 +13,7 @@ import {
 } from '../domain/schedule';
 import {
   BONUS_STAR_LABELS,
+  EVENT_SPACE_EFFECTS,
   homestretchThreshold,
   resolveAllItems,
   resolveSeasonConfig,
@@ -30,6 +31,13 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const rewardsSlash = rewards.join('/');
   const threshold = homestretchThreshold(cfg);
   const doubledFrom = threshold !== null && cfg.homestretch.doubleBlueRed ? threshold : null;
+  const enabledEventEffects = EVENT_SPACE_EFFECTS.filter(e => cfg.eventSpace.enabledEffects.includes(e.id));
+  const standardEventLabels = enabledEventEffects.filter(e => e.tier === 'always').map(e => e.label);
+  const homestretchEventLabels = threshold === null ? [] : enabledEventEffects.filter(e => e.tier === 'homestretch').map(e => e.label);
+  const eventSpaceDoc = standardEventLabels.length + homestretchEventLabels.length === 0
+    ? 'aucun effet actif cette saison, la case est neutre.'
+    : `roulette tirant un effet parmi : ${standardEventLabels.length ? standardEventLabels.join(', ') : '*aucun effet standard*'}`
+      + `${homestretchEventLabels.length ? ` ; dès le tour ${threshold} s'ajoutent : ${homestretchEventLabels.join(', ')}` : ''}.`;
   const bonusNames = cfg.season.enabledBonusStars.map(id => BONUS_STAR_LABELS[id]).join(', ');
 
   const publishLabel = formatHour(planning.enigma.publishHour);
@@ -93,6 +101,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       + `👻 **Boo** : Permet de voler des pièces (gratuit) ou une Étoile (coûte **${cfg.economy.booStarPrice} pièces**) à un autre joueur. *(Il suffit de passer devant)*\n`
       + `🔥 **Bowser** : ${cfg.events.bowser ? 'Événement catastrophique (perte de moitié des pièces, perte d\'étoile, révolution communiste, etc.). *(Il faut atterrir pile dessus)*' : '*Désactivé pour cette saison.*'}\n`
       + `🎭 **Coup du Sort** : ${cfg.events.coupDuSort ? 'Événement global aléatoire (échange de places, loterie, duel de dés, etc.).' : '*Désactivé pour cette saison.*'}\n`
+      + `🎡 **Événement** *(sur certains plateaux)* : ${eventSpaceDoc}\n`
       + `🛒 **Boutique** : Permet d'acheter des objets avec tes pièces. *(Fermée lors du tour ${cfg.season.maxTours})*\n`
       + `⚔️ **Duel** *(sur certains plateaux)* : défie un joueur actif en **Duel 1v1** (Quiz sur la WebApp) ; mise de **${cfg.duel.defaultStake} pièces**${threshold !== null ? ` (**${cfg.duel.homestretchStake}** en Dernière Ligne Droite)` : ''} chacun, plafonnée au solde du moins riche. Les mises sont prélevées dès le défi ; le vainqueur rafle le pot, égalité = remboursement. Tant que ta manche n'est pas jouée, ton lancer de dé est bloqué ; à la fin du tour, celui qui n'a pas joué perd par forfait (personne n'a joué = remboursement).`,
     );

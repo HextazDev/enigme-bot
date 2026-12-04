@@ -377,6 +377,14 @@ export interface HomestretchRules {
   sameSpaceDuel: boolean;
 }
 
+/** Case Événement (#75): mirror of EVENT_SPACE_EFFECTS in src/domain/season-config.ts. */
+export interface EventSpaceEffect {
+  id: string;
+  category: 'positive' | 'negative' | 'chaotic';
+  tier: 'always' | 'homestretch';
+  label: string;
+}
+
 /** Board duels (#74): stakes of the `Duel` space and question count of the 1v1 quiz. */
 export interface DuelRules {
   defaultStake: number;
@@ -417,6 +425,7 @@ export interface SeasonConfig {
   };
   homestretch: HomestretchRules;
   duel: DuelRules;
+  eventSpace: { enabledEffects: string[] };
 }
 
 export interface AdminSeasonOptionsResponse {
@@ -475,6 +484,7 @@ export interface AdminConfigResponse {
     dropOnly: boolean;
     isPack: boolean;
   }>;
+  eventSpaceEffects: EventSpaceEffect[];
 }
 
 export type QuizQuestionStatus = 'en_stock' | 'archivee';

@@ -118,6 +118,20 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
     setDirty(true);
   }
 
+  function toggleEventSpaceEffect(id: string) {
+    setCfg(prev => {
+      const next = structuredClone(prev);
+      const enabled = new Set(next.eventSpace.enabledEffects);
+      if (enabled.has(id)) enabled.delete(id);
+      else enabled.add(id);
+      // Catalog order, as the bot normalizes it.
+      next.eventSpace = { enabledEffects: initial.eventSpaceEffects.map(e => e.id).filter(effectId => enabled.has(effectId)) };
+      next.preset = 'custom';
+      return next;
+    });
+    setDirty(true);
+  }
+
   function updateItem(key: string, patch: { enabled?: boolean; price?: number }) {
     setCfg(prev => {
       const next = structuredClone(prev);
@@ -424,6 +438,40 @@ export function SeasonConfigClient({ initial }: { initial: AdminConfigResponse }
                 onToggle={() => updateHomestretch(h => ({ ...h, lastPlaceBonus: { ...h.lastPlaceBonus, giveRandomItem: !h.lastPlaceBonus.giveRandomItem } }))}
               />
             </div>
+          </div>
+
+          {/* Case Événement (#75) */}
+          <div className="card-surface flex flex-col gap-1 p-5">
+            <h2 className="m-0 mb-1 text-[15px] font-semibold">Case Événement</h2>
+            <p className="m-0 mb-2 text-[12px] text-[#8A94A8]">
+              Roulette tirant un effet parmi ceux cochés (sur les plateaux qui ont cette case). Si aucun effet n’est actif, la case est neutre.
+            </p>
+            {([
+              ['always', 'Pool standard', 'Actif toute la saison'],
+              ['homestretch', 'Pool Dernière Ligne Droite', homestretchThreshold(cfg.homestretch.turns, cfg.season.maxTours) === null
+                ? 'Dernière Ligne Droite désactivée : ces effets ne sortiront pas'
+                : `Ajoutés à la roulette à partir du tour ${homestretchThreshold(cfg.homestretch.turns, cfg.season.maxTours)}`],
+            ] as const).map(([tier, title, desc]) => (
+              <div key={tier} className="flex flex-col">
+                <div className="mt-2 text-[12px] font-semibold uppercase tracking-wide text-[#45C8FF]">{title}</div>
+                <div className="mb-1 text-[12px] text-[#8A94A8]">{desc}</div>
+                {initial.eventSpaceEffects.filter(e => e.tier === tier).map(effect => (
+                  <div key={effect.id} className="flex items-center justify-between gap-3 border-b border-[#1A202C] py-2 last:border-b-0">
+                    <div>
+                      <div className="text-[14px] font-semibold">{effect.label}</div>
+                      <div className="text-[12px] text-[#8A94A8]">
+                        {effect.category === 'positive' ? 'Positif' : effect.category === 'negative' ? 'Négatif' : 'Chaotique'}
+                      </div>
+                    </div>
+                    <Switch
+                      checked={cfg.eventSpace.enabledEffects.includes(effect.id)}
+                      label={`${title} : ${effect.label}`}
+                      onToggle={() => toggleEventSpaceEffect(effect.id)}
+                    />
+                  </div>
+                ))}
+              </div>
+            ))}
           </div>
 
           {/* Duels 1v1 */}

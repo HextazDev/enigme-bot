@@ -88,6 +88,7 @@ L'énigme du jour peut être un **Blind Test** : le message de 17h affiche le ba
 | Blocs cachés | 4 cases secrètes tirées au lancement : 1 Étoile, 20, 10 et 5 pièces, gagnés par le premier qui s'y arrête. |
 | Pièges | Posés par objet : vol de 10 pièces ou d'1 Étoile au prochain joueur qui s'y arrête. |
 | Duel | *(Plateaux futurs, absente de `night_sky`.)* Défi en **Duel 1v1** contre un joueur actif : voir ci-dessous. |
+| Événement | *(Plateaux futurs, absente de `night_sky`.)* **Roulette mixte** (`SeasonConfig.eventSpace`) : un effet tiré parmi ceux cochés par le MJ. **Pool standard** (coché par défaut) : +5/+10/+15 pièces, objet aléatoire, vol de 5 pièces, -5/-10 pièces, perte d'un objet, dé limité, échange de positions, étoile filante, loterie. **Pool Dernière Ligne Droite** (opt-in, décoché par défaut, tiré seulement pendant la Dernière Ligne Droite) : jackpot +30, révolution des pièces, don de la moitié de ses pièces au dernier, échange de pièces ou d'Étoiles, perte d'1 Étoile. Effets multi-joueurs limités aux joueurs actifs ; aucun effet actif → case neutre. |
 
 #### Mini-jeux interactifs de plateau (60 s, persistés et accessibles via `/jouer`)
 - **Les 3 Coffres** : 3 coffres mélangés (🥇 Trésor : +15 pièces ou 1 objet standard aléatoire, repli +15 pièces si inventaire plein ; 🥈 Modeste : +5 pièces ; 💣 Piège : -10 pièces si solde ≥ 10 sinon -5 pièces, plancher à 0). Timeout 60 s : ouverture d'un coffre au hasard.
