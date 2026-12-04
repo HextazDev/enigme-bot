@@ -124,6 +124,12 @@ test('SCHED-08: theoreticalSeasonEnd counts the remaining turn transitions (enig
   assert.equal(theoreticalSeasonEnd(NOW, 30, 30, DEFAULT_PLANNING, false).toISOString(), parisLocalToUtc(2026, 12, 2, 17, 0).toISOString());
 });
 
+test('SCHED-08: theoreticalSeasonEnd refuses non-finite turns instead of looping forever (AUD-PERF-01)', () => {
+  assert.throws(() => theoreticalSeasonEnd(NOW, Number.NaN, 30), TypeError);
+  assert.throws(() => theoreticalSeasonEnd(NOW, 3, Number.NaN), TypeError);
+  assert.throws(() => theoreticalSeasonEnd(NOW, 3, Number.POSITIVE_INFINITY), TypeError);
+});
+
 // ---------------------------------------------------------------------------
 // Service: schedule / update / cancel / acknowledge
 // ---------------------------------------------------------------------------
@@ -176,12 +182,17 @@ test('SCHED-04: updateScheduledSeason uses optimistic concurrency and only touch
   await assert.rejects(scheduleService.updateScheduledSeason(schedule.id, scheduleInput(), schedule.updatedAt, 'mj', later), code('SCHEDULE_STALE'));
   const moved = await scheduleService.updateScheduledSeason(schedule.id, scheduleInput({ startsAt: new Date(IN_3_DAYS.getTime() + DAY), seasonConfig: 'chaos' }), rulesOnly.schedule.updatedAt, 'mj', new Date(later.getTime() + MIN));
   assert.equal(moved.notice.kind, 'rescheduled');
-  await assert.rejects(scheduleService.updateScheduledSeason(schedule.id, scheduleInput({ startsAt: new Date(NOW.getTime() + 91 * DAY) }), null, 'mj', NOW), code('SCHEDULE_TOO_FAR'));
-  await assert.rejects(scheduleService.updateScheduledSeason(999, scheduleInput(), null, 'mj', NOW), code('SCHEDULE_STALE'));
+  await assert.rejects(scheduleService.updateScheduledSeason(schedule.id, scheduleInput({ startsAt: new Date(NOW.getTime() + 91 * DAY) }), moved.schedule.updatedAt, 'mj', NOW), code('SCHEDULE_TOO_FAR'));
+  await assert.rejects(scheduleService.updateScheduledSeason(999, scheduleInput(), moved.schedule.updatedAt, 'mj', NOW), code('SCHEDULE_STALE'));
+  // AUD-DATA-01: a missing version token never bypasses the optimistic check.
+  for (const missing of [null, undefined, '', 'pas-une-date']) {
+    await assert.rejects(scheduleService.updateScheduledSeason(schedule.id, scheduleInput(), missing, 'mj', NOW), code('PARAMS'));
+  }
+  assert.equal((await scheduleService.getScheduledSeason()).updatedAt.getTime(), moved.schedule.updatedAt.getTime(), 'nothing written');
 
   const cancelled = await scheduleService.cancelScheduledSeason(schedule.id, 'mj', NOW);
   assert.equal(cancelled.schedule.statut, 'annulee');
-  await assert.rejects(scheduleService.updateScheduledSeason(schedule.id, scheduleInput(), null, 'mj', NOW), code('SCHEDULE_STALE'));
+  await assert.rejects(scheduleService.updateScheduledSeason(schedule.id, scheduleInput(), cancelled.schedule.updatedAt, 'mj', NOW), code('SCHEDULE_STALE'));
   await assert.rejects(scheduleService.cancelScheduledSeason(schedule.id, 'mj', NOW), code('SCHEDULE_STALE'));
   assert.equal(await scheduleService.getScheduledSeason(), null);
 });
@@ -215,7 +226,7 @@ test('SCHED-09: scheduling announces publicly without role ping; reschedule and 
   assert.doesNotMatch(board[0], /<@&/);
   assert.ok((await SeasonSchedule.findByPk(created.schedule.id)).announced_at);
 
-  const rulesOnly = await updateScheduledSeasonAndAnnounce(client, created.schedule.id, scheduleInput({ seasonConfig: 'chaos' }), null, 'mj', { now: NOW });
+  const rulesOnly = await updateScheduledSeasonAndAnnounce(client, created.schedule.id, scheduleInput({ seasonConfig: 'chaos' }), created.schedule.updatedAt, 'mj', { now: NOW });
   assert.equal(boardMessages(client).length, 1);
   await updateScheduledSeasonAndAnnounce(client, created.schedule.id, scheduleInput({ startsAt: new Date(IN_3_DAYS.getTime() + DAY) }), rulesOnly.schedule.updatedAt, 'mj', { now: NOW });
   board = boardMessages(client);
@@ -317,6 +328,38 @@ test('SCHED-06: at the scheduled time the season launches atomically and announc
   assert.equal(await SeasonSchedule.count({ where: { statut: 'lancee' } }), 1);
   // Edit or cancel after the launch: STALE.
   await assert.rejects(scheduleService.cancelScheduledSeason(schedule.id, 'mj', IN_3_DAYS), code('SCHEDULE_STALE'));
+});
+
+test('SCHED-06: scheduled launch and failure messages are sent after the lock is released, MJ alert first (AUD-LOCK-01, AUD-CLN-04)', async t => {
+  await freshDb(t);
+  silence(t);
+  const locks = [];
+  const client = makeClient();
+  const fetch = client.channels.fetch;
+  client.channels.fetch = async id => {
+    const channel = await fetch(id);
+    return channel && { send: async msg => { locks.push(getLockedUser()); return channel.send(msg); } };
+  };
+  await scheduleService.scheduleSeason(scheduleInput(), 'mj', NOW);
+  assert.equal((await tickSeasonSchedule(client, IN_3_DAYS)).kind, 'launched');
+  await drainGameQueue();
+  const launch = boardMessages(client).find(msg => /UNE NOUVELLE SAISON COMMENCE/.test(msg));
+  assert.ok(launch);
+  assert.match(launch, /lancée automatiquement à l'heure programmée/);
+  assert.doesNotMatch(launch, /par un administrateur/);
+  assert.ok(locks.length > 0 && locks.every(owner => owner === null), 'Discord sends never hold the global lock');
+
+  // Failure with a previously announced schedule: MJ alert, then the public postponement.
+  await Plateau.update({ enigme_status: 'finished' }, { where: { id: 1 } });
+  locks.length = 0;
+  client.sent.length = 0;
+  const later = new Date(IN_3_DAYS.getTime() + DAY);
+  await scheduleService.scheduleSeason(scheduleInput({ startsAt: new Date(later.getTime() + 3 * DAY) }), 'mj', later);
+  assert.equal((await tickSeasonSchedule(client, new Date(later.getTime() + 3 * DAY))).kind, 'failed');
+  await drainGameQueue();
+  const order = client.sent.map(m => (m.id === config.alertChannelId ? 'alert' : /reporté/.test(m.msg) ? 'postponed' : 'other'));
+  assert.deepEqual(order.filter(kind => kind !== 'other'), ['alert', 'postponed']);
+  assert.ok(locks.every(owner => owner === null));
 });
 
 test('SCHED-06: concurrent ticks and a racing cancel never launch twice nor with a half-modified schedule', async t => {

@@ -75,7 +75,7 @@ export async function updateScheduledSeasonAndAnnounce(
   client: ChannelHost,
   id: number,
   input: SeasonScheduleInput,
-  expectedUpdatedAt: Date | string | null,
+  expectedUpdatedAt: Date | string,
   actorId: string,
   options: AnnounceOptions = {},
 ): Promise<ScheduleMutation> {
@@ -88,12 +88,17 @@ export async function updateScheduledSeasonAndAnnounce(
 /** Cancel the pending schedule; publicly announced only if it had been announced. */
 export async function cancelScheduledSeasonAndAnnounce(client: ChannelHost, id: number, actorId: string, options: AnnounceOptions = {}): Promise<ScheduleMutation> {
   const mutation = await scheduleService.cancelScheduledSeason(id, actorId, options.now ?? gameNow());
+  reminderRetries.delete(id);
   console.log(`[ADMIN] Programmation de saison #${id} annulée par ${actorId}.`);
   await publishNotice(client, mutation.notice, options.awaitAnnounce !== false);
   return mutation;
 }
 
-/** In-memory retry budget of the J-1 reminder: one retry after a failed delivery, then give up (logged). */
+/**
+ * Retry budget of the J-1 reminder: one retry after a failed delivery, then give up (logged). Kept in memory on
+ * purpose: a restart grants a fresh budget (at worst one more attempt), and entries are purged once the schedule is
+ * reminded, cancelled, launched or failed.
+ */
 const reminderRetries = new Map<number, number>();
 
 async function publishReminder(client: ChannelHost, step: Extract<ScheduleStep, { kind: 'reminder' }>): Promise<void> {
@@ -142,12 +147,13 @@ async function publishFailure(client: ChannelHost, step: Extract<ScheduleStep, {
 export async function tickSeasonSchedule(client: ChannelHost, now: Date = gameNow(), options: TickOptions = {}): Promise<ScheduleStep> {
   return withGameLock('cron:season-schedule', async () => {
     const step = await scheduleService.claimSeasonScheduleStep(now, options);
+    if (step.kind === 'launched' || step.kind === 'failed') reminderRetries.delete(step.scheduleId);
     if (step.kind === 'reminder') await publishReminder(client, step);
     else if (step.kind === 'failed') await publishFailure(client, step);
     else if (step.kind === 'launched') {
       console.log(`[CRON] Saison programmée #${step.scheduleId} lancée (${step.modeId}/${step.variantId}/${step.mapId}/preset=${step.seasonConfig.preset}).`);
       const launched = describeLaunchedSeason(step.modeId, step.variantId, step.mapId, step.star, step.seasonConfig);
-      await publishLaunchedSeason(client, launched, now);
+      await publishLaunchedSeason(client, launched, now, { origin: 'scheduled' });
     }
     return step;
   }, true);

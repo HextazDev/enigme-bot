@@ -398,6 +398,9 @@ export function seasonLaunchPreview(startsAt: Date, planning: GamePlanning = DEF
  * turn, and so does the black market day when it is enabled. Approximation used for warnings only (#85).
  */
 export function theoreticalSeasonEnd(now: Date, tour: number, maxTours: number, planning: GamePlanning = DEFAULT_PLANNING, blackMarket = false): Date {
+  if (!Number.isFinite(tour) || !Number.isFinite(maxTours)) {
+    throw new TypeError(`Tours invalides pour la fin théorique de saison : ${String(tour)}/${String(maxTours)}`);
+  }
   const enigma = enigmaPublicationSchedule(planning);
   const market: PublicationSchedule = { days: [planning.blackMarket.day], hour: planning.blackMarket.openHour, minute: 0 };
   let remaining = Math.max(0, maxTours - tour) + 1;
@@ -407,7 +410,7 @@ export function theoreticalSeasonEnd(now: Date, tour: number, maxTours: number, 
     const nextMarket = blackMarket ? nextScheduledOccurrence(cursor, market) : null;
     cursor = nextMarket && nextMarket < nextEnigma ? nextMarket : nextEnigma;
     remaining -= 1;
-    if (remaining === 0) return cursor;
+    if (remaining <= 0) return cursor;
   }
 }
 

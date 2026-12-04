@@ -42,14 +42,18 @@ export interface LaunchedSeason {
   presetId: SeasonPresetId;
 }
 
-function buildAnnouncement(launched: LaunchedSeason): string {
+/** Who triggered the launch: shown in the public announcement only. */
+export type LaunchOrigin = 'manual' | 'scheduled';
+
+function buildAnnouncement(launched: LaunchedSeason, origin: LaunchOrigin): string {
   const { mode, variantId, mapId, seasonConfig, star } = launched;
   const ping = config.roleEnigmeId ? `<@&${config.roleEnigmeId}> ` : '';
   const starLine = mode.hasStars ? `\n🌟 L'étoile a atterri sur la case **${star}** !\n` : '';
   const rulesLine = seasonConfig.preset === 'custom'
     ? `• **Règles :** ⚙️ **Règles personnalisées** (${seasonConfig.season.maxTours} tours)`
     : `• **Preset :** ⚙️ **${seasonConfig.preset}** (${seasonConfig.season.maxTours} tours)`;
-  return `🏁 ${ping}**UNE NOUVELLE SAISON COMMENCE !** 🏁\n\nLe plateau a été réinitialisé par un administrateur avec les configurations suivantes :\n`
+  const resetBy = origin === 'scheduled' ? "La saison a été lancée automatiquement à l'heure programmée" : 'Le plateau a été réinitialisé par un administrateur';
+  return `🏁 ${ping}**UNE NOUVELLE SAISON COMMENCE !** 🏁\n\n${resetBy} avec les configurations suivantes :\n`
     + `• **Mode de jeu :** ${mode.emoji} **${mode.name}**\n• **Variante :** 📜 **${variantId}**\n• **Map / Plateau :** 🗺️ **${mapId}**\n`
     + `${rulesLine}\n${starLine}\n`
     + 'Tous les scores sont remis à zéro. Utilisez la commande `/jouer` pour rejoindre la partie et faire partie de l\'aventure ! Bonne chance à tous ! 🎲✨';
@@ -73,15 +77,27 @@ export function describeLaunchedSeason(modeId: string, variantId: string, mapId:
  * Post-commit half of every launch (manual or scheduled, #85): pending timers purge, board cache invalidation, then
  * the public announcement and the Saturday events catch-up (awaited, or in the background for HTTP callers).
  */
-export async function publishLaunchedSeason(client: ChannelHost, launched: LaunchedSeason, now: Date, options: { awaitAnnounce?: boolean } = {}): Promise<void> {
+export async function publishLaunchedSeason(
+  client: ChannelHost,
+  launched: LaunchedSeason,
+  now: Date,
+  options: { awaitAnnounce?: boolean; origin?: LaunchOrigin } = {},
+): Promise<void> {
   clearAllPendingTimers();
   invalidateBoardCache();
   const publish = async () => {
-    await announce(client, buildAnnouncement(launched));
+    await announce(client, buildAnnouncement(launched, options.origin ?? 'manual'));
     await catchUpSaturdayBets(client, now);
   };
   if (options.awaitAnnounce === false) runBackgroundEffect(publish);
   else await publish();
+}
+
+/** Back-office config first, otherwise the builtin preset of the Discord wizard. */
+function resolveConfigInput(params: LaunchSeasonParams): SeasonConfigInput | BuiltinSeasonPresetId {
+  if (params.seasonConfig !== undefined) return params.seasonConfig;
+  if (params.presetId !== undefined && isBuiltinPreset(params.presetId)) return params.presetId;
+  throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
 }
 
 /**
@@ -96,14 +112,11 @@ export async function launchSeason(
   options: LaunchSeasonOptions = {},
 ): Promise<LaunchedSeason> {
   const { modeId, variantId, mapId, actorId } = params;
-  const configInput = params.seasonConfig ?? params.presetId;
-  if (configInput === undefined || (typeof configInput === 'string' && !isBuiltinPreset(configInput))) {
-    throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
-  }
-  adminService.resolveLaunchTarget(modeId, variantId, mapId);
+  const configInput = resolveConfigInput(params);
   const force = params.force === true;
   const now = options.now ?? gameNow();
-  const { star, seasonConfig } = await adminService.startSeason(modeId, variantId, mapId, undefined, configInput as SeasonConfigInput | BuiltinSeasonPresetId | undefined, now, { force });
+  // startSeason validates the target (resolveLaunchTarget) before taking the lock.
+  const { star, seasonConfig } = await adminService.startSeason(modeId, variantId, mapId, undefined, configInput, now, { force });
   console.log(`[ADMIN] Nouvelle saison initialisée (${modeId}/${variantId}/${mapId}/preset=${seasonConfig.preset}${force ? ', force=true' : ''}) par ${actorId}.`);
   const launched = describeLaunchedSeason(modeId, variantId, mapId, star, seasonConfig);
   await publishLaunchedSeason(client, launched, now, { awaitAnnounce: options.awaitAnnounce });

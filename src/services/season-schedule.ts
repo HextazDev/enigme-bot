@@ -1,5 +1,5 @@
 import { Transaction } from 'sequelize';
-import { Plateau, SeasonSchedule, SeasonScheduleFailure, SeasonScheduleStatus, sequelize } from '../db/models';
+import { SeasonSchedule, SeasonScheduleFailure, SeasonScheduleStatus, sequelize } from '../db/models';
 import {
   BuiltinSeasonPresetId,
   SeasonConfig,
@@ -12,7 +12,7 @@ import { GameRuleError, Random } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { gameNow } from '../utils/clock';
 import { parisLocalToUtc } from '../utils/time';
-import { PreparedSeason, prepareSeason, resolveLaunchTarget, startSeasonInTransaction } from './admin';
+import { PreparedSeason, hasActiveSeason, prepareSeason, resolveLaunchTarget, startSeasonInTransaction } from './admin';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -74,11 +74,29 @@ export interface ScheduleMutation {
 
 const toDate = (value: Date | string | null | undefined): Date | null => (value === null || value === undefined ? null : new Date(value));
 
+/** Optimistic-concurrency token of the next write: strictly greater than the stored one, even within the same instant. */
+const nextUpdatedAt = (row: SeasonSchedule, now: Date): Date => new Date(Math.max(now.getTime(), new Date(row.updated_at).getTime() + 1));
+
+const isAnnounced = (row: SeasonSchedule): boolean => row.announced_at !== null && row.announced_at !== undefined;
+
+/** The version token is mandatory: a missing or unreadable one must never bypass the optimistic check (AUD-DATA-01). */
+function parseVersionToken(expectedUpdatedAt: Date | string): Date {
+  const token = expectedUpdatedAt instanceof Date || (typeof expectedUpdatedAt === 'string' && expectedUpdatedAt !== '')
+    ? new Date(expectedUpdatedAt)
+    : null;
+  if (!token || Number.isNaN(token.getTime())) {
+    throw new GameRuleError('PARAMS', 'Version de la programmation manquante : recharge la page.');
+  }
+  return token;
+}
+
 function readConfig(row: SeasonSchedule): SeasonConfig | null {
   try {
     return resolveSeasonConfig(row);
-  } catch {
-    return null;
+  } catch (error) {
+    // Only an invalid stored config (CFG-01) is displayed as unreadable; anything else is a real bug.
+    if (error instanceof GameRuleError) return null;
+    throw error;
   }
 }
 
@@ -192,19 +210,20 @@ export async function scheduleSeason(input: SeasonScheduleInput, actorId: string
 export async function updateScheduledSeason(
   id: number,
   input: SeasonScheduleInput,
-  expectedUpdatedAt: Date | string | null,
+  expectedUpdatedAt: Date | string,
   actorId: string,
   now: Date = gameNow(),
 ): Promise<ScheduleMutation> {
+  const token = parseVersionToken(expectedUpdatedAt);
   const seasonConfig = validateInput(input, now);
   return run(async transaction => {
     const row = await requirePending(id, transaction);
-    if (expectedUpdatedAt !== null && new Date(expectedUpdatedAt).getTime() !== new Date(row.updated_at).getTime()) {
+    if (token.getTime() !== new Date(row.updated_at).getTime()) {
       throw new GameRuleError('SCHEDULE_STALE', 'La programmation a été modifiée entre-temps : recharge la page.');
     }
     const dateChanged = new Date(row.starts_at).getTime() !== input.startsAt.getTime();
     const targetChanged = row.game_mode !== input.modeId || row.game_variant !== input.variantId || row.game_map !== input.mapId;
-    const wasAnnounced = row.announced_at !== null && row.announced_at !== undefined;
+    const wasAnnounced = isAnnounced(row);
     const announce = dateChanged || targetChanged || !wasAnnounced;
     Object.assign(row, {
       starts_at: input.startsAt,
@@ -213,8 +232,7 @@ export async function updateScheduledSeason(
       game_map: input.mapId,
       season_config: toPersistedSeasonConfig(seasonConfig),
       updated_by: actorId,
-      // Never let two writes share the same instant: the optimistic token must change on every update.
-      updated_at: new Date(Math.max(now.getTime(), new Date(row.updated_at).getTime() + 1)),
+      updated_at: nextUpdatedAt(row, now),
     });
     if (dateChanged) row.reminder_sent_at = reminderMarker(input.startsAt, now);
     if (announce) row.announced_at = now;
@@ -230,8 +248,8 @@ export async function updateScheduledSeason(
 export async function cancelScheduledSeason(id: number, actorId: string, now: Date = gameNow()): Promise<ScheduleMutation> {
   return run(async transaction => {
     const row = await requirePending(id, transaction);
-    const wasAnnounced = row.announced_at !== null && row.announced_at !== undefined;
-    Object.assign(row, { statut: 'annulee', updated_by: actorId, updated_at: new Date(Math.max(now.getTime(), new Date(row.updated_at).getTime() + 1)) });
+    const wasAnnounced = isAnnounced(row);
+    Object.assign(row, { statut: 'annulee', updated_by: actorId, updated_at: nextUpdatedAt(row, now) });
     await row.save({ transaction });
     const notice: ScheduleNotice | null = wasAnnounced
       ? { kind: 'cancelled', scheduleId: row.id, startsAt: new Date(row.starts_at), modeId: row.game_mode, mapId: row.game_map, claimedAt: null }
@@ -245,7 +263,7 @@ export async function acknowledgeScheduleFailure(id: number, actorId: string, no
   return run(async transaction => {
     const row = Number.isInteger(id) ? await SeasonSchedule.findOne({ where: { id, statut: 'echouee', acknowledged_at: null }, transaction }) : null;
     if (!row) throw new GameRuleError('SCHEDULE_STALE', "Cet échec de programmation n'est plus à acquitter.");
-    Object.assign(row, { acknowledged_at: now, updated_by: actorId, updated_at: new Date(Math.max(now.getTime(), new Date(row.updated_at).getTime() + 1)) });
+    Object.assign(row, { acknowledged_at: now, updated_by: actorId, updated_at: nextUpdatedAt(row, now) });
     await row.save({ transaction });
     return toView(row);
   });
@@ -305,7 +323,7 @@ function baseOf(row: SeasonSchedule): StepBase {
     modeId: row.game_mode,
     variantId: row.game_variant,
     mapId: row.game_map,
-    wasAnnounced: row.announced_at !== null && row.announced_at !== undefined,
+    wasAnnounced: isAnnounced(row),
   };
 }
 
@@ -318,13 +336,8 @@ function isDue(row: SeasonSchedule, now: Date, options: TickOptions): 'launch' |
 }
 
 async function markFailed(row: SeasonSchedule, reason: SeasonScheduleFailure, now: Date, transaction: Transaction): Promise<void> {
-  Object.assign(row, { statut: 'echouee', failure_reason: reason, updated_at: new Date(Math.max(now.getTime(), new Date(row.updated_at).getTime() + 1)) });
+  Object.assign(row, { statut: 'echouee', failure_reason: reason, updated_at: nextUpdatedAt(row, now) });
   await row.save({ transaction });
-}
-
-async function activeSeasonAt(transaction: Transaction): Promise<boolean> {
-  const plateau = await Plateau.findByPk(1, { attributes: ['id', 'enigme_status'], transaction });
-  return Boolean(plateau && plateau.enigme_status !== 'season_ended');
 }
 
 /**
@@ -361,7 +374,7 @@ export async function claimSeasonScheduleStep(now: Date, options: TickOptions = 
       await markFailed(row, 'OVERDUE', now, transaction);
       return { ...baseOf(row), kind: 'failed', reason: 'OVERDUE', detail: `Le bot était hors ligne à l'heure prévue (retard de ${Math.round(delay / 60_000)} min, maximum ${Math.round(options.maxDelayMs / 60_000)} min).` };
     }
-    if (await activeSeasonAt(transaction)) {
+    if (await hasActiveSeason(transaction)) {
       await markFailed(row, 'SEASON_ACTIVE', now, transaction);
       return { ...baseOf(row), kind: 'failed', reason: 'SEASON_ACTIVE', detail: "Une saison était encore en cours à l'heure prévue : elle n'a pas été arrêtée." };
     }
@@ -376,7 +389,7 @@ export async function claimSeasonScheduleStep(now: Date, options: TickOptions = 
       return { ...baseOf(row), kind: 'failed', reason: 'INVALID_CONFIG', detail: `Paramètres ou règles de la saison invalides : ${error.message}` };
     }
     const { star, seasonConfig } = await startSeasonInTransaction(transaction, prepared, now);
-    Object.assign(row, { statut: 'lancee', launched_at: now, updated_at: new Date(Math.max(now.getTime(), new Date(row.updated_at).getTime() + 1)) });
+    Object.assign(row, { statut: 'lancee', launched_at: now, updated_at: nextUpdatedAt(row, now) });
     await row.save({ transaction });
     return { ...baseOf(row), kind: 'launched', star, seasonConfig };
   }).catch(async (error: unknown): Promise<ScheduleStep> => {

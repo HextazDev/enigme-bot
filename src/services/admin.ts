@@ -47,10 +47,20 @@ async function requireBoard(transaction: Transaction): Promise<Plateau> {
   return plateau;
 }
 
-async function checkNoActiveSeason(transaction?: Transaction): Promise<void> {
-  // Load only scalar fields first so season_ended boards with corrupted JSON still self-heal.
+/** Board of the running season, if any. Scalar fields only so season_ended boards with corrupted JSON still self-heal. */
+async function findActiveSeasonBoard(transaction?: Transaction): Promise<Plateau | null> {
   const plateau = await Plateau.findByPk(1, { attributes: ['id', 'tour', 'enigme_status'], transaction });
-  if (!plateau || plateau.enigme_status === 'season_ended') return;
+  return plateau && plateau.enigme_status !== 'season_ended' ? plateau : null;
+}
+
+/** Single definition of "a season is running", shared by the manual guard and the scheduled launch (#85). */
+export async function hasActiveSeason(transaction?: Transaction): Promise<boolean> {
+  return (await findActiveSeasonBoard(transaction)) !== null;
+}
+
+async function checkNoActiveSeason(transaction?: Transaction): Promise<void> {
+  const plateau = await findActiveSeasonBoard(transaction);
+  if (!plateau) return;
   const withConfig = await Plateau.findByPk(1, { attributes: ['id', 'season_config'], transaction });
   const maxTours = resolveSeasonConfig(withConfig).season.maxTours;
   throw new GameRuleError(
