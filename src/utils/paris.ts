@@ -36,6 +36,34 @@ function parisWallToEpoch(year: number, month: number, day: number, hour: number
   return targetAsUtc - offsetAt(firstGuess);
 }
 
+/**
+ * Exact UTC instant of a Paris wall-clock date/time, or `null` when it does not exist: invalid calendar date or the
+ * spring-forward gap (e.g. 02:30 on the last Sunday of March). An ambiguous autumn time resolves to its first
+ * occurrence (still summer time). Paris is UTC+1 or UTC+2, so the instant is one of two candidates.
+ */
+export function parisLocalToUtc(year: number, month: number, day: number, hour: number, minute: number): Date | null {
+  const values = [year, month, day, hour, minute];
+  if (values.some(v => !Number.isInteger(v)) || month < 1 || month > 12 || day < 1 || day > 31
+    || hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  const wall = Date.UTC(year, month - 1, day, hour, minute);
+  const calendar = new Date(wall);
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+  for (const offsetHours of [2, 1]) {
+    const epoch = wall - offsetHours * 3_600_000;
+    const p = parisParts(new Date(epoch));
+    if (p.year === year && p.month === month && p.day === day && p.hour === hour && p.minute === minute) return new Date(epoch);
+  }
+  return null;
+}
+
+/** Absolute French label in Paris time, e.g. "lundi 07/12/2026 à 9h05" (minutes omitted on the hour). */
+export function formatParisDateTime(target: Date): string {
+  const p = parisParts(target);
+  const day = String(p.day).padStart(2, '0');
+  const month = String(p.month).padStart(2, '0');
+  return `${frenchWeekdays[p.weekday]} ${day}/${month}/${p.year} à ${p.hour}h${p.minute ? String(p.minute).padStart(2, '0') : ''}`;
+}
+
 /** Game days follow Paris time, whatever the host time zone. weekday: 0 = Sunday. */
 export function parisClock(now: Date = gameNow()): ParisClock {
   const { weekday, hour, minute } = parisParts(now);

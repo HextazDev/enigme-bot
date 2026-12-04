@@ -51,6 +51,9 @@ Ces tests ne démontrent pas une couverture à 100 %. Les textes et composants D
 | 12 | `/dev etape resultat_paris` | Commentaire de la course, puis gains des gagnants (pot partagé). |
 | 13 | `/dev horloge jour:Dimanche heure:11`, `/dev etape marche_noir`, `/jouer` | Annonce du Marché Noir, plateau ouvert (dé actif) ; les boutiques proposent les objets du Marché Noir. |
 | 14 | `/dev horloge_reset` | `/dev etat` affiche l'heure « (réelle) ». |
+| 15 | Programmer une saison depuis le back-office (dans 3 jours), puis `/admin start` et `/admin config voir` | Annonce « 📅 La prochaine saison commence le … » sans mention ; `/admin start` refusé en éphémère (`SCHEDULE_PENDING`) ; `/admin config voir` affiche la programmation. |
+| 16 | `/dev etape rappel_saison` (relancer une seconde fois) | Rappel publié une seule fois, avec mention du rôle énigme. |
+| 17 | `/admin stop`, puis `/dev horloge` au-delà de la date programmée (ou `/dev etape lancement_saison`) | Au tick suivant : annonce de nouvelle saison avec les règles programmées, tour 0. Sans `/admin stop` : aucune saison lancée ni arrêtée, alerte MJ dans le salon d'alerte et « lancement reporté » sur le plateau. |
 
 Pour tester à plusieurs (boutons d'un autre joueur, paris concurrents, fantômes), utilisez un second compte Discord membre du serveur de test.
 

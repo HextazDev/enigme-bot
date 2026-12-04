@@ -125,6 +125,8 @@ Le jeu suit l'heure de Paris : énigme publiée à 17h en semaine, indices à 18
 | `ouverture_paris` | Samedi 10h | Ferme le plateau et ouvre les paris de la course de Yoshi (boutons). |
 | `resultat_paris` | Samedi 21h | Tire le gagnant, paie les parieurs, commente la course. |
 | `marche_noir` | Dimanche 11h | Ouvre le plateau avec le Marché Noir. |
+| `rappel_saison` | Chaque minute (24 h avant le lancement) | Envoie maintenant le rappel J-1 de la saison programmée (une seule fois). |
+| `lancement_saison` | Chaque minute (à l'heure du lancement) | Lance maintenant la saison programmée, via le même code que le minuteur (refus si une saison est en cours : échec `SEASON_ACTIVE` et alerte MJ). |
 | `purge_medias` | Chaque nuit 0h | Purge les images d'énigmes orphelines (fichiers sans enregistrement, images non référencées envoyées depuis plus de 7 jours, en heure réelle). Voir `docs/OPERATIONS.md`. |
 
 Relancer une étape déjà faite est sans effet : indice déjà publié, paris déjà ouverts, etc.

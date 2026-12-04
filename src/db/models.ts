@@ -210,6 +210,31 @@ export class BoardDuel extends Model<InferAttributes<BoardDuel>, InferCreationAt
   declare resolved_at: CreationOptional<Date | null>;
 }
 
+export const SEASON_SCHEDULE_STATUSES = ['programmee', 'lancee', 'annulee', 'echouee'] as const;
+export type SeasonScheduleStatus = (typeof SEASON_SCHEDULE_STATUSES)[number];
+export const SEASON_SCHEDULE_FAILURES = ['SEASON_ACTIVE', 'OVERDUE', 'INVALID_CONFIG', 'ERROR'] as const;
+export type SeasonScheduleFailure = (typeof SEASON_SCHEDULE_FAILURES)[number];
+
+/** Scheduled season launch (#85). History is kept; at most one `programmee` row (partial unique index). */
+export class SeasonSchedule extends Model<InferAttributes<SeasonSchedule>, InferCreationAttributes<SeasonSchedule>> {
+  declare id: CreationOptional<number>;
+  declare statut: CreationOptional<SeasonScheduleStatus>;
+  declare starts_at: Date;
+  declare game_mode: string;
+  declare game_variant: string;
+  declare game_map: string;
+  declare season_config: JsonObject;
+  declare created_by: string;
+  declare updated_by: string;
+  declare announced_at: CreationOptional<Date | null>;
+  declare reminder_sent_at: CreationOptional<Date | null>;
+  declare launched_at: CreationOptional<Date | null>;
+  declare failure_reason: CreationOptional<SeasonScheduleFailure | null>;
+  declare acknowledged_at: CreationOptional<Date | null>;
+  declare created_at: CreationOptional<Date>;
+  declare updated_at: CreationOptional<Date>;
+}
+
 export class EnigmaAttempt extends Model<InferAttributes<EnigmaAttempt>, InferCreationAttributes<EnigmaAttempt>> {
   declare id: CreationOptional<number>;
   declare enigme_id: number;
@@ -1186,6 +1211,57 @@ BoardDuel.init({
     { name: 'board_duels_status', fields: ['status'] },
     { name: 'board_duels_tour', fields: ['tour'] },
   ],
+});
+
+SeasonSchedule.init({
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  statut: { type: DataTypes.STRING, allowNull: false, defaultValue: 'programmee' },
+  starts_at: { type: DataTypes.DATE, allowNull: false },
+  game_mode: { type: DataTypes.STRING, allowNull: false },
+  game_variant: { type: DataTypes.STRING, allowNull: false },
+  game_map: { type: DataTypes.STRING, allowNull: false },
+  season_config: { type: DataTypes.JSON, allowNull: false },
+  created_by: { type: DataTypes.STRING, allowNull: false },
+  updated_by: { type: DataTypes.STRING, allowNull: false },
+  announced_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+  reminder_sent_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+  launched_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+  failure_reason: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+  acknowledged_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+  created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+}, {
+  sequelize,
+  modelName: 'SeasonSchedule',
+  tableName: 'saisons_programmees',
+  // `created_at` / `updated_at` follow the game clock (gameNow), written explicitly by the service.
+  timestamps: false,
+  indexes: [
+    { name: 'saisons_programmees_statut', fields: ['statut'] },
+    { name: 'saisons_programmees_unique_active', unique: true, fields: ['statut'], where: { statut: 'programmee' } },
+  ],
+});
+
+function assertSeasonSchedule(row: SeasonSchedule, where: string): void {
+  if (Object.hasOwn(row.dataValues, 'statut') && !(SEASON_SCHEDULE_STATUSES as readonly string[]).includes(row.statut)) {
+    throw new TypeError(`statut de programmation invalide${where} : ${String(row.statut)}`);
+  }
+  if (Object.hasOwn(row.dataValues, 'failure_reason') && row.failure_reason !== null && row.failure_reason !== undefined
+    && !(SEASON_SCHEDULE_FAILURES as readonly string[]).includes(row.failure_reason)) {
+    throw new TypeError(`raison d'échec de programmation invalide${where} : ${String(row.failure_reason)}`);
+  }
+}
+SeasonSchedule.addHook('beforeSave', row => {
+  if (!(row instanceof SeasonSchedule)) return;
+  assertSeasonSchedule(row, '');
+  if (Object.hasOwn(row.dataValues, 'season_config')) assertPersistedSeasonConfig(row.season_config);
+});
+// `season_config` is deliberately NOT validated on read: the tick must mark a corrupted row `INVALID_CONFIG` (CFG-01)
+// instead of crashing, so readers validate it explicitly with resolveSeasonConfig.
+SeasonSchedule.addHook('afterFind', result => {
+  for (const row of Array.isArray(result) ? result : [result]) {
+    if (row instanceof SeasonSchedule) assertSeasonSchedule(row, ' en base');
+  }
 });
 
 function assertBoardDuel(row: BoardDuel, where: string): void {

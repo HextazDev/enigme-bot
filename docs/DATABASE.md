@@ -196,6 +196,27 @@ Duels 1v1 du plateau Mario Party. Les deux mises sont en séquestre dans `pot` j
 
 Invariants : un joueur n'a jamais plus d'un duel `open` ; le pot est intégralement reversé (vainqueur, ou mise rendue à chacun) ; statut et mini-jeu validés par les hooks `beforeSave` / `afterFind`.
 
+### `saisons_programmees` (migration 019, #85)
+
+Lancements de saison programmés depuis le back-office. L'historique est conservé (aucune suppression) pour l'audit et le bandeau d'échec.
+
+| Colonne | Type | Défaut / contrainte |
+|---|---|---|
+| `id` | INTEGER | PK auto-incrémentée |
+| `statut` | STRING | NOT NULL, défaut `programmee` (`programmee`, `lancee`, `annulee`, `echouee` ; index `saisons_programmees_statut`) |
+| `starts_at` | DATE | NOT NULL, instant UTC du lancement (saisi en heure de Paris, à la minute) |
+| `game_mode` / `game_variant` / `game_map` | STRING | NOT NULL, identifiants du registre, revalidés au lancement |
+| `season_config` | JSON | NOT NULL, `SeasonConfig` complète (validée à l'écriture ; pas à la lecture, pour qu'une ligne corrompue échoue en `INVALID_CONFIG` sans bloquer le minuteur) |
+| `created_by` / `updated_by` | STRING | NOT NULL, Discord ID du MJ |
+| `announced_at` | DATE | nullable : annonce publique publiée (réclamée dans la transaction, libérée si l'envoi échoue) |
+| `reminder_sent_at` | DATE | nullable : rappel J-1 envoyé, ou marqué non applicable si le lancement est à moins de 24 h |
+| `launched_at` | DATE | nullable, instant du lancement effectif |
+| `failure_reason` | STRING | nullable (`SEASON_ACTIVE`, `OVERDUE`, `INVALID_CONFIG`, `ERROR`) |
+| `acknowledged_at` | DATE | nullable, échec acquitté par le MJ |
+| `created_at` / `updated_at` | DATE | NOT NULL, heure du jeu (`gameNow()`) ; `updated_at` sert de jeton de concurrence optimiste et croît strictement à chaque écriture |
+
+Invariants : au plus une ligne `programmee` (index unique partiel `saisons_programmees_unique_active … WHERE statut = 'programmee'`) ; le passage `programmee → lancee` est commité dans la même transaction que le reset de saison ; aucune colonne n'est ajoutée à `plateau`.
+
 ### `tour_snapshots`
 
 | Colonne | Type | Défaut / contrainte |
@@ -282,6 +303,7 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `016-enigma-media` : crée la table `enigma_media` (registre des images d'énigmes, #66).
 - `017-board-duels` : crée la table `board_duels` (duels 1v1 du plateau, index `board_duels_status` et `board_duels_tour`, #74).
 - `018-enigma-media-duration` : ajoute `enigma_media.duration_ms` (durée réelle des extraits du Blind Test, contrôlée contre la durée de leur palier, #51).
+- `019-season-schedules` : crée la table `saisons_programmees` (lancements de saison programmés, index `saisons_programmees_statut` et index unique partiel `saisons_programmees_unique_active`, #85).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).

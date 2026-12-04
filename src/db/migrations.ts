@@ -286,6 +286,33 @@ const migrations = [
       await db.getQueryInterface().addColumn('enigma_media', 'duration_ms', { type: DataTypes.INTEGER, allowNull: true, defaultValue: null }, { transaction });
     }
   } },
+  { name: '019-season-schedules', up: async (db: Sequelize, transaction: Transaction) => {
+    // Scheduled season launches (#85): history kept, a single `programmee` row enforced by a partial unique index.
+    const qi = db.getQueryInterface();
+    const existing = await qi.showAllTables({ transaction });
+    if (!existing.includes('saisons_programmees')) {
+      await qi.createTable('saisons_programmees', {
+        id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+        statut: { type: DataTypes.STRING, allowNull: false, defaultValue: 'programmee' },
+        starts_at: { type: DataTypes.DATE, allowNull: false },
+        game_mode: { type: DataTypes.STRING, allowNull: false },
+        game_variant: { type: DataTypes.STRING, allowNull: false },
+        game_map: { type: DataTypes.STRING, allowNull: false },
+        season_config: { type: DataTypes.JSON, allowNull: false },
+        created_by: { type: DataTypes.STRING, allowNull: false },
+        updated_by: { type: DataTypes.STRING, allowNull: false },
+        announced_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        reminder_sent_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        launched_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        failure_reason: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+        acknowledged_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+        created_at: { type: DataTypes.DATE, allowNull: false },
+        updated_at: { type: DataTypes.DATE, allowNull: false },
+      }, { transaction });
+    }
+    await db.query('CREATE INDEX IF NOT EXISTS saisons_programmees_statut ON saisons_programmees (statut)', { transaction });
+    await db.query("CREATE UNIQUE INDEX IF NOT EXISTS saisons_programmees_unique_active ON saisons_programmees (statut) WHERE statut = 'programmee'", { transaction });
+  } },
 ];
 
 export async function migrate(db: Sequelize): Promise<string[]> {

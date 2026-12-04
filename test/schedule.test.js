@@ -350,11 +350,11 @@ test('SCHED-02: rearmCronJobs never duplicates jobs and cron handlers + restart 
     users: { fetch: async id => ({ id, username: id, send: async msg => { dms.push({ id, msg }); } }) },
   };
 
-  // Repeated rearming keeps exact count (11 jobs), zero duplicates
+  // Repeated rearming keeps exact count (12 jobs), zero duplicates
   await rearmCronJobs(mockClient, DEFAULT_PLANNING);
-  assert.equal(getScheduledJobCount(), 11);
+  assert.equal(getScheduledJobCount(), 12);
   await rearmCronJobs(mockClient, CUSTOM_PLANNING);
-  assert.equal(getScheduledJobCount(), 11);
+  assert.equal(getScheduledJobCount(), 12);
 
   // Reminder texts follow custom hours
   await handle15hReminder(mockClient);
@@ -440,7 +440,7 @@ test('SCHED-02: /admin planning (MJ-only, voir/modifier/reinitialiser), open_bet
   });
   await handleInteraction(mod.interaction, dispatch);
   assert.deepEqual(resolvePlanning(await Plateau.findByPk(1)), CUSTOM_PLANNING);
-  assert.equal(getScheduledJobCount(), 11);
+  assert.equal(getScheduledJobCount(), 12);
   assert.ok(mod.calls.some(c => c.type === 'channel' && /planning/i.test(String(c.msg))));
 
   // /documentation reflects custom planning
@@ -476,7 +476,7 @@ test('SCHED-02: /admin planning (MJ-only, voir/modifier/reinitialiser), open_bet
   const reset = makeSlash('admin', { group: 'planning', subcommand: 'reinitialiser' });
   await handleInteraction(reset.interaction, dispatch);
   assert.deepEqual(resolvePlanning(await Plateau.findByPk(1)), DEFAULT_PLANNING);
-  assert.equal(getScheduledJobCount(), 11);
+  assert.equal(getScheduledJobCount(), 12);
 
   // /jouer on Friday with bets active (or default Saturday) shows configured bet day
   await Plateau.update({ planning: CUSTOM_PLANNING, mode_data: {} }, { where: { id: 1 } });
@@ -554,7 +554,7 @@ test('SCHED-01/02: prototype keys rejected, BETS_OPEN guard, corrupted startup f
   // Bets are now closed (paris_ouverts === false), so applyPlanningUpdate succeeds during commentary
   const applied = await applyPlanningUpdate(mockClient, () => adminService.updatePlanning({ enigma: { reminderHour: 15 } }));
   assert.equal(applied.enigma.reminderHour, 15);
-  assert.equal(getScheduledJobCount(), 11);
+  assert.equal(getScheduledJobCount(), 12);
   await new Promise(resolve => setTimeout(resolve, 180));
   assert.equal(raceMessages.length, 4, 'Rearming crons must never cancel active race commentary timers');
   assert.match(raceMessages[3], /REMPORTE LA COURSE/);
@@ -571,7 +571,7 @@ test('SCHED-01/02: prototype keys rejected, BETS_OPEN guard, corrupted startup f
     console.error = prevError;
   }
   assert.deepEqual(bootedPlanning, DEFAULT_PLANNING);
-  assert.equal(getScheduledJobCount(), 11);
+  assert.equal(getScheduledJobCount(), 12);
   assert.ok(errorLogs.some(l => l.includes('[ERROR]')));
   // And resetPlanning still repairs it cleanly
   assert.deepEqual(await adminService.resetPlanning(), DEFAULT_PLANNING);

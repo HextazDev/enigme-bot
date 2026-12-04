@@ -41,6 +41,8 @@ import { announce } from '../discord/channels';
 import { withStartForce } from '../discord/custom-ids';
 import { clearPendingTimer } from '../discord/pending-timers';
 import { gameNow } from '../utils/clock';
+import { formatParisDateTime } from '../utils/time';
+import { ScheduledSeasonView, getScheduledSeason } from '../services/season-schedule';
 import { announceDuelResolutions } from '../gamemodes/mario_party/duel-discord';
 import config = require('../config');
 
@@ -260,6 +262,18 @@ function seasonConfigEmbed(
       value: `${flag(cfg.events.hiddenBlocks)} Blocs cachés · ${flag(cfg.events.saturdayBets)} Samedi (${formatWeekday(planning.bets.day)} : \`${cfg.saturday.rotation.join(' → ')}\`) · ${flag(cfg.events.sundayBlackMarket)} Marché Noir (${formatWeekday(planning.blackMarket.day)}) · ${flag(cfg.events.bowser)} Bowser · ${flag(cfg.events.coupDuSort)} Coup du Sort · ${flag(cfg.events.miniGames)} Mini-jeux · ${flag(cfg.events.specialDice)} Dés spéciaux · ${flag(cfg.events.enigmaBonusDice)} Dé bonus énigme`,
     },
   );
+}
+
+/** Read-only view of the scheduled season (#85): managed from the back-office only. */
+export function describeScheduledSeason(schedule: ScheduledSeasonView | null): string | null {
+  if (!schedule) return null;
+  const when = formatParisDateTime(schedule.startsAt);
+  const target = `${schedule.modeId}/${schedule.variantId}/${schedule.mapId}`;
+  if (schedule.statut === 'programmee') {
+    const rules = schedule.seasonConfig ? (schedule.seasonConfig.preset === 'custom' ? 'règles personnalisées' : `preset ${schedule.seasonConfig.preset}`) : 'règles illisibles';
+    return `📅 **Saison programmée** le ${when} (${target}, ${rules}). Modification ou annulation depuis le back-office.`;
+  }
+  return `⚠️ **Lancement programmé en échec** (${schedule.failureReason ?? '?'}, prévu le ${when}). À reprogrammer depuis le back-office.`;
 }
 
 async function startMenu(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -604,7 +618,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       const cfg = resolveSeasonConfig(plateau);
       const planning = resolvePlanning(plateau);
       const hasStars = plateau ? getActiveMode(plateau).hasStars : true;
-      await editReply(interaction, { embeds: [seasonConfigEmbed(cfg, '⚙️ Configuration de la Saison', hasStars, planning)] });
+      const content = describeScheduledSeason(await getScheduledSeason());
+      await editReply(interaction, { ...(content ? { content } : {}), embeds: [seasonConfigEmbed(cfg, '⚙️ Configuration de la Saison', hasStars, planning)] });
       return;
     }
     if (subcommand === 'preset') {

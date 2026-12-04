@@ -6,7 +6,7 @@ const { migrate } = require('../src/db/migrations');
 test('migrations bootstrap once and preserve existing player data', async () => {
   const db = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false });
   try {
-    assert.deepEqual(await migrate(db), ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open', '011-enigma-bonus-die', '012-magic-link-tokens', '013-quiz-duel', '014-quiz-run-choice-seed', '015-enigma-attempts', '016-enigma-media', '017-board-duels', '018-enigma-media-duration']);
+    assert.deepEqual(await migrate(db), ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open', '011-enigma-bonus-die', '012-magic-link-tokens', '013-quiz-duel', '014-quiz-run-choice-seed', '015-enigma-attempts', '016-enigma-media', '017-board-duels', '018-enigma-media-duration', '019-season-schedules']);
     await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('test', 42)");
     assert.deepEqual(await migrate(db), []);
     const [row] = await db.query("SELECT pieces, auto_remind_plateau_open, de_bonus_enigme FROM joueurs WHERE discord_id = 'test'", { type: QueryTypes.SELECT });
@@ -107,7 +107,7 @@ test('a valid legacy v1 database is adopted without losing data and newer schema
     await db.query("INSERT INTO joueurs (discord_id, pieces) VALUES ('legacy', 99)");
     await db.query('DROP TABLE schema_migrations');
     const applied = await migrate(db);
-    assert.deepEqual(applied, ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open', '011-enigma-bonus-die', '012-magic-link-tokens', '013-quiz-duel', '014-quiz-run-choice-seed', '015-enigma-attempts', '016-enigma-media', '017-board-duels', '018-enigma-media-duration']);
+    assert.deepEqual(applied, ['001-baseline', '002-persist-direction', '003-pending-action', '004-complete-snapshots', '005-season-config', '006-season-archives', '007-planning', '008-enigma-bank', '009-saturday-events', '010-remind-plateau-open', '011-enigma-bonus-die', '012-magic-link-tokens', '013-quiz-duel', '014-quiz-run-choice-seed', '015-enigma-attempts', '016-enigma-media', '017-board-duels', '018-enigma-media-duration', '019-season-schedules']);
     const [row] = await db.query("SELECT pieces FROM joueurs WHERE discord_id = 'legacy'", { type: QueryTypes.SELECT });
     assert.equal(row.pieces, 99);
     await db.query("INSERT INTO schema_migrations (name) VALUES ('999-future-schema')");
@@ -169,4 +169,26 @@ test('incremental migration 011-enigma-bonus-die adds nullable de_bonus_enigme t
     assert.ok((await db.getQueryInterface().describeTable('tour_snapshots')).de_bonus_enigme);
     assert.deepEqual(await migrate(db), []);
   } finally { await db.close(); }
+});
+
+test('SCHED-01: migration 019 creates saisons_programmees with a partial unique index on the pending status', async () => {
+  const db = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false });
+  try {
+    await migrate(db);
+    const columns = await db.getQueryInterface().describeTable('saisons_programmees');
+    for (const name of ['statut', 'starts_at', 'game_mode', 'game_variant', 'game_map', 'season_config', 'created_by', 'updated_by', 'announced_at', 'reminder_sent_at', 'launched_at', 'failure_reason', 'acknowledged_at', 'created_at', 'updated_at']) {
+      assert.ok(columns[name], `column ${name}`);
+    }
+    const insert = statut => db.query(
+      "INSERT INTO saisons_programmees (statut, starts_at, game_mode, game_variant, game_map, season_config, created_by, updated_by, created_at, updated_at) VALUES ($statut, '2026-12-07 08:00:00', 'mario_party', 'standard', 'night_sky', '{}', 'mj', 'mj', '2026-12-01 08:00:00', '2026-12-01 08:00:00')",
+      { bind: { statut } },
+    );
+    await insert('annulee');
+    await insert('annulee');
+    await insert('programmee');
+    await assert.rejects(insert('programmee'), error => error.name === 'SequelizeUniqueConstraintError');
+    assert.deepEqual(await migrate(db), []);
+  } finally {
+    await db.close();
+  }
 });
