@@ -7,6 +7,7 @@ import {
   formatEnigmaPublication,
   nextScheduledOccurrence,
   parisClock,
+  parisDateKey,
 } from '../utils/paris';
 import { gameNow } from '../utils/clock';
 
@@ -377,6 +378,40 @@ export function enigmaPublicationSchedule(planning: GamePlanning = DEFAULT_PLANN
 export function nextPublication(now: Date = gameNow(), planning: GamePlanning = DEFAULT_PLANNING): { nextPublication: Date; nextPublicationLabel: string } {
   const target = nextScheduledOccurrence(now, enigmaPublicationSchedule(planning));
   return { nextPublication: target, nextPublicationLabel: formatEnigmaPublication(target, now) };
+}
+
+export interface SeasonLaunchPreview {
+  /** First enigma publication strictly after the launch. */
+  readonly firstEnigmaAt: Date;
+  /** `false` when the launch falls after the day's publication or on a day without enigma (season waits at turn 0). */
+  readonly firstEnigmaSameDay: boolean;
+}
+
+/** Pure preview of a scheduled launch against the current planning (#85). */
+export function seasonLaunchPreview(startsAt: Date, planning: GamePlanning = DEFAULT_PLANNING): SeasonLaunchPreview {
+  const firstEnigmaAt = nextScheduledOccurrence(startsAt, enigmaPublicationSchedule(planning));
+  return { firstEnigmaAt, firstEnigmaSameDay: parisDateKey(firstEnigmaAt) === parisDateKey(startsAt) };
+}
+
+/**
+ * Theoretical end of the running season: the transition after its last turn. Each enigma publication day advances one
+ * turn, and so does the black market day when it is enabled. Approximation used for warnings only (#85).
+ */
+export function theoreticalSeasonEnd(now: Date, tour: number, maxTours: number, planning: GamePlanning = DEFAULT_PLANNING, blackMarket = false): Date {
+  if (!Number.isFinite(tour) || !Number.isFinite(maxTours)) {
+    throw new TypeError(`Tours invalides pour la fin théorique de saison : ${String(tour)}/${String(maxTours)}`);
+  }
+  const enigma = enigmaPublicationSchedule(planning);
+  const market: PublicationSchedule = { days: [planning.blackMarket.day], hour: planning.blackMarket.openHour, minute: 0 };
+  let remaining = Math.max(0, maxTours - tour) + 1;
+  let cursor = now;
+  for (;;) {
+    const nextEnigma = nextScheduledOccurrence(cursor, enigma);
+    const nextMarket = blackMarket ? nextScheduledOccurrence(cursor, market) : null;
+    cursor = nextMarket && nextMarket < nextEnigma ? nextMarket : nextEnigma;
+    remaining -= 1;
+    if (remaining <= 0) return cursor;
+  }
 }
 
 export function formatWeekday(day: number): string {

@@ -7,6 +7,7 @@ import {
   handleSaturday8hReminder, handleSunday11hBlackMarket, publishHint,
 } from '../game/cron';
 import { triggerEnigmaEnd } from '../game/enigma';
+import { tickSeasonSchedule } from '../game/season-schedule';
 import { resolveSaturdayState } from '../saturday/event-interface';
 import { isSaturdayEventOpen } from '../services/saturday';
 import { devClockOffset, gameNow, resetDevClock, setDevClock } from '../utils/clock';
@@ -28,6 +29,8 @@ const STEPS: Record<string, (client: Client) => Promise<unknown>> = {
   resultat_paris: client => handleSaturday21hBetsResult(client),
   marche_noir: client => handleSunday11hBlackMarket(client),
   purge_medias: () => handleMediaPurge(),
+  rappel_saison: client => tickSeasonSchedule(client, gameNow(), { forceReminder: true }),
+  lancement_saison: client => tickSeasonSchedule(client, gameNow(), { forceLaunch: true }),
 };
 const DAYS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
 

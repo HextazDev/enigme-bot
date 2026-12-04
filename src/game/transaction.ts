@@ -15,7 +15,12 @@ export class PresentationError extends Error {
   }
 }
 
-/** Capture all data before calling this: callbacks only render/send, never read or write game state. */
+/**
+ * Capture all data before calling this: callbacks only render/send, never read or write game state.
+ * Single exception: a callback may undo its own delivery claim after a failed send (e.g. `releaseScheduleClaim`,
+ * #85). Callbacks run after the lease is released and outside its context, so such a write must take the lock
+ * itself with `withGameLock(owner, action, true)`; it can never inherit the lease nor deadlock on it.
+ */
 export async function afterGameAction(present: Presentation, options: { ordered?: boolean } = {}): Promise<void> {
   const lease = context.getStore();
   if (lease && lease === active) {

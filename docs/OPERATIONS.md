@@ -46,6 +46,15 @@ Un média référencé par une énigme, quel que soit son statut (y compris `ter
 * **Restauration** : restaurer la base, `uploads/images/` et `uploads/audio/` **du même instant**. Une base plus ancienne que le dossier fait apparaître des fichiers sans ligne, supprimés par la purge suivante : arrêter le bot avant restauration et vérifier la paire avant de le redémarrer.
 * **Test manuel** : `/dev etape purge_medias` sur le bot de dev. Les âges (7 jours, 10 minutes de grâce) sont mesurés en heure réelle : décaler l'horloge simulée (`/dev horloge`) ne rend pas une image « ancienne ». Pour tester la purge d'un brouillon, utiliser une image envoyée il y a plus de 7 jours ou appeler `purgeOrphanMedia({ now })` dans un test.
 
+### Saison programmée (#85)
+
+Une tâche tourne chaque minute (heure du jeu, donc `/dev horloge` compris) : une lecture indexée de `saisons_programmees` hors verrou, sans log quand rien n'est dû. Elle n'acquiert le verrou de jeu que pour envoyer le rappel J-1 ou lancer la saison.
+
+* **Redémarrage** : `resumeAfterRestart` lance une programmation dépassée de 6 h au plus, sinon la passe en échec `OVERDUE` (alerte MJ). Un arrêt prolongé pendant la date prévue ne lance donc jamais une saison des jours plus tard.
+* **Échecs** (`SEASON_ACTIVE`, `OVERDUE`, `INVALID_CONFIG`, `ERROR`) : alerte dans `ALERT_CHANNEL_ID` avec mention de `MJ_USER_ID`, ligne conservée en `echouee` jusqu'à acquittement. Sans salon d'alerte configuré, l'échec n'apparaît que dans les logs (`[WARN]`).
+* **Déploiement** : une map, une variante ou un mode retiré alors qu'une saison est programmée dessus fait échouer le lancement (`INVALID_CONFIG`) ; vérifier la programmation en cours (`/admin config voir`) avant de livrer une telle suppression.
+* **Logs** : `[ADMIN]` pour les actions du MJ, `[CRON]` pour le rappel et le lancement, jamais le JSON de configuration.
+
 ## Migrer une base existante
 
 1. Arrêter le conteneur du bot et conserver une sauvegarde vérifiée.

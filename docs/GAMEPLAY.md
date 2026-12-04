@@ -147,6 +147,17 @@ Réglable depuis le back-office (Configuration de saison) ; consultable dans `/d
   - **Grand Quiz (`quiz_duel`, WebApp lien magique)** : épreuve collective **tous contre tous (FFA)** jouée sur la WebApp entre l'ouverture et la clôture (3 à 15 questions chronométrées par question côté serveur, mêmes questions dans le même ordre pour tous mais choix de réponse mélangés pour chaque joueur, thème libre ou aléatoire ; une question tirée sort du stock et ne revient pas les samedis suivants). Fin de manche : le joueur voit son score, son temps et son rang provisoire (uniquement après avoir terminé). À 21h, classement par bonnes réponses puis temps cumulé le plus court, récompenses du podium `[1er, 2e, 3e]` (+ bonus par bonne réponse et Étoile « Super Samedi » optionnels) ; si la banque QCM est insuffisante à l'ouverture, repli automatique vers la Course de Yoshis avec alerte MJ.
 - **Dimanche 11h** : pas d'énigme, plateau ouvert, tour +1, la boutique devient le **Marché Noir**.
 
+### 📅 Saison programmée (#85)
+
+Le MJ peut programmer la prochaine saison (mode, map, variante, règles complètes, date et heure de Paris à la minute), hors saison comme pendant une saison en cours. Une seule programmation est active à la fois.
+
+* **À la programmation** : annonce publique « 📅 La prochaine saison commence le … », sans mention du rôle. Un changement de date ou de mode/map publie un rectificatif, une annulation publie « lancement annulé » ; un changement de règles seul reste silencieux.
+* **La veille** (24 h avant) : rappel public avec mention du rôle énigme, une seule fois. Pas de rappel si la programmation est faite moins de 24 h avant.
+* **À l'heure dite** : la saison démarre seule, avec le même reset et la même annonce qu'un `/admin start`. Elle reste au tour 0 jusqu'à la prochaine publication d'énigme.
+* **Saison encore en cours à l'heure dite** : rien n'est lancé ni arrêté. La programmation passe en échec, le MJ est alerté et les joueurs voient « lancement reporté ».
+* **Bot hors ligne à l'heure dite** : lancement au redémarrage si le retard est d'au plus 6 h, sinon échec et alerte MJ.
+* Tant qu'une saison est programmée, `/admin start` est refusé : la modifier ou l'annuler depuis le back-office.
+
 ### Fin de saison (tour 30 ou `/admin stop`)
 
 2 **étoiles bonus** sont tirées parmi 6 catégories (Chance, Malchance, Grand Voyageur, Paresseux, Génie, Acheteur Compulsif) et révélées **une par une** avec suspense avant le podium. Seuls les joueurs **actifs** (non fantômes) ayant un score strictement positif (`> 0`, y compris pour l'Étoile du Paresseux) sont éligibles ; les ex-æquo actifs partagent l'étoile (+1 ⭐ chacun). Podium des joueurs actifs par étoiles puis pièces ; le premier reçoit le rôle Vainqueur.

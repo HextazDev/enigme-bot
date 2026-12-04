@@ -5,10 +5,12 @@ import {
   PublicationSchedule,
   buildCronExpression,
   formatEnigmaPublication,
+  formatParisDateTime,
   nextScheduledOccurrence,
   parisClock,
   parisDateKey,
   parisDayAt,
+  parisLocalToUtc,
   parisTodayAt,
 } from './paris';
 
@@ -17,9 +19,11 @@ export {
   ParisClock,
   PublicationSchedule,
   formatEnigmaPublication,
+  formatParisDateTime,
   parisClock,
   parisDateKey,
   parisDayAt,
+  parisLocalToUtc,
   parisTodayAt,
 };
 

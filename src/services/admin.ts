@@ -20,7 +20,7 @@ import {
 } from '../domain/schedule';
 import { at, JsonObject } from '../domain/types';
 import { Transaction } from 'sequelize';
-import { Enigme, Joueur, Plateau, TourSnapshot, sequelize } from '../db/models';
+import { Enigme, Joueur, Plateau, SeasonSchedule, TourSnapshot, sequelize } from '../db/models';
 import { GameRuleError, Random, isTrap } from '../domain/types';
 import { withGameLock } from '../game/transaction';
 import { getActiveBoardCases, getActiveMode, getMode } from '../gamemodes/registry';
@@ -30,6 +30,7 @@ import { revokeMagicLinksInTransaction } from './magic-link';
 import { cancelOpenQuizSessionsInTransaction } from './quiz';
 import { DuelResolution, cancelDuelsOfPlayerInTransaction, cancelOpenDuelsInTransaction, settleOpenDuelsInTransaction, undoDuelsInTransaction } from './board-duel';
 import { gameNow } from '../utils/clock';
+import { formatParisDateTime } from '../utils/time';
 import config = require('../config');
 
 function run<T>(action: (transaction: Transaction) => Promise<T>): Promise<T> {
@@ -46,10 +47,20 @@ async function requireBoard(transaction: Transaction): Promise<Plateau> {
   return plateau;
 }
 
-async function checkNoActiveSeason(transaction?: Transaction): Promise<void> {
-  // Load only scalar fields first so season_ended boards with corrupted JSON still self-heal.
+/** Board of the running season, if any. Scalar fields only so season_ended boards with corrupted JSON still self-heal. */
+async function findActiveSeasonBoard(transaction?: Transaction): Promise<Plateau | null> {
   const plateau = await Plateau.findByPk(1, { attributes: ['id', 'tour', 'enigme_status'], transaction });
-  if (!plateau || plateau.enigme_status === 'season_ended') return;
+  return plateau && plateau.enigme_status !== 'season_ended' ? plateau : null;
+}
+
+/** Single definition of "a season is running", shared by the manual guard and the scheduled launch (#85). */
+export async function hasActiveSeason(transaction?: Transaction): Promise<boolean> {
+  return (await findActiveSeasonBoard(transaction)) !== null;
+}
+
+async function checkNoActiveSeason(transaction?: Transaction): Promise<void> {
+  const plateau = await findActiveSeasonBoard(transaction);
+  if (!plateau) return;
   const withConfig = await Plateau.findByPk(1, { attributes: ['id', 'season_config'], transaction });
   const maxTours = resolveSeasonConfig(withConfig).season.maxTours;
   throw new GameRuleError(
@@ -71,26 +82,62 @@ export function assertStartForceAllowed(force: boolean): boolean {
   return config.devMode && force;
 }
 
+/**
+ * A pending scheduled launch (#85) forbids any manual start: the scheduled one would otherwise fail on a collision.
+ * Read inside the caller's lock + transaction.
+ */
+async function checkNoPendingSchedule(transaction?: Transaction): Promise<void> {
+  const pending = await SeasonSchedule.findOne({ where: { statut: 'programmee' }, attributes: ['id', 'statut', 'starts_at'], transaction });
+  if (!pending) return;
+  throw new GameRuleError(
+    'SCHEDULE_PENDING',
+    `Une saison est programmée le ${formatParisDateTime(new Date(pending.starts_at))} : annule-la ou modifie-la depuis le back-office.`,
+  );
+}
+
 /** Read-only guard used before opening or advancing the /admin start Discord wizard. */
 export async function assertCanStartSeason(options: StartSeasonOptions = {}): Promise<boolean> {
   const force = assertStartForceAllowed(options.force === true);
-  if (!force) await run(transaction => checkNoActiveSeason(transaction));
+  await run(async transaction => {
+    await checkNoPendingSchedule(transaction);
+    if (!force) await checkNoActiveSeason(transaction);
+  });
   return force;
 }
 
-/** Full reset: players, snapshots and every per-season board field, in one transaction. Preserves SeasonArchive. */
-export async function startSeason(
+export interface LaunchTarget {
+  mode: NonNullable<ReturnType<typeof getMode>>;
+  variantId: string;
+  mapId: string;
+}
+
+/** Single validation of a launch target against the mode registry, shared by manual and scheduled launches. */
+export function resolveLaunchTarget(modeId: string, variantId: string, mapId: string): LaunchTarget {
+  const mode = getMode(modeId);
+  if (!mode || !Object.hasOwn(mode.variants, variantId) || !Object.hasOwn(mode.maps, mapId)) {
+    throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
+  }
+  return { mode, variantId, mapId };
+}
+
+export interface PreparedSeason {
+  modeId: string;
+  variantId: string;
+  mapId: string;
+  seasonConfig: SeasonConfig;
+  star: number;
+  hiddenBlocks: JsonObject;
+}
+
+/** Pure preparation of a season reset: validated target and config, star and hidden blocks drawn (no I/O). */
+export function prepareSeason(
   modeId: string,
   variantId: string,
   mapId: string,
-  random: Random = Math.random,
   seasonConfigInput?: SeasonConfigInput | BuiltinSeasonPresetId,
-  now: Date = gameNow(),
-  options: StartSeasonOptions = {},
-): Promise<{ star: number; seasonConfig: SeasonConfig }> {
-  const force = assertStartForceAllowed(options.force === true);
-  const mode = getMode(modeId);
-  if (!mode || !mode.variants[variantId] || !mode.maps[mapId]) throw new GameRuleError('PARAMS', "Paramètres d'initialisation invalides !");
+  random: Random = Math.random,
+): PreparedSeason {
+  const { mode } = resolveLaunchTarget(modeId, variantId, mapId);
   const seasonConfig = resolvePresetOrConfig(seasonConfigInput);
   const cases = mode.getBoardCases(mapId);
   const hasStarFlags = cases.some(c => c.starEligible !== undefined);
@@ -104,29 +151,59 @@ export async function startSeason(
   }
   const star = at(pool, 0), etoile = at(pool, 1), pieces_20 = at(pool, 2), pieces_10 = at(pool, 3), pieces_5 = at(pool, 4);
   const hiddenBlocks: JsonObject = seasonConfig.events.hiddenBlocks ? { etoile, pieces_20, pieces_10, pieces_5 } : {};
+  return { modeId, variantId, mapId, seasonConfig, star, hiddenBlocks };
+}
+
+/**
+ * Core of every season reset, inside the caller's lock + transaction so that a scheduled launch commits its status
+ * transition together with the reset (#85). Refuses an active season unless `force` (dev only, already validated).
+ */
+export async function startSeasonInTransaction(
+  transaction: Transaction,
+  prepared: PreparedSeason,
+  now: Date,
+  options: { force?: boolean } = {},
+): Promise<{ star: number; seasonConfig: SeasonConfig }> {
+  const { modeId, variantId, mapId, seasonConfig, star, hiddenBlocks } = prepared;
+  if (options.force !== true) await checkNoActiveSeason(transaction);
+  await Joueur.destroy({ where: {}, transaction });
+  await TourSnapshot.destroy({ where: {}, transaction });
+  await cancelOpenDuelsInTransaction(transaction, now, false);
+  await Enigme.update({ statut: 'terminee' }, { where: { statut: 'active' }, transaction });
+  await cancelOpenQuizSessionsInTransaction(transaction);
+  await revokeMagicLinksInTransaction(transaction, {}, now);
+  const values = {
+    position_etoile: star, pieges_actifs: [], tour: 0, enigme_resolue: true, enigme_status: 'finished',
+    active_enigme_id: null,
+    enigme_reponse: null, enigme_text: null, enigme_indice1: null, enigme_indice2: null, enigme_indice3: null,
+    enigme_publiee: false, indice1_publie: false, indice2_publie: false, indice3_publie: false,
+    enigme_gagnants: [], fin_enigme_timestamp: null, blocs_caches: hiddenBlocks,
+    game_mode: modeId, game_variant: variantId, game_map: mapId, mode_data: {},
+    season_config: toPersistedSeasonConfig(seasonConfig),
+    season_started_at: now,
+    saturday_state: null,
+  };
+  const plateau = await Plateau.findByPk(1, { attributes: ['id'], transaction });
+  if (plateau) await plateau.update(values, { transaction });
+  else await Plateau.create({ id: 1, ...values }, { transaction });
+  return { star, seasonConfig };
+}
+
+/** Full manual reset: players, snapshots and every per-season board field, in one transaction. Preserves SeasonArchive. */
+export async function startSeason(
+  modeId: string,
+  variantId: string,
+  mapId: string,
+  random: Random = Math.random,
+  seasonConfigInput?: SeasonConfigInput | BuiltinSeasonPresetId,
+  now: Date = gameNow(),
+  options: StartSeasonOptions = {},
+): Promise<{ star: number; seasonConfig: SeasonConfig }> {
+  const force = assertStartForceAllowed(options.force === true);
+  const prepared = prepareSeason(modeId, variantId, mapId, seasonConfigInput, random);
   return run(async transaction => {
-    if (!force) await checkNoActiveSeason(transaction);
-    await Joueur.destroy({ where: {}, transaction });
-    await TourSnapshot.destroy({ where: {}, transaction });
-    await cancelOpenDuelsInTransaction(transaction, now, false);
-    await Enigme.update({ statut: 'terminee' }, { where: { statut: 'active' }, transaction });
-    await cancelOpenQuizSessionsInTransaction(transaction);
-    await revokeMagicLinksInTransaction(transaction, {}, now);
-    const values = {
-      position_etoile: star, pieges_actifs: [], tour: 0, enigme_resolue: true, enigme_status: 'finished',
-      active_enigme_id: null,
-      enigme_reponse: null, enigme_text: null, enigme_indice1: null, enigme_indice2: null, enigme_indice3: null,
-      enigme_publiee: false, indice1_publie: false, indice2_publie: false, indice3_publie: false,
-      enigme_gagnants: [], fin_enigme_timestamp: null, blocs_caches: hiddenBlocks,
-      game_mode: modeId, game_variant: variantId, game_map: mapId, mode_data: {},
-      season_config: toPersistedSeasonConfig(seasonConfig),
-      season_started_at: now,
-      saturday_state: null,
-    };
-    const plateau = await Plateau.findByPk(1, { attributes: ['id'], transaction });
-    if (plateau) await plateau.update(values, { transaction });
-    else await Plateau.create({ id: 1, ...values }, { transaction });
-    return { star, seasonConfig };
+    await checkNoPendingSchedule(transaction);
+    return startSeasonInTransaction(transaction, prepared, now, { force });
   });
 }
 

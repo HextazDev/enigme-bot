@@ -29,6 +29,7 @@ import { requireSaturdayEvent } from '../saturday/registry';
 import { endSeason } from './endgame';
 import { triggerEnigmaEnd } from './enigma';
 import { sendEnigmaMessage } from './enigma-media';
+import { RESTART_MAX_DELAY_MS, tickSeasonSchedule, tickSeasonScheduleIfDue } from './season-schedule';
 import { afterGameAction, withGameLock, withScheduledLock } from './transaction';
 import { gameNow } from '../utils/clock';
 import { parisClock, parisDateKey } from '../utils/time';
@@ -376,6 +377,11 @@ export function initCronJobs(client: CronClient, planning: GamePlanning = DEFAUL
   schedule(expr.blackMarketOpen, () => handleSunday11hBlackMarket(client));
   schedule(expr.betsOpen, () => handleSaturday10hBets(client));
   schedule(expr.betsClose, () => handleSaturday21hBetsResult(client));
+  // Scheduled season (#85): a minute tick rather than a long setTimeout, so it follows `/dev horloge`, survives
+  // restarts and is not capped by MAX_TIMEOUT_MS. Idle cost: one indexed read, no log.
+  // Registered without the lock wrapper: tickSeasonScheduleIfDue only takes the global lock when a step is due.
+  scheduledJobs.push(cron.schedule('* * * * *', () => tickSeasonScheduleIfDue(client, gameNow())
+    .catch(error => console.error('[ERROR] Tâche planifiée (programmation de saison) :', error)), { timezone: 'Europe/Paris', noOverlap: true }));
   schedule(expr.snapshotPurge, async () => {
     try {
       const deleted = await season.purgeOldSnapshots();
@@ -477,5 +483,12 @@ export async function resumeAfterRestart(client: CronClient, now: Date = gameNow
     } catch (error) {
       console.error('[ERROR] Redémarrage : rattrapage des paris :', error);
     }
+  }
+  try {
+    // A launch missed while offline starts now if late by <= 6h, otherwise fails as OVERDUE with an MJ alert.
+    const step = await withScheduledLock('restart', () => tickSeasonSchedule(client, now, { maxDelayMs: RESTART_MAX_DELAY_MS }));
+    if (step.kind !== 'idle') console.log(`[CRON] Redémarrage : programmation de saison traitée (${step.kind}).`);
+  } catch (error) {
+    console.error('[ERROR] Redémarrage : programmation de saison :', error);
   }
 }
