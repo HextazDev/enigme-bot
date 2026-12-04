@@ -147,6 +147,8 @@ export async function handleAdminSeasonOptions(actor: AdminActor, now: Date) {
     schedule: schedule ? serializeSchedule(schedule, context.planning) : null,
     enigmaStock,
     planningPreview: { currentSeasonEnd: context.currentSeasonEnd?.toISOString() ?? null },
+    /** Game clock of the request (`gameNow()`, simulable with `/dev horloge`): the back-office countdown runs from it. */
+    serverTime: now.toISOString(),
     modes: getAllModes().map(mode => ({
       id: mode.id,
       name: mode.name,

@@ -133,6 +133,8 @@ test('SCHED-13: POST schedule creates the pending schedule, announces it after c
     assert.equal(options.json.enigmaStock, 1, 'en_stock + planifiee only');
     assert.equal(typeof options.json.planningPreview.currentSeasonEnd, 'string');
     assert.ok(new Date(options.json.planningPreview.currentSeasonEnd) > NOW);
+    // Game clock of the request (gameNow / /dev horloge), for the back-office countdown (lot C).
+    assert.equal(options.json.serverTime, NOW.toISOString());
     assert.doesNotMatch(JSON.stringify(options.json), /SECRET_REPONSE/);
 
     const again = await call('/internal/admin/season/schedule', { method: 'POST', body: scheduleBody({ startsAt: '2026-12-06T10:00' }) });

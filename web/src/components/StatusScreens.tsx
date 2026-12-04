@@ -1,15 +1,48 @@
 import Link from 'next/link';
-import type { SeasonArchivePublic } from '@/lib/types';
-import { modeAccent } from '@/lib/format';
+import type { PublicNextSeason, SeasonArchivePublic } from '@/lib/types';
+import { formatParisDateTime, modeAccent } from '@/lib/format';
+import { publicRulesLabel } from '@/lib/season-schedule';
+import { LiveCountdown } from './LiveCountdown';
 import { PortalHeader } from './PortalHeader';
 import { PlayerAvatar } from './PlayerAvatar';
 import { WifiOffIcon } from './Icons';
 
+/** Countdown block of the next scheduled season (#85): registry names and preset label only (anti-spoil). */
+function NextSeasonBlock({ nextSeason, serverTime }: { nextSeason: PublicNextSeason; serverTime: string }) {
+  const accent = modeAccent(nextSeason.mode.id);
+  return (
+    <div className="card-live flex max-w-[520px] flex-col gap-2 p-5">
+      <span className="lbl text-[#45C8FF]">Prochaine saison dans</span>
+      <LiveCountdown
+        targetIso={nextSeason.startsAt}
+        serverNowIso={serverTime}
+        format="days"
+        className="font-mono-code text-[40px] font-bold leading-none text-[#45C8FF] sm:text-[48px]"
+      />
+      <span className="text-[14px] text-[#E8ECF4]">
+        Le {formatParisDateTime(nextSeason.startsAt)}
+      </span>
+      <span className="flex flex-wrap items-center gap-2 text-[13px] text-[#A3ADBF]">
+        <span className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold" style={{ backgroundColor: `${accent.color}1F`, color: accent.color }}>
+          {nextSeason.mode.name}
+        </span>
+        <span>{nextSeason.map.name}</span>
+        <span aria-hidden="true">·</span>
+        <span>{publicRulesLabel(nextSeason.rules)}</span>
+      </span>
+    </div>
+  );
+}
+
 export function BetweenSeasonsScreen({
   lastSeason,
+  nextSeason = null,
+  serverTime,
   discordUrl,
 }: {
   lastSeason: SeasonArchivePublic | null;
+  nextSeason?: PublicNextSeason | null;
+  serverTime?: string;
   discordUrl?: string;
 }) {
   const p1 = lastSeason?.podium[0] ?? null;
@@ -29,10 +62,13 @@ export function BetweenSeasonsScreen({
             SE REPOSE.
           </h1>
           <p className="m-0 max-w-[520px] text-[16px] leading-relaxed text-[#A3ADBF] sm:text-[17px]">
-            {lastSeason
-              ? `La saison ${lastSeason.season_number} est terminée. Le MJ prépare la suivante : l’annonce tombera sur Discord.`
-              : 'Aucune saison n’est encore lancée. L’annonce de la prochaine partie tombera sur Discord.'}
+            {nextSeason
+              ? `${lastSeason ? `La saison ${lastSeason.season_number} est terminée. ` : ''}La prochaine est programmée : sois là dès le premier tour, le bot la lance sur Discord.`
+              : lastSeason
+                ? `La saison ${lastSeason.season_number} est terminée. Le MJ prépare la suivante : l’annonce tombera sur Discord.`
+                : 'Aucune saison n’est encore lancée. L’annonce de la prochaine partie tombera sur Discord.'}
           </p>
+          {nextSeason && serverTime ? <NextSeasonBlock nextSeason={nextSeason} serverTime={serverTime} /> : null}
           <div className="flex flex-wrap gap-3 pt-1">
             <Link
               href="/hall-of-fame"

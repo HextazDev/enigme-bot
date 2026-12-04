@@ -491,6 +491,8 @@ export interface AdminSeasonOptionsResponse {
   /** Enigmas available for the next turns (`en_stock` + `planifiee` from today). */
   enigmaStock: number;
   planningPreview: { currentSeasonEnd: string | null };
+  /** Game clock of the bot (`gameNow()`): base of the back-office countdown. */
+  serverTime: string;
   modes: Array<{
     id: string;
     name: string;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { formatCountdownDays } from '@/lib/season-schedule';
 
 function formatRemaining(ms: number): string {
   const clamped = Math.max(0, Math.floor(ms / 1000));
@@ -14,10 +15,13 @@ export function LiveCountdown({
   targetIso,
   serverNowIso,
   className = 'font-mono-code text-[44px] sm:text-[56px] font-bold leading-[1.05] text-[#45C8FF]',
+  format = 'clock',
 }: {
   targetIso: string;
   serverNowIso: string;
   className?: string;
+  /** `clock`: HH:MM:SS (same day); `days`: « 2 j 14 h » for a launch days away. */
+  format?: 'clock' | 'days';
 }) {
   const targetMs = new Date(targetIso).getTime();
   const initialRemaining = Math.max(0, targetMs - new Date(serverNowIso).getTime());
@@ -36,7 +40,7 @@ export function LiveCountdown({
 
   return (
     <div className={className} suppressHydrationWarning>
-      {formatRemaining(remaining)}
+      {format === 'days' ? formatCountdownDays(remaining) : formatRemaining(remaining)}
     </div>
   );
 }
