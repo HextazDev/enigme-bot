@@ -115,16 +115,26 @@ export interface PublicSeasonItem {
   passive: boolean;
 }
 
+/** Next scheduled season (#85): registry names and preset id only, never the detailed rules (anti-spoil). */
+export interface PublicNextSeason {
+  startsAt: string;
+  mode: { id: string; name: string; emoji: string };
+  map: { id: string; name: string };
+  rules: SeasonPresetId;
+}
+
 export interface PublicSeasonInactive {
   active: false;
   seasonNumber: number;
   lastSeason: SeasonArchivePublic | null;
+  nextSeason: PublicNextSeason | null;
   serverTime: string;
 }
 
 export interface PublicSeasonActive {
   active: true;
   seasonNumber: number;
+  nextSeason: PublicNextSeason | null;
   startedAt: string | null;
   tour: number;
   maxTours: number;
@@ -428,9 +438,59 @@ export interface SeasonConfig {
   eventSpace: { enabledEffects: string[] };
 }
 
+export type SeasonScheduleStatus = 'programmee' | 'lancee' | 'annulee' | 'echouee';
+export type SeasonScheduleFailure = 'SEASON_ACTIVE' | 'OVERDUE' | 'INVALID_CONFIG' | 'ERROR';
+
+/** Back-office view of a season schedule (#85). All dates are ISO 8601 UTC instants. */
+export interface AdminSeasonSchedule {
+  id: number;
+  status: SeasonScheduleStatus;
+  startsAt: string;
+  modeId: string;
+  variantId: string;
+  mapId: string;
+  /** `null` when the stored config is unreadable: the launch will fail with `INVALID_CONFIG`. */
+  seasonConfig: SeasonConfig | null;
+  /** `null` while not announced (e.g. created while the Discord client was down): a later move re-announces it. */
+  announcedAt: string | null;
+  reminderSentAt: string | null;
+  launchedAt: string | null;
+  failureReason: SeasonScheduleFailure | null;
+  acknowledgedAt: string | null;
+  createdAt: string;
+  /** Optimistic-concurrency token: send it back unchanged on update (`409 SCHEDULE_STALE` otherwise). */
+  updatedAt: string;
+  /** Only for a pending schedule with a readable planning. */
+  preview: { firstEnigmaAt: string; firstEnigmaSameDay: boolean } | null;
+}
+
+export interface AdminSeasonScheduleResponse {
+  schedule: AdminSeasonSchedule;
+}
+
+/** Read-only recap of a launch date: warnings only, never blocking. */
+export interface AdminSeasonSchedulePreview {
+  startsAt: string;
+  firstEnigmaAt: string;
+  /** `false`: launch after the day's publication or on a day without enigma (season waits at turn 0). */
+  firstEnigmaSameDay: boolean;
+  currentSeasonEnd: string | null;
+  overlapsCurrentSeason: boolean;
+  enigmaStock: number;
+  /** Stock left once the running season has played its remaining turns (conservative upper bound of its needs). */
+  enigmaStockForSeason: number;
+  /** `enigmaStockForSeason < maxTours`; `null` when `maxTours` was not given. */
+  stockShort: boolean | null;
+}
+
 export interface AdminSeasonOptionsResponse {
   /** `maxTours` is `null` when the running season's stored config is unreadable. */
   season: { active: boolean; tour: number; maxTours: number | null };
+  /** Pending schedule, else the latest failure not yet acknowledged, else `null`. */
+  schedule: AdminSeasonSchedule | null;
+  /** Enigmas available for the next turns (`en_stock` + `planifiee` from today). */
+  enigmaStock: number;
+  planningPreview: { currentSeasonEnd: string | null };
   modes: Array<{
     id: string;
     name: string;

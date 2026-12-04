@@ -19,12 +19,13 @@ import {
 import { parseIslandBoardData } from '../../domain/persisted';
 import { islandZoneLabelForCell, summarizeIslandBoard } from '../../gamemodes/ile_defis/board-meta';
 import { getEnigmaFormat } from '../../enigmas/registry';
-import { getActiveMode } from '../../gamemodes/registry';
+import { getActiveMode, getMode } from '../../gamemodes/registry';
 import { getLockedUser } from '../../game/transaction';
 import { getScheduledJobCount } from '../../game/cron';
 import { getSeasonArchive, listSeasonArchives } from '../../services/history';
 import { isSaturdayClosed, isSaturdayEventOpen, getNextSaturdayPlan } from '../../services/saturday';
 import { resolveEffectiveRewards } from '../../services/enigma';
+import { getScheduledSeason } from '../../services/season-schedule';
 import { generateBoardImage, getBoardCacheGeneration } from '../../utils/canvas';
 import { parisClock, parisDateKey } from '../../utils/time';
 import { HttpApiError, stripLeadingEmoji } from '../http';
@@ -113,12 +114,30 @@ export async function getPublicHealth(client: PublicApiClient | null | undefined
   };
 }
 
+/**
+ * Next scheduled season for the public portal (#85). Strictly zero spoil: registry names and the preset id only, never
+ * the detailed rules. A schedule the minute tick would fail (target retired, unreadable config) is not advertised.
+ */
+export async function getPublicNextSeason() {
+  const schedule = await getScheduledSeason();
+  if (!schedule || schedule.statut !== 'programmee' || !schedule.seasonConfig) return null;
+  const mode = getMode(schedule.modeId);
+  if (!mode || !Object.hasOwn(mode.variants, schedule.variantId) || !Object.hasOwn(mode.maps, schedule.mapId)) return null;
+  return {
+    startsAt: schedule.startsAt.toISOString(),
+    mode: { id: mode.id, name: mode.name, emoji: mode.emoji },
+    map: { id: schedule.mapId, name: mode.maps[schedule.mapId]!.name },
+    rules: schedule.seasonConfig.preset,
+  };
+}
+
 /** Public read-only snapshot of the current season. Strictly excludes answers, synonyms, unpublished hints and hidden blocks. */
 export async function getPublicSeason(client: PublicApiClient | null | undefined, now: Date) {
-  const [plateau, players, latestArchives] = await Promise.all([
+  const [plateau, players, latestArchives, nextSeason] = await Promise.all([
     Plateau.findByPk(1),
     Joueur.findAll(),
     listSeasonArchives({ limit: 1 }),
+    getPublicNextSeason(),
   ]);
 
   const lastArchive = latestArchives[0] ?? null;
@@ -129,6 +148,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
       active: false,
       seasonNumber: lastArchive?.season_number ?? 0,
       lastSeason: lastArchive,
+      nextSeason,
       serverTime: now.toISOString(),
     };
   }
@@ -248,6 +268,7 @@ export async function getPublicSeason(client: PublicApiClient | null | undefined
   return {
     active: true,
     seasonNumber: currentSeasonNumber,
+    nextSeason,
     startedAt: plateau.season_started_at ? new Date(plateau.season_started_at).toISOString() : null,
     tour: plateau.tour,
     maxTours,

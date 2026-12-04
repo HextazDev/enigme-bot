@@ -4,9 +4,12 @@ import type {
   AdminQuizQuestionsResponse,
   AdminSaturdayResponse,
   AdminSeasonOptionsResponse,
+  AdminSeasonSchedulePreview,
+  AdminSeasonScheduleResponse,
   AdminSeasonStartResponse,
   AdminSupervisionResponse,
   BankEnigmaRecord,
+  BuiltinSeasonPresetId,
   HallOfFameResponse,
   MagicLinkScope,
   PlaySessionResponse,
@@ -14,6 +17,7 @@ import type {
   PublicSeasonResponse,
   QuizQuestionRecord,
   SeasonArchivePublic,
+  SeasonConfig,
   WebRole,
 } from './types';
 
@@ -218,11 +222,22 @@ export async function postAdminEndSeason(actorId: string) {
   });
 }
 
-export interface AdminSeasonStartInput {
+export interface AdminSeasonTarget {
   modeId: string;
   variantId: string;
   mapId: string;
-  presetId: string;
+}
+
+/** Rules of a launch: a builtin preset id or a customised config (validated by the bot). */
+export type AdminSeasonRules = BuiltinSeasonPresetId | SeasonConfig;
+
+/** Immediate launch: legacy `presetId` or `seasonConfig`, exactly one of them. */
+export type AdminSeasonStartInput = AdminSeasonTarget & ({ presetId: string; seasonConfig?: never } | { seasonConfig: AdminSeasonRules; presetId?: never });
+
+export interface AdminSeasonScheduleInput extends AdminSeasonTarget {
+  seasonConfig: AdminSeasonRules;
+  /** Paris wall time `YYYY-MM-DDTHH:mm` or an ISO 8601 instant with zone, minute precision. */
+  startsAt: string;
 }
 
 export async function fetchAdminSeasonOptions(actorId: string): Promise<AdminSeasonOptionsResponse> {
@@ -235,6 +250,37 @@ export async function postAdminSeasonStart(actorId: string, input: AdminSeasonSt
     actorId,
     body: input,
   });
+}
+
+export async function postAdminSeasonSchedule(actorId: string, input: AdminSeasonScheduleInput): Promise<AdminSeasonScheduleResponse> {
+  return botRequest<AdminSeasonScheduleResponse>('/internal/admin/season/schedule', { method: 'POST', actorId, body: input });
+}
+
+/** `updatedAt` is the token read with the schedule: a concurrent change answers `409 SCHEDULE_STALE`. */
+export async function putAdminSeasonSchedule(
+  actorId: string,
+  id: number,
+  input: AdminSeasonScheduleInput & { updatedAt: string },
+): Promise<AdminSeasonScheduleResponse> {
+  return botRequest<AdminSeasonScheduleResponse>(`/internal/admin/season/schedule/${id}`, { method: 'PUT', actorId, body: input });
+}
+
+export async function deleteAdminSeasonSchedule(actorId: string, id: number): Promise<AdminSeasonScheduleResponse> {
+  return botRequest<AdminSeasonScheduleResponse>(`/internal/admin/season/schedule/${id}`, { method: 'DELETE', actorId });
+}
+
+export async function postAdminSeasonScheduleAck(actorId: string, id: number): Promise<AdminSeasonScheduleResponse> {
+  return botRequest<AdminSeasonScheduleResponse>(`/internal/admin/season/schedule/${id}/ack`, { method: 'POST', actorId, body: {} });
+}
+
+export async function fetchAdminSeasonSchedulePreview(
+  actorId: string,
+  startsAt: string,
+  maxTours?: number,
+): Promise<AdminSeasonSchedulePreview> {
+  const query = new URLSearchParams({ startsAt });
+  if (maxTours !== undefined) query.set('maxTours', String(maxTours));
+  return botRequest<AdminSeasonSchedulePreview>(`/internal/admin/season/schedule/preview?${query.toString()}`, { actorId });
 }
 
 export interface AdminMediaUploadResponse {

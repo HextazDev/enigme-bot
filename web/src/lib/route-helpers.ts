@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getPublicOrigin } from '@/lib/auth';
+import { getPublicOrigin, getServerSession } from '@/lib/auth';
+import type { AuthSessionUser } from '@/lib/types';
 import { BotApiError, BotOfflineError } from '@/lib/bot-api';
 
 function expectedOrigin(): string | null {
@@ -95,4 +96,24 @@ export function handleBotApiError(
     { error: 'INTERNAL_ERROR', message: 'Erreur interne.' },
     { status: 500, headers },
   );
+}
+
+/** MJ-only route guard (the bot re-checks the live role on every call). */
+export async function requireMjSession(): Promise<{ ok: true; session: AuthSessionUser } | { ok: false; response: NextResponse }> {
+  const session = await getServerSession();
+  if (!session || session.role !== 'mj') {
+    return { ok: false, response: NextResponse.json({ error: 'FORBIDDEN', message: 'Accès réservé au Maître du Jeu.' }, { status: 403 }) };
+  }
+  return { ok: true, session };
+}
+
+/** Positive integer path segment, or `null`. */
+export function parsePositiveId(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+export function invalidIdResponse(): NextResponse {
+  return NextResponse.json({ error: 'INVALID_ID', message: 'Identifiant invalide.' }, { status: 400 });
 }
