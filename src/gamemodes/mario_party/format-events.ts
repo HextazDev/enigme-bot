@@ -214,6 +214,30 @@ export function formatLandingEvent(event: LandingEvent): string {
     case 'fate_no_coins': return `\n🎭 **Coup du Sort !** Échange annulé, pas d'adversaire.`;
     case 'fate_stars': return `\n🎭 **Coup du Sort !** **${event.actorName}** échange ses étoiles avec <@${event.targetId}> ! *(${event.actorName} a maintenant ${event.playerStars} ⭐ | <@${event.targetId}> a ${event.targetStars} ⭐)*`;
     case 'fate_no_stars': return `\n🎭 **Coup du Sort !** Échange annulé, pas d'adversaire.`;
+    case 'event_space_neutral': return `\n🎡 **Case Événement !** La roulette de **${event.actorName}** tourne à vide : aucun effet n'est actif, rien ne se passe.`;
+    case 'event_space_roll': return `\n🎡 **Case Événement !** La roulette de **${event.actorName}** s'arrête sur : **${event.label}**${event.homestretch ? ' *(effet Dernière Ligne Droite 🏁)*' : ''} !`;
+    case 'event_space_coins': return event.delta >= 0
+      ? `\n🎡 **${event.actorName}** gagne +${event.delta} pièces ! *(Total: ${event.playerCoins} 🪙)*`
+      : `\n🎡 **${event.actorName}** perd ${-event.delta} pièces ! *(Reste: ${event.playerCoins} 🪙)*`;
+    case 'event_space_item': return `\n🎡 **${event.actorName}** obtient : ${event.item} !`;
+    case 'event_space_item_full': return `\n🎡 **${event.actorName}** devait obtenir un objet mais son inventaire est plein !`;
+    case 'event_space_item_unavailable': return `\n🎡 **${event.actorName}** devait obtenir un objet mais aucun objet n'est disponible cette saison !`;
+    case 'event_space_item_lost': return `\n🎡 **${event.actorName}** perd son objet : ${event.item} !`;
+    case 'event_space_item_none': return `\n🎡 **${event.actorName}** devait perdre un objet mais son inventaire est vide !`;
+    case 'event_space_die': return `\n🎡 Le dé de **${event.actorName}** sera limité à 3 au prochain tour !`;
+    case 'event_space_steal': return `\n🎡 **${event.actorName}** vole ${event.amount} pièces à <@${event.targetId}> ! *(${event.actorName} a ${event.playerCoins} 🪙 | <@${event.targetId}> a ${event.targetCoins} 🪙)*`;
+    case 'event_space_no_target': return `\n🎡 Aucun autre joueur actif ne peut être visé : l'effet de **${event.actorName}** est annulé.`;
+    case 'event_space_positions': return `\n🎡 **${event.actorName}** échange sa position avec <@${event.targetId}> !`;
+    case 'event_space_star': return `\n🎡 Étoile Filante : l'Étoile se déplace sur la case ${event.position} !`;
+    case 'event_space_lottery': return `\n🎡 Loterie : <@${event.targetId}> gagne 20 pièces ! *(Total: ${event.targetCoins} 🪙)*`;
+    case 'event_space_revolution': return `\n🎡 Révolution ! Les pièces des joueurs actifs sont redistribuées équitablement (${event.share} pièces chacun) !`;
+    case 'event_space_gift': return `\n🎡 **${event.actorName}** donne la moitié de ses pièces (${event.amount}) au dernier du classement (<@${event.targetId}>) ! *(Reste: ${event.playerCoins} 🪙 | <@${event.targetId}> a ${event.targetCoins} 🪙)*`;
+    case 'event_space_already_last': return `\n🎡 **${event.actorName}** est déjà le dernier : il garde ses pièces !`;
+    case 'event_space_gift_empty': return `\n🎡 **${event.actorName}** devait donner la moitié de ses pièces au dernier, mais n'a rien à donner !`;
+    case 'event_space_swap_coins': return `\n🎡 **${event.actorName}** échange ses pièces avec <@${event.targetId}> ! *(${event.actorName} a maintenant ${event.playerCoins} 🪙 | <@${event.targetId}> a ${event.targetCoins} 🪙)*`;
+    case 'event_space_swap_stars': return `\n🎡 **${event.actorName}** échange ses Étoiles avec <@${event.targetId}> ! *(${event.actorName} a maintenant ${event.playerStars} ⭐ | <@${event.targetId}> a ${event.targetStars} ⭐)*`;
+    case 'event_space_star_lost': return `\n🎡 **${event.actorName}** perd 1 Étoile ! *(Reste: ${event.playerStars} ⭐)*`;
+    case 'event_space_no_star': return `\n🎡 **${event.actorName}** devait perdre une Étoile mais n'en a aucune !`;
   }
 }
 export const formatLandingEvents = (events: LandingEvent[]): string => events.map(formatLandingEvent).join('');

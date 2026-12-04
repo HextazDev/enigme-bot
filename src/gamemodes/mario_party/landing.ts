@@ -4,6 +4,7 @@ import { FindOptions, Transaction } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
 import { isHomestretchTurn, resolveEnabledStandardItems, resolveSeasonConfig } from '../../domain/season-config';
 import { BoardCase, Random, Trap } from '../../domain/types';
+import { EVENT_SPACE_TYPE, applyEventSpace } from './event-space';
 
 export interface LandingInput {
   joueur: Joueur; plateau: Plateau; caseArrivee: BoardCase; actor: { id: string; username: string };
@@ -360,6 +361,8 @@ export async function applyLanding(input: LandingInput, transaction: Transaction
         } else if (caseArrivee.type === 'Bowser' && seasonConfig.events.bowser) {
             joueur.stat_cases_malchance = (joueur.stat_cases_malchance || 0) + 1;
             await applyBowserRoulette();
+        } else if (caseArrivee.type === EVENT_SPACE_TYPE) {
+            events.push(...await applyEventSpace({ joueur, plateau, actor, seasonConfig, random, chooseStar, loadPlayers }, transaction));
         } else if (caseArrivee.type === 'Duel') {
             // The duel itself (opponent, mini-game, escrow) is set up once the landing is settled: see board-duel.ts.
             events.push({ kind: 'duel_space', actorName: actor.username });

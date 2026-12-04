@@ -3,6 +3,7 @@ import { Enigme, Joueur, Plateau } from '../../db/models';
 import {
   BONUS_STAR_IDS,
   BONUS_STAR_LABELS,
+  EVENT_SPACE_EFFECTS,
   SEASON_PRESETS,
   SEASON_PRESET_LIST,
   SeasonConfigInput,
@@ -206,6 +207,7 @@ export async function handleAdminGetConfig(actor: AdminActor) {
       label: stripLeadingEmoji(BONUS_STAR_LABELS[id]),
     })),
     items,
+    eventSpaceEffects: EVENT_SPACE_EFFECTS.map(effect => ({ ...effect })),
   };
 }
 

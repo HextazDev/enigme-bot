@@ -326,6 +326,24 @@ test('WEB-02: RBAC resolves roles and strictly restricts Concepteur vs MJ on adm
   assert.equal(cfgPut.status, 200);
   assert.equal(cfgPut.json.seasonConfig.economy.starPrice, 25);
 
+  // Case Événement (#75): catalog exposed to the back-office, opt-in list persisted and validated.
+  const cfgGet = await apiFetch('/internal/admin/config', { headers: mjHeaders });
+  assert.equal(cfgGet.status, 200);
+  assert.ok(cfgGet.json.eventSpaceEffects.some(e => e.id === 'revolution' && e.tier === 'homestretch' && e.category === 'chaotic'));
+  const eventPut = await apiFetch('/internal/admin/config', {
+    method: 'PUT',
+    headers: mjHeaders,
+    body: { seasonConfig: { ...cfgPut.json.seasonConfig, eventSpace: { enabledEffects: ['revolution', 'coins_5'] } } },
+  });
+  assert.equal(eventPut.status, 200);
+  assert.deepEqual(eventPut.json.seasonConfig.eventSpace.enabledEffects, ['coins_5', 'revolution']);
+  const eventBad = await apiFetch('/internal/admin/config', {
+    method: 'PUT',
+    headers: mjHeaders,
+    body: { seasonConfig: { ...cfgPut.json.seasonConfig, eventSpace: { enabledEffects: ['nope'] } } },
+  });
+  assert.equal(eventBad.status, 400);
+
   const satPut = await apiFetch('/internal/admin/saturday', {
     method: 'PUT',
     headers: mjHeaders,

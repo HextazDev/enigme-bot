@@ -80,6 +80,53 @@ export interface DuelRules {
   quizQuestionCount: number;
 }
 
+export type EventSpaceEffectId =
+  | 'coins_5' | 'coins_10' | 'coins_15' | 'random_item' | 'steal_5'
+  | 'lose_5' | 'lose_10' | 'lose_item' | 'limited_die'
+  | 'swap_positions' | 'shooting_star' | 'lottery'
+  | 'jackpot_30' | 'revolution' | 'gift_to_last' | 'swap_coins' | 'swap_stars' | 'lose_star';
+
+export type EventSpaceCategory = 'positive' | 'negative' | 'chaotic';
+/** `always`: in the pool all season long; `homestretch`: only during the Dernière Ligne Droite. */
+export type EventSpaceTier = 'always' | 'homestretch';
+
+export interface EventSpaceEffect {
+  id: EventSpaceEffectId;
+  category: EventSpaceCategory;
+  tier: EventSpaceTier;
+  label: string;
+}
+
+/** Board space type of the `Événement` roulette (#75). */
+export const EVENT_SPACE_TYPE = 'Événement';
+
+/** Roulette of the `Événement` space (#75): every effect the MJ can opt into, in display order. */
+export const EVENT_SPACE_EFFECTS: readonly EventSpaceEffect[] = [
+  { id: 'coins_5', category: 'positive', tier: 'always', label: '+5 pièces' },
+  { id: 'coins_10', category: 'positive', tier: 'always', label: '+10 pièces' },
+  { id: 'coins_15', category: 'positive', tier: 'always', label: '+15 pièces' },
+  { id: 'random_item', category: 'positive', tier: 'always', label: 'Objet aléatoire' },
+  { id: 'steal_5', category: 'positive', tier: 'always', label: 'Vol de 5 pièces à un joueur' },
+  { id: 'lose_5', category: 'negative', tier: 'always', label: '-5 pièces' },
+  { id: 'lose_10', category: 'negative', tier: 'always', label: '-10 pièces' },
+  { id: 'lose_item', category: 'negative', tier: 'always', label: 'Perte d’un objet' },
+  { id: 'limited_die', category: 'negative', tier: 'always', label: 'Dé limité à 3 au prochain tour' },
+  { id: 'swap_positions', category: 'chaotic', tier: 'always', label: 'Échange de positions' },
+  { id: 'shooting_star', category: 'chaotic', tier: 'always', label: 'Étoile filante' },
+  { id: 'lottery', category: 'chaotic', tier: 'always', label: 'Loterie (20 pièces à un joueur)' },
+  { id: 'jackpot_30', category: 'positive', tier: 'homestretch', label: 'Jackpot +30 pièces' },
+  { id: 'revolution', category: 'chaotic', tier: 'homestretch', label: 'Révolution des pièces' },
+  { id: 'gift_to_last', category: 'negative', tier: 'homestretch', label: 'Don de la moitié de ses pièces au dernier' },
+  { id: 'swap_coins', category: 'chaotic', tier: 'homestretch', label: 'Échange de pièces' },
+  { id: 'swap_stars', category: 'chaotic', tier: 'homestretch', label: 'Échange d’Étoiles' },
+  { id: 'lose_star', category: 'negative', tier: 'homestretch', label: 'Perte d’1 Étoile' },
+];
+
+/** MJ opt-in list of the `Événement` roulette; homestretch-tier ids only fire during the Dernière Ligne Droite. */
+export interface EventSpaceRules {
+  enabledEffects: EventSpaceEffectId[];
+}
+
 export interface HomestretchInput {
   turns?: number;
   doubleBlueRed?: boolean;
@@ -102,6 +149,7 @@ export interface SeasonConfig {
   saturday: SaturdaySeasonConfig;
   homestretch: HomestretchRules;
   duel: DuelRules;
+  eventSpace: EventSpaceRules;
 }
 
 export interface SeasonConfigInput {
@@ -113,6 +161,7 @@ export interface SeasonConfigInput {
   saturday?: Partial<SaturdaySeasonConfig>;
   homestretch?: HomestretchInput;
   duel?: Partial<DuelRules>;
+  eventSpace?: Partial<EventSpaceRules>;
 }
 
 export interface ResolvedItem extends Item {
@@ -123,13 +172,15 @@ export interface ResolvedItem extends Item {
 
 const VALID_PRESETS: readonly SeasonPresetId[] = ['standard', 'turbo', 'chaos', 'custom'];
 const BUILTIN_PRESETS: readonly BuiltinSeasonPresetId[] = ['standard', 'turbo', 'chaos'];
-const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events', 'saturday', 'homestretch', 'duel']);
+const ROOT_KEYS = new Set(['preset', 'season', 'economy', 'items', 'events', 'saturday', 'homestretch', 'duel', 'eventSpace']);
 const SEASON_KEYS = new Set(['maxTours', 'ghostAfterDays', 'bonusStarsCount', 'enabledBonusStars']);
 const ECONOMY_KEYS = new Set(['starPrice', 'booStarPrice', 'blueCoins', 'redCoins', 'inventoryLimit', 'enigmaRewards']);
 const EVENT_KEYS = new Set(['hiddenBlocks', 'saturdayBets', 'sundayBlackMarket', 'bowser', 'coupDuSort', 'miniGames', 'specialDice', 'enigmaBonusDice']);
 const SATURDAY_KEYS = new Set(['rotation', 'eventConfigs']);
 const ITEM_RULE_KEYS = new Set(['enabled', 'price', 'sundayOnly']);
 const HOMESTRETCH_KEYS = new Set(['turns', 'doubleBlueRed', 'lastPlaceBonus', 'blackMarketShop', 'sameSpaceDuel']);
+const EVENT_SPACE_KEYS = new Set(['enabledEffects']);
+const EVENT_SPACE_EFFECT_IDS: ReadonlySet<string> = new Set(EVENT_SPACE_EFFECTS.map(effect => effect.id));
 const DUEL_KEYS = new Set(['defaultStake', 'homestretchStake', 'quizQuestionCount']);
 export const DUEL_MAX_STAKE = 1000;
 /** Same bounds as the Saturday Grand Quiz (`validateQuizDuelConfig`). */
@@ -156,6 +207,11 @@ function defaultHomestretch(): HomestretchRules {
 
 function defaultDuel(): DuelRules {
   return { defaultStake: 10, homestretchStake: 20, quizQuestionCount: 5 };
+}
+
+/** Standard effects on, Dernière Ligne Droite effects opt-in (off). */
+function defaultEventSpace(): EventSpaceRules {
+  return { enabledEffects: EVENT_SPACE_EFFECTS.filter(effect => effect.tier === 'always').map(effect => effect.id) };
 }
 
 function defaultSaturdayConfig(): SaturdaySeasonConfig {
@@ -195,6 +251,7 @@ export const DEFAULT_SEASON_CONFIG: SeasonConfig = {
   saturday: defaultSaturdayConfig(),
   homestretch: defaultHomestretch(),
   duel: defaultDuel(),
+  eventSpace: defaultEventSpace(),
 };
 
 export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
@@ -234,6 +291,7 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
     saturday: defaultSaturdayConfig(),
     homestretch: defaultHomestretch(),
     duel: defaultDuel(),
+    eventSpace: defaultEventSpace(),
   },
   chaos: {
     preset: 'chaos',
@@ -273,6 +331,7 @@ export const SEASON_PRESETS: Record<BuiltinSeasonPresetId, SeasonConfig> = {
     saturday: defaultSaturdayConfig(),
     homestretch: defaultHomestretch(),
     duel: defaultDuel(),
+    eventSpace: defaultEventSpace(),
   },
 };
 
@@ -373,6 +432,7 @@ function matchesBuiltinPreset(cfg: SeasonConfig, preset: BuiltinSeasonPresetId):
   }
   if (JSON.stringify(cfg.homestretch) !== JSON.stringify(ref.homestretch)) return false;
   if (JSON.stringify(cfg.duel) !== JSON.stringify(ref.duel)) return false;
+  if (JSON.stringify(cfg.eventSpace) !== JSON.stringify(ref.eventSpace)) return false;
   const cfgEventKeys = Object.keys(cfg.saturday.eventConfigs).sort();
   const refEventKeys = Object.keys(ref.saturday.eventConfigs).sort();
   if (
@@ -404,6 +464,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     && input.saturday === undefined
     && input.homestretch === undefined
     && input.duel === undefined
+    && input.eventSpace === undefined
   ) {
     preset = 'standard';
   }
@@ -558,6 +619,22 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
       : boundedInt(duelRaw.quizQuestionCount, 'duel.quizQuestionCount', DUEL_QUIZ_MIN_QUESTIONS, DUEL_QUIZ_MAX_QUESTIONS),
   };
 
+  // Event space section (absent in historical JSON: base defaults apply)
+  const eventSpaceRaw = input.eventSpace === undefined ? {} : asObject(input.eventSpace, 'eventSpace');
+  assertAllowedKeys(eventSpaceRaw, EVENT_SPACE_KEYS, 'eventSpace');
+  let enabledEffects: EventSpaceEffectId[] = [...base.eventSpace.enabledEffects];
+  if (eventSpaceRaw.enabledEffects !== undefined) {
+    if (!Array.isArray(eventSpaceRaw.enabledEffects)) fail('eventSpace.enabledEffects doit être un tableau.');
+    const seen = new Set<string>();
+    for (const id of eventSpaceRaw.enabledEffects) {
+      if (typeof id !== 'string' || !EVENT_SPACE_EFFECT_IDS.has(id)) fail(`effet de case Événement inconnu "${String(id)}".`);
+      if (seen.has(id)) fail(`effet de case Événement dupliqué "${id}".`);
+      seen.add(id);
+    }
+    // Catalog order, so equal selections compare equal whatever order the client sent.
+    enabledEffects = EVENT_SPACE_EFFECTS.filter(effect => seen.has(effect.id)).map(effect => effect.id);
+  }
+
   const normalized: SeasonConfig = {
     preset,
     season: { maxTours, ghostAfterDays, bonusStarsCount, enabledBonusStars },
@@ -567,6 +644,7 @@ export function validateSeasonConfig(raw: unknown): SeasonConfig {
     saturday: { rotation, eventConfigs },
     homestretch,
     duel,
+    eventSpace: { enabledEffects },
   };
   if (isBuiltinPreset(preset) && !matchesBuiltinPreset(normalized, preset)) {
     normalized.preset = 'custom';
@@ -679,4 +757,10 @@ export function homestretchThreshold(cfg: SeasonConfig): number | null {
 export function isHomestretchTurn(cfg: SeasonConfig, tour: number): boolean {
   const threshold = homestretchThreshold(cfg);
   return threshold !== null && tour >= threshold;
+}
+
+/** Effects the `Événement` roulette can draw now: MJ opt-in, homestretch tier only during the Dernière Ligne Droite. */
+export function resolveEventSpacePool(cfg: SeasonConfig, isHomestretch: boolean): EventSpaceEffect[] {
+  const enabled = new Set<string>(cfg.eventSpace.enabledEffects);
+  return EVENT_SPACE_EFFECTS.filter(effect => enabled.has(effect.id) && (effect.tier === 'always' || isHomestretch));
 }

@@ -1,3 +1,5 @@
+import type { EventSpaceEffectId } from '../../domain/season-config';
+
 /** Facts captured at the instant of each effect, before subsequent mutations. */
 export type LandingEvent =
   | { kind: 'hidden_star'; actorId: string }
@@ -46,4 +48,27 @@ export type LandingEvent =
   | { kind: 'fate_no_coins' }
   | { kind: 'fate_stars'; actorName: string; targetId: string; playerStars: number; targetStars: number }
   | { kind: 'fate_no_stars' }
-  | { kind: 'duel_space'; actorName: string };
+  | { kind: 'duel_space'; actorName: string }
+  // Case Événement (#75): roulette header, then the drawn effect.
+  | { kind: 'event_space_neutral'; actorName: string }
+  | { kind: 'event_space_roll'; actorName: string; effectId: EventSpaceEffectId; label: string; homestretch: boolean }
+  | { kind: 'event_space_coins'; actorName: string; delta: number; playerCoins: number }
+  | { kind: 'event_space_item'; actorName: string; item: string }
+  | { kind: 'event_space_item_full'; actorName: string }
+  | { kind: 'event_space_item_unavailable'; actorName: string }
+  | { kind: 'event_space_item_lost'; actorName: string; item: string }
+  | { kind: 'event_space_item_none'; actorName: string }
+  | { kind: 'event_space_die'; actorName: string }
+  | { kind: 'event_space_steal'; actorName: string; amount: number; targetId: string; playerCoins: number; targetCoins: number }
+  | { kind: 'event_space_no_target'; actorName: string }
+  | { kind: 'event_space_positions'; actorName: string; targetId: string }
+  | { kind: 'event_space_star'; position: number }
+  | { kind: 'event_space_lottery'; targetId: string; targetCoins: number }
+  | { kind: 'event_space_revolution'; share: number }
+  | { kind: 'event_space_gift'; actorName: string; amount: number; targetId: string; playerCoins: number; targetCoins: number }
+  | { kind: 'event_space_already_last'; actorName: string }
+  | { kind: 'event_space_gift_empty'; actorName: string }
+  | { kind: 'event_space_swap_coins'; actorName: string; targetId: string; playerCoins: number; targetCoins: number }
+  | { kind: 'event_space_swap_stars'; actorName: string; targetId: string; playerStars: number; targetStars: number }
+  | { kind: 'event_space_star_lost'; actorName: string; playerStars: number }
+  | { kind: 'event_space_no_star'; actorName: string };
