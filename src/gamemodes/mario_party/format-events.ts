@@ -221,6 +221,7 @@ export function formatLandingEvent(event: LandingEvent): string {
       : `\n🎡 **${event.actorName}** perd ${-event.delta} pièces ! *(Reste: ${event.playerCoins} 🪙)*`;
     case 'event_space_item': return `\n🎡 **${event.actorName}** obtient : ${event.item} !`;
     case 'event_space_item_full': return `\n🎡 **${event.actorName}** devait obtenir un objet mais son inventaire est plein !`;
+    case 'event_space_item_unavailable': return `\n🎡 **${event.actorName}** devait obtenir un objet mais aucun objet n'est disponible cette saison !`;
     case 'event_space_item_lost': return `\n🎡 **${event.actorName}** perd son objet : ${event.item} !`;
     case 'event_space_item_none': return `\n🎡 **${event.actorName}** devait perdre un objet mais son inventaire est vide !`;
     case 'event_space_die': return `\n🎡 Le dé de **${event.actorName}** sera limité à 3 au prochain tour !`;
@@ -232,6 +233,7 @@ export function formatLandingEvent(event: LandingEvent): string {
     case 'event_space_revolution': return `\n🎡 Révolution ! Les pièces des joueurs actifs sont redistribuées équitablement (${event.share} pièces chacun) !`;
     case 'event_space_gift': return `\n🎡 **${event.actorName}** donne la moitié de ses pièces (${event.amount}) au dernier du classement (<@${event.targetId}>) ! *(Reste: ${event.playerCoins} 🪙 | <@${event.targetId}> a ${event.targetCoins} 🪙)*`;
     case 'event_space_already_last': return `\n🎡 **${event.actorName}** est déjà le dernier : il garde ses pièces !`;
+    case 'event_space_gift_empty': return `\n🎡 **${event.actorName}** devait donner la moitié de ses pièces au dernier, mais n'a rien à donner !`;
     case 'event_space_swap_coins': return `\n🎡 **${event.actorName}** échange ses pièces avec <@${event.targetId}> ! *(${event.actorName} a maintenant ${event.playerCoins} 🪙 | <@${event.targetId}> a ${event.targetCoins} 🪙)*`;
     case 'event_space_swap_stars': return `\n🎡 **${event.actorName}** échange ses Étoiles avec <@${event.targetId}> ! *(${event.actorName} a maintenant ${event.playerStars} ⭐ | <@${event.targetId}> a ${event.targetStars} ⭐)*`;
     case 'event_space_star_lost': return `\n🎡 **${event.actorName}** perd 1 Étoile ! *(Reste: ${event.playerStars} ⭐)*`;

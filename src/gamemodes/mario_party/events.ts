@@ -55,6 +55,7 @@ export type LandingEvent =
   | { kind: 'event_space_coins'; actorName: string; delta: number; playerCoins: number }
   | { kind: 'event_space_item'; actorName: string; item: string }
   | { kind: 'event_space_item_full'; actorName: string }
+  | { kind: 'event_space_item_unavailable'; actorName: string }
   | { kind: 'event_space_item_lost'; actorName: string; item: string }
   | { kind: 'event_space_item_none'; actorName: string }
   | { kind: 'event_space_die'; actorName: string }
@@ -66,6 +67,7 @@ export type LandingEvent =
   | { kind: 'event_space_revolution'; share: number }
   | { kind: 'event_space_gift'; actorName: string; amount: number; targetId: string; playerCoins: number; targetCoins: number }
   | { kind: 'event_space_already_last'; actorName: string }
+  | { kind: 'event_space_gift_empty'; actorName: string }
   | { kind: 'event_space_swap_coins'; actorName: string; targetId: string; playerCoins: number; targetCoins: number }
   | { kind: 'event_space_swap_stars'; actorName: string; targetId: string; playerStars: number; targetStars: number }
   | { kind: 'event_space_star_lost'; actorName: string; playerStars: number }

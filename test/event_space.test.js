@@ -4,11 +4,14 @@ const { Joueur, Plateau, sequelize } = require('../src/db/models');
 const {
   DEFAULT_SEASON_CONFIG,
   EVENT_SPACE_EFFECTS,
+  EVENT_SPACE_TYPE,
   SEASON_PRESETS,
+  resolveEnabledStandardItems,
   resolveEventSpacePool,
   validateSeasonConfig,
 } = require('../src/domain/season-config');
 const { applyLanding } = require('../src/gamemodes/mario_party/landing');
+const { applyEventSpace } = require('../src/gamemodes/mario_party/event-space');
 const { formatLandingEvents } = require('../src/gamemodes/mario_party/format-events');
 const { caseColor } = require('../src/utils/canvas');
 
@@ -16,6 +19,9 @@ const code = expected => error => error.code === expected;
 const ids = tier => EVENT_SPACE_EFFECTS.filter(e => e.tier === tier).map(e => e.id);
 
 /** Board with one active player ('one') on space 16; `effects` is the MJ opt-in list. */
+/** `stat_cases_chance` / `stat_cases_malchance` of a reloaded player. */
+const stats = p => [p.stat_cases_chance, p.stat_cases_malchance];
+
 async function setup({ effects, tour = 1, pieces = 10, etoiles = 0, inventaire = [], others = [{ discord_id: 'two', pieces: 30 }] } = {}) {
   await sequelize.sync({ force: true });
   const season_config = effects === undefined ? null : { eventSpace: { enabledEffects: effects } };
@@ -260,7 +266,96 @@ test('hidden blocks resolve before the roulette and a failure rolls back every p
 });
 
 test('the Événement space type has a dedicated canvas colour', () => {
-  assert.notEqual(caseColor('Événement'), caseColor('Inconnue'));
+  assert.equal(EVENT_SPACE_TYPE, 'Événement');
+  assert.notEqual(caseColor(EVENT_SPACE_TYPE), caseColor('Inconnue'));
+});
+
+// --- Review fixes (AUD-GAME-01..04, AUD-LOCK-01, AUD-TEST-01) ----------------
+
+test('random_item with no standard item available says so, not "inventory full", and counts nothing (AUD-GAME-01)', async () => {
+  // Unreachable through validateSeasonConfig today (every pack is Sunday-only), hence the direct call.
+  const { joueur, plateau } = await setup({ effects: ['random_item'] });
+  const seasonConfig = structuredClone(DEFAULT_SEASON_CONFIG);
+  seasonConfig.eventSpace.enabledEffects = ['random_item'];
+  for (const item of resolveEnabledStandardItems()) seasonConfig.items[item.key] = { ...seasonConfig.items[item.key], enabled: false };
+  const events = await sequelize.transaction(transaction => applyEventSpace({
+    joueur, plateau, actor: { id: 'one', username: 'One' }, seasonConfig, random: () => 0,
+    chooseStar: async () => 9, loadPlayers: async () => [joueur],
+  }, transaction));
+  assert.equal(events.at(-1).kind, 'event_space_item_unavailable');
+  assert.doesNotMatch(formatLandingEvents(events), /plein/);
+  assert.deepEqual(joueur.inventaire, []);
+  assert.deepEqual(stats(joueur), [0, 0]);
+});
+
+test('a cancelled effect counts neither as Chance nor as Malchance (AUD-GAME-02)', async () => {
+  const cases = [
+    { effects: ['steal_5'], others: [{ discord_id: 'broke', pieces: 0 }] },
+    { effects: ['random_item'], inventaire: ['A', 'B', 'C'] },
+    { effects: ['lose_item'] },
+    { effects: ['lose_5'], pieces: 0 },
+    { effects: ['lose_star'], tour: 26, etoiles: 0 },
+    { effects: ['gift_to_last'], tour: 26, pieces: 0, others: [{ discord_id: 'two', pieces: 5, etoiles: 1 }] },
+    { effects: ['gift_to_last'], tour: 26, pieces: 1, etoiles: 2, others: [{ discord_id: 'last', pieces: 0 }] },
+  ];
+  for (const options of cases) {
+    const { joueur, plateau } = await setup(options);
+    await land(joueur, plateau);
+    assert.deepEqual(stats(await joueur.reload()), [0, 0], JSON.stringify(options));
+  }
+});
+
+test('an applied effect still counts once (AUD-GAME-02)', async () => {
+  let { joueur, plateau } = await setup({ effects: ['steal_5'] });
+  await land(joueur, plateau);
+  assert.deepEqual(stats(await joueur.reload()), [1, 0]);
+  ({ joueur, plateau } = await setup({ effects: ['gift_to_last'], tour: 26, pieces: 20, etoiles: 2, others: [{ discord_id: 'last', pieces: 0 }] }));
+  await land(joueur, plateau);
+  assert.deepEqual(stats(await joueur.reload()), [0, 1]);
+});
+
+test('coin loss announces the coins actually lost', async () => {
+  const { joueur, plateau } = await setup({ effects: ['lose_10'], pieces: 4 });
+  const events = await land(joueur, plateau);
+  assert.deepEqual(events.at(-1), { kind: 'event_space_coins', actorName: 'One', delta: -4, playerCoins: 0 });
+});
+
+test('gift_to_last with fewer than 2 coins gives nothing and announces it (AUD-GAME-03)', async () => {
+  const { joueur, plateau } = await setup({ effects: ['gift_to_last'], tour: 26, pieces: 1, etoiles: 2, others: [{ discord_id: 'last', pieces: 0 }] });
+  const events = await land(joueur, plateau);
+  assert.deepEqual(events.at(-1), { kind: 'event_space_gift_empty', actorName: 'One' });
+  assert.doesNotMatch(formatLandingEvents(events), /\(0\)/);
+  assert.equal((await joueur.reload()).pieces, 1);
+  assert.equal((await player('last')).pieces, 0);
+});
+
+test('gift_to_last breaks a stars/coins tie on the Discord id (AUD-TEST-01)', async () => {
+  const { joueur, plateau } = await setup({
+    effects: ['gift_to_last'], tour: 26, pieces: 20, etoiles: 2,
+    others: [{ discord_id: 'zed', pieces: 0, etoiles: 0 }, { discord_id: 'abe', pieces: 0, etoiles: 0 }],
+  });
+  await land(joueur, plateau);
+  assert.equal((await player('abe')).pieces, 10);
+  assert.equal((await player('zed')).pieces, 0);
+});
+
+test('revolution drops the remainder of the even split, like Bowser (AUD-GAME-04)', async () => {
+  const { joueur, plateau } = await setup({ effects: ['revolution'], tour: 26, pieces: 10, others: [{ discord_id: 'two', pieces: 1 }] });
+  await land(joueur, plateau);
+  assert.equal((await joueur.reload()).pieces, 5);
+  assert.equal((await player('two')).pieces, 5);
+});
+
+test('lottery and revolution without any active player report it instead of throwing (AUD-LOCK-01)', async () => {
+  for (const effect of ['lottery', 'revolution']) {
+    const { joueur, plateau } = await setup({ effects: [effect], tour: 26, pieces: 7, others: [{ discord_id: 'ghost', pieces: 3, est_fantome: true }] });
+    joueur.est_fantome = true;
+    await joueur.save();
+    const events = await land(joueur, plateau);
+    assert.equal(events.at(-1).kind, 'event_space_no_target', effect);
+    assert.equal((await joueur.reload()).pieces, 7, effect);
+    assert.equal((await player('ghost')).pieces, 3, effect);
+  }
 });
 
 test.after(() => sequelize.close());

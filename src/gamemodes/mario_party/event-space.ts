@@ -1,10 +1,12 @@
 import { FindOptions, Transaction } from 'sequelize';
 import { Joueur, Plateau } from '../../db/models';
 import { at, pick, Random } from '../../domain/types';
-import { EventSpaceEffect, SeasonConfig, isHomestretchTurn, resolveEnabledStandardItems, resolveEventSpacePool } from '../../domain/season-config';
+import {
+  EVENT_SPACE_TYPE, EventSpaceEffect, SeasonConfig, isHomestretchTurn, resolveEnabledStandardItems, resolveEventSpacePool,
+} from '../../domain/season-config';
 import { LandingEvent } from './events';
 
-export const EVENT_SPACE_TYPE = 'Événement';
+export { EVENT_SPACE_TYPE };
 
 export interface EventSpaceInput {
   joueur: Joueur;
@@ -27,6 +29,8 @@ const COIN_DELTAS: Record<CoinEffectId, number> = {
 /**
  * Spin the `Événement` roulette (#75) inside the landing transaction: draw one effect from the active pool
  * and apply it. Multi-player effects only involve active (non-ghost) players. The caller saves `joueur`.
+ * A positive / negative effect feeds the Chance / Malchance bonus-star stats only when it actually applies;
+ * chaotic effects feed neither.
  */
 export async function applyEventSpace(input: EventSpaceInput, transaction: Transaction): Promise<LandingEvent[]> {
   const { joueur, plateau, actor, seasonConfig, random, chooseStar, loadPlayers } = input;
@@ -39,28 +43,34 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
   const events: LandingEvent[] = [{
     kind: 'event_space_roll', actorName, effectId: effect.id, label: effect.label, homestretch: effect.tier === 'homestretch',
   }];
-  // Positive / negative effects feed the Chance / Malchance bonus stars; chaotic ones feed neither.
-  if (effect.category === 'positive') joueur.stat_cases_chance = (joueur.stat_cases_chance || 0) + 1;
-  if (effect.category === 'negative') joueur.stat_cases_malchance = (joueur.stat_cases_malchance || 0) + 1;
+  const countApplied = () => {
+    if (effect.category === 'positive') joueur.stat_cases_chance = (joueur.stat_cases_chance || 0) + 1;
+    if (effect.category === 'negative') joueur.stat_cases_malchance = (joueur.stat_cases_malchance || 0) + 1;
+  };
 
   const activePlayers = async () => (await loadPlayers()).filter(p => !p.est_fantome);
   const activeOthers = async () => (await activePlayers()).filter(p => p.discord_id !== joueur.discord_id);
 
   switch (effect.id) {
     case 'coins_5': case 'coins_10': case 'coins_15': case 'jackpot_30': case 'lose_5': case 'lose_10': {
-      const delta = COIN_DELTAS[effect.id];
-      joueur.pieces = Math.max(0, joueur.pieces + delta);
+      const before = joueur.pieces;
+      joueur.pieces = Math.max(0, before + COIN_DELTAS[effect.id]);
+      const delta = joueur.pieces - before;
+      if (delta !== 0) countApplied();
       events.push({ kind: 'event_space_coins', actorName, delta, playerCoins: joueur.pieces });
       break;
     }
     case 'random_item': {
       const standardItems = resolveEnabledStandardItems(seasonConfig);
-      if (standardItems.length > 0 && joueur.inventaire.length < seasonConfig.economy.inventoryLimit) {
+      if (standardItems.length === 0) {
+        events.push({ kind: 'event_space_item_unavailable', actorName });
+      } else if (joueur.inventaire.length >= seasonConfig.economy.inventoryLimit) {
+        events.push({ kind: 'event_space_item_full', actorName });
+      } else {
         const item = pick(random, standardItems);
         joueur.inventaire = [...joueur.inventaire, item.name];
+        countApplied();
         events.push({ kind: 'event_space_item', actorName, item: item.name });
-      } else {
-        events.push({ kind: 'event_space_item_full', actorName });
       }
       break;
     }
@@ -69,6 +79,7 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
         const inv = [...joueur.inventaire];
         const removed = at(inv.splice(Math.floor(random() * inv.length), 1), 0);
         joueur.inventaire = inv;
+        countApplied();
         events.push({ kind: 'event_space_item_lost', actorName, item: removed });
       } else {
         events.push({ kind: 'event_space_item_none', actorName });
@@ -77,6 +88,7 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
     }
     case 'limited_die':
       joueur.de_limite = true;
+      countApplied();
       events.push({ kind: 'event_space_die', actorName });
       break;
     case 'steal_5': {
@@ -87,6 +99,7 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
       target.pieces -= amount;
       joueur.pieces += amount;
       await target.save({ transaction });
+      countApplied();
       events.push({ kind: 'event_space_steal', actorName, amount, targetId: target.discord_id, playerCoins: joueur.pieces, targetCoins: target.pieces });
       break;
     }
@@ -106,7 +119,9 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
       break;
     }
     case 'lottery': {
-      const winner = pick(random, await activePlayers());
+      const players = await activePlayers();
+      if (players.length === 0) { events.push({ kind: 'event_space_no_target', actorName }); break; }
+      const winner = pick(random, players);
       winner.pieces += LOTTERY_AMOUNT;
       if (winner !== joueur) await winner.save({ transaction });
       events.push({ kind: 'event_space_lottery', targetId: winner.discord_id, targetCoins: winner.pieces });
@@ -114,6 +129,8 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
     }
     case 'revolution': {
       const players = await activePlayers();
+      if (players.length === 0) { events.push({ kind: 'event_space_no_target', actorName }); break; }
+      // Floor of the even split: the remainder is dropped, as in Bowser's revolution.
       const share = Math.floor(players.reduce((sum, p) => sum + p.pieces, 0) / players.length);
       for (const p of players) {
         p.pieces = share;
@@ -128,9 +145,11 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
       const last = ranked[0];
       if (!last || last === joueur) { events.push({ kind: 'event_space_already_last', actorName }); break; }
       const amount = Math.floor(joueur.pieces / 2);
+      if (amount === 0) { events.push({ kind: 'event_space_gift_empty', actorName }); break; }
       joueur.pieces -= amount;
       last.pieces += amount;
       await last.save({ transaction });
+      countApplied();
       events.push({ kind: 'event_space_gift', actorName, amount, targetId: last.discord_id, playerCoins: joueur.pieces, targetCoins: last.pieces });
       break;
     }
@@ -155,6 +174,7 @@ export async function applyEventSpace(input: EventSpaceInput, transaction: Trans
     case 'lose_star':
       if (joueur.etoiles > 0) {
         joueur.etoiles -= 1;
+        countApplied();
         events.push({ kind: 'event_space_star_lost', actorName, playerStars: joueur.etoiles });
       } else {
         events.push({ kind: 'event_space_no_star', actorName });

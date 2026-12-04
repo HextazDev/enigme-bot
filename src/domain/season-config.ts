@@ -97,6 +97,9 @@ export interface EventSpaceEffect {
   label: string;
 }
 
+/** Board space type of the `Événement` roulette (#75). */
+export const EVENT_SPACE_TYPE = 'Événement';
+
 /** Roulette of the `Événement` space (#75): every effect the MJ can opt into, in display order. */
 export const EVENT_SPACE_EFFECTS: readonly EventSpaceEffect[] = [
   { id: 'coins_5', category: 'positive', tier: 'always', label: '+5 pièces' },
@@ -117,7 +120,7 @@ export const EVENT_SPACE_EFFECTS: readonly EventSpaceEffect[] = [
   { id: 'swap_coins', category: 'chaotic', tier: 'homestretch', label: 'Échange de pièces' },
   { id: 'swap_stars', category: 'chaotic', tier: 'homestretch', label: 'Échange d’Étoiles' },
   { id: 'lose_star', category: 'negative', tier: 'homestretch', label: 'Perte d’1 Étoile' },
-] as const;
+];
 
 /** MJ opt-in list of the `Événement` roulette; homestretch-tier ids only fire during the Dernière Ligne Droite. */
 export interface EventSpaceRules {

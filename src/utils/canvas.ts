@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Canvas, CanvasRenderingContext2D, Image, createCanvas, loadImage } from 'canvas';
 import { Client, User } from 'discord.js';
 import { BoardCase } from '../domain/types';
-import { resolveSeasonConfig } from '../domain/season-config';
+import { EVENT_SPACE_TYPE, resolveSeasonConfig } from '../domain/season-config';
 import { getActiveBoardCases, getActiveMode } from '../gamemodes/registry';
 import { BoundedCache, loadRemoteImage } from './remote-image';
 import {
@@ -313,10 +313,10 @@ export async function generateBoardImage(players: BoardPlayer[], plateau: BoardS
 const CASE_COLORS: Record<string, string> = {
   Bleue: '#3498db', Rouge: '#e74c3c', Chance: '#2ecc71', Verte: '#27ae60', Départ: '#27ae60', Malchance: '#9b59b6',
   Bowser: '#c0392b', 'Coup du Sort': '#f1c40f', Boo: '#ecf0f1', Boutique: '#e67e22', Duel: '#e84393',
-  'Événement': '#00cec9',
+  [EVENT_SPACE_TYPE]: '#00cec9',
 };
 /** Light spaces whose labels are drawn in black for contrast. */
-const DARK_TEXT_CASES = new Set(['Boo', 'Coup du Sort', 'Événement']);
+const DARK_TEXT_CASES = new Set(['Boo', 'Coup du Sort', EVENT_SPACE_TYPE]);
 const DEFAULT_CASE_COLOR = '#4F545C';
 
 /** Fill colour of a board space type (unknown types share a neutral grey). */
