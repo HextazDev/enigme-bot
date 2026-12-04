@@ -451,6 +451,7 @@ export interface AdminSeasonSchedule {
   mapId: string;
   /** `null` when the stored config is unreadable: the launch will fail with `INVALID_CONFIG`. */
   seasonConfig: SeasonConfig | null;
+  /** `null` while not announced (e.g. created while the Discord client was down): a later move re-announces it. */
   announcedAt: string | null;
   reminderSentAt: string | null;
   launchedAt: string | null;
@@ -476,7 +477,9 @@ export interface AdminSeasonSchedulePreview {
   currentSeasonEnd: string | null;
   overlapsCurrentSeason: boolean;
   enigmaStock: number;
-  /** `null` when `maxTours` was not given. */
+  /** Stock left once the running season has played its remaining turns (conservative upper bound of its needs). */
+  enigmaStockForSeason: number;
+  /** `enigmaStockForSeason < maxTours`; `null` when `maxTours` was not given. */
   stockShort: boolean | null;
 }
 

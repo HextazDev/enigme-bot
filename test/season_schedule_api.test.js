@@ -293,6 +293,70 @@ test('SCHED-15: GET schedule preview gives the first enigma, the overlap with th
   });
 });
 
+test('SCHED-15: the preview stock deducts the turns the running season still has to play, even without overlap', async () => {
+  await withServer(async call => {
+    // Turn 29/30: the running season ends on Friday, before the Saturday launch, but still consumes one enigma.
+    await Plateau.update({ tour: 29 }, { where: { id: 1 } });
+    for (let i = 0; i < 14; i++) {
+      await Enigme.create({ titre: `Stock+${i}`, type: 'texte', payload: { enonce: 'C', indices: ['a', 'b', 'c'], autoValidate: true }, reponse_principale: `SECRET_${i}`, synonymes_acceptes: [], statut: 'en_stock', auteur_id: 'test-mj' });
+    }
+    const res = await call(`/internal/admin/season/schedule/preview?startsAt=${STARTS_AT}&maxTours=15`);
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.overlapsCurrentSeason, false);
+    assert.equal(res.json.enigmaStock, 15);
+    assert.equal(res.json.enigmaStockForSeason, 14);
+    assert.equal(res.json.stockShort, true, '15 in stock, 1 still owed to the running season: 14 < 15');
+
+    await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });
+    const ended = await call(`/internal/admin/season/schedule/preview?startsAt=${STARTS_AT}&maxTours=15`);
+    assert.equal(ended.json.enigmaStockForSeason, 15);
+    assert.equal(ended.json.stockShort, false);
+  });
+});
+
+test('SCHED-15: an unreadable planning keeps season options on screen and refuses the preview with 409 PLANNING', async () => {
+  await withServer(async call => {
+    const created = await call('/internal/admin/season/schedule', { method: 'POST', body: scheduleBody() });
+    assert.equal(created.status, 201, created.text);
+    await sequelize.query("UPDATE plateau SET planning = '{\"enigma\":{\"days\":[]}}' WHERE id = 1");
+
+    const options = await call('/internal/admin/season/options');
+    assert.equal(options.status, 200, options.text);
+    assert.equal(options.json.season.active, true);
+    assert.equal(options.json.planningPreview.currentSeasonEnd, null);
+    assert.equal(options.json.schedule.id, created.json.schedule.id);
+    assert.equal(options.json.schedule.preview, null);
+
+    const preview = await call(`/internal/admin/season/schedule/preview?startsAt=${STARTS_AT}`);
+    assert.equal(preview.status, 409, preview.text);
+    assert.equal(preview.json.error, 'PLANNING');
+  });
+});
+
+test('SCHED-13: without a Discord client the MJ can still create, move and cancel a schedule (announcement skipped)', async () => {
+  await withServer(async call => {
+    const created = await call('/internal/admin/season/schedule', { method: 'POST', body: scheduleBody() });
+    assert.equal(created.status, 201, created.text);
+    await drainGameQueue(2000);
+    const afterCreate = await call('/internal/admin/season/options');
+    assert.equal(afterCreate.json.schedule.announcedAt, null, 'unpublished announcement claim released');
+
+    const moved = await call(`/internal/admin/season/schedule/${created.json.schedule.id}`, {
+      method: 'PUT',
+      body: { ...scheduleBody({ startsAt: '2026-12-06T10:00' }), updatedAt: afterCreate.json.schedule.updatedAt },
+    });
+    assert.equal(moved.status, 200, moved.text);
+    assert.equal(moved.json.schedule.startsAt, '2026-12-06T09:00:00.000Z');
+    // The released claim runs in the background under the global lock: let it finish (else the next call is BUSY).
+    await drainGameQueue(2000);
+
+    const cancelled = await call(`/internal/admin/season/schedule/${created.json.schedule.id}`, { method: 'DELETE' });
+    assert.equal(cancelled.status, 200, cancelled.text);
+    assert.equal(cancelled.json.schedule.status, 'annulee');
+    assert.equal(await SeasonSchedule.count({ where: { statut: 'programmee' } }), 0);
+  }, { client: null });
+});
+
 test('SCHED-05: the immediate back-office launch is refused with 409 SCHEDULE_PENDING while a schedule is pending', async () => {
   await withServer(async call => {
     await Plateau.update({ enigme_status: 'season_ended' }, { where: { id: 1 } });

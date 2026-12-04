@@ -114,7 +114,6 @@ export async function getPublicHealth(client: PublicApiClient | null | undefined
   };
 }
 
-/** Public read-only snapshot of the current season. Strictly excludes answers, synonyms, unpublished hints and hidden blocks. */
 /**
  * Next scheduled season for the public portal (#85). Strictly zero spoil: registry names and the preset id only, never
  * the detailed rules. A schedule the minute tick would fail (target retired, unreadable config) is not advertised.
@@ -132,6 +131,7 @@ export async function getPublicNextSeason() {
   };
 }
 
+/** Public read-only snapshot of the current season. Strictly excludes answers, synonyms, unpublished hints and hidden blocks. */
 export async function getPublicSeason(client: PublicApiClient | null | undefined, now: Date) {
   const [plateau, players, latestArchives, nextSeason] = await Promise.all([
     Plateau.findByPk(1),

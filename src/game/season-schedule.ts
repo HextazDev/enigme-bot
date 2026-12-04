@@ -26,8 +26,11 @@ function describeTarget(modeId: string, mapId: string): string {
   return `${mode.emoji} **${mode.name}** sur **${map?.name ?? mapId}**`;
 }
 
-/** Send to the board channel, failing loudly so that a claim can be released (unlike `announce`). */
-async function sendToBoard(client: ChannelHost, text: string): Promise<void> {
+/**
+ * Send to the board channel, failing loudly so that a claim can be released (unlike `announce`). A missing client
+ * (Discord gateway down) fails the same way: the schedule mutation stays committed, only its announcement is skipped.
+ */
+async function sendToBoard(client: ChannelHost | null | undefined, text: string): Promise<void> {
   const channel = await boardChannel(client);
   if (!channel) throw new Error('Salon du plateau indisponible');
   await channel.send(text);
@@ -42,7 +45,7 @@ function noticeText(notice: ScheduleNotice): string {
 }
 
 /** Publish a schedule notice after commit; a failed delivery releases the `announced_at` claim, never the schedule. */
-async function publishNotice(client: ChannelHost, notice: ScheduleNotice | null, awaitAnnounce: boolean): Promise<void> {
+async function publishNotice(client: ChannelHost | null | undefined, notice: ScheduleNotice | null, awaitAnnounce: boolean): Promise<void> {
   if (!notice) return;
   const present = async () => {
     try {
@@ -63,7 +66,7 @@ async function publishNotice(client: ChannelHost, notice: ScheduleNotice | null,
 interface AnnounceOptions { now?: Date; awaitAnnounce?: boolean }
 
 /** Create the pending schedule then announce it publicly (no role ping). */
-export async function scheduleSeasonAndAnnounce(client: ChannelHost, input: SeasonScheduleInput, actorId: string, options: AnnounceOptions = {}): Promise<ScheduleMutation> {
+export async function scheduleSeasonAndAnnounce(client: ChannelHost | null | undefined, input: SeasonScheduleInput, actorId: string, options: AnnounceOptions = {}): Promise<ScheduleMutation> {
   const mutation = await scheduleService.scheduleSeason(input, actorId, options.now ?? gameNow());
   console.log(`[ADMIN] Saison programmée (#${mutation.schedule.id}, ${input.modeId}/${input.variantId}/${input.mapId}, preset=${mutation.schedule.seasonConfig?.preset ?? '?'}) par ${actorId}.`);
   await publishNotice(client, mutation.notice, options.awaitAnnounce !== false);
@@ -72,7 +75,7 @@ export async function scheduleSeasonAndAnnounce(client: ChannelHost, input: Seas
 
 /** Update the pending schedule; a date or mode/map change publishes a correction, a rules-only change stays silent. */
 export async function updateScheduledSeasonAndAnnounce(
-  client: ChannelHost,
+  client: ChannelHost | null | undefined,
   id: number,
   input: SeasonScheduleInput,
   expectedUpdatedAt: Date | string,
@@ -86,7 +89,7 @@ export async function updateScheduledSeasonAndAnnounce(
 }
 
 /** Cancel the pending schedule; publicly announced only if it had been announced. */
-export async function cancelScheduledSeasonAndAnnounce(client: ChannelHost, id: number, actorId: string, options: AnnounceOptions = {}): Promise<ScheduleMutation> {
+export async function cancelScheduledSeasonAndAnnounce(client: ChannelHost | null | undefined, id: number, actorId: string, options: AnnounceOptions = {}): Promise<ScheduleMutation> {
   const mutation = await scheduleService.cancelScheduledSeason(id, actorId, options.now ?? gameNow());
   reminderRetries.delete(id);
   console.log(`[ADMIN] Programmation de saison #${id} annulée par ${actorId}.`);

@@ -80,6 +80,11 @@ interface SeasonContext {
   planning: GamePlanning | null;
   /** Theoretical end of the running season (warning only), `null` when inactive or not computable. */
   currentSeasonEnd: Date | null;
+  /**
+   * Turns the running season still has to play (`maxTours - tour`), each one possibly consuming a bank enigma before
+   * a scheduled season starts. Upper bound (a black market turn consumes none): `0` when inactive or unreadable.
+   */
+  remainingTours: number;
 }
 
 async function readSeasonContext(now: Date): Promise<SeasonContext> {
@@ -89,13 +94,20 @@ async function readSeasonContext(now: Date): Promise<SeasonContext> {
   ]);
   // An ended board must not block the next launch screen, whatever its stored config.
   if (!plateau || plateau.enigme_status === 'season_ended') {
-    return { active: false, tour: 0, maxTours: 0, planning, currentSeasonEnd: null };
+    return { active: false, tour: 0, maxTours: 0, planning, currentSeasonEnd: null, remainingTours: 0 };
   }
   const running = await activeSeasonConfig();
   const currentSeasonEnd = running && planning
     ? theoreticalSeasonEnd(now, plateau.tour, running.maxTours, planning, running.blackMarket)
     : null;
-  return { active: true, tour: plateau.tour, maxTours: running?.maxTours ?? null, planning, currentSeasonEnd };
+  return {
+    active: true,
+    tour: plateau.tour,
+    maxTours: running?.maxTours ?? null,
+    planning,
+    currentSeasonEnd,
+    remainingTours: running ? Math.max(0, running.maxTours - plateau.tour) : 0,
+  };
 }
 
 /** Back-office view of a schedule (#85): Discord ids of the authors are not needed by the UI. */
@@ -196,7 +208,11 @@ function requireString(value: unknown): string {
   return value;
 }
 
-/** `seasonConfig` field: a builtin preset id or a (full or partial) SeasonConfigInput object, validated by the service. */
+/**
+ * `seasonConfig` field: a builtin preset id or a plain object. The object is NOT validated here: the cast only matches
+ * the service signature, and `resolvePresetOrConfig` → `validateSeasonConfig` (strict whitelist and bounds) refuses
+ * anything else with `PARAMS` before the lock is taken.
+ */
 function parseSeasonConfigField(raw: unknown): SeasonConfigInput | BuiltinSeasonPresetId {
   if (typeof raw === 'string') {
     if (!isBuiltinPreset(raw)) paramsError();
@@ -262,11 +278,15 @@ function parseScheduleInput(body: Record<string, unknown>, allowed: ReadonlySet<
   };
 }
 
+/*
+ * Schedule mutations never require the Discord client: a missing client (gateway down) only skips the announcement,
+ * whose claim is released (`announcedAt: null` in the response), so the MJ can still create, move or cancel.
+ */
+
 export async function handleAdminScheduleCreate(actor: AdminActor, body: Record<string, unknown>, client: Client | null | undefined, now: Date) {
   assertMj(actor);
   const input = parseScheduleInput(body, SCHEDULE_KEYS);
-  const host = requireClient(client);
-  const { schedule } = await scheduleSeasonAndAnnounce(host, input, actor.discordId, { now, awaitAnnounce: false });
+  const { schedule } = await scheduleSeasonAndAnnounce(client, input, actor.discordId, { now, awaitAnnounce: false });
   return { schedule: serializeSchedule(schedule, await readPlanning()) };
 }
 
@@ -275,15 +295,13 @@ export async function handleAdminScheduleUpdate(actor: AdminActor, id: number, b
   const input = parseScheduleInput(body, SCHEDULE_UPDATE_KEYS);
   // A missing or malformed token is refused by the service (PARAMS), never bypassed.
   const updatedAt = typeof body.updatedAt === 'string' ? body.updatedAt : '';
-  const host = requireClient(client);
-  const { schedule } = await updateScheduledSeasonAndAnnounce(host, id, input, updatedAt, actor.discordId, { now, awaitAnnounce: false });
+  const { schedule } = await updateScheduledSeasonAndAnnounce(client, id, input, updatedAt, actor.discordId, { now, awaitAnnounce: false });
   return { schedule: serializeSchedule(schedule, await readPlanning()) };
 }
 
 export async function handleAdminScheduleCancel(actor: AdminActor, id: number, client: Client | null | undefined, now: Date) {
   assertMj(actor);
-  const host = requireClient(client);
-  const { schedule } = await cancelScheduledSeasonAndAnnounce(host, id, actor.discordId, { now, awaitAnnounce: false });
+  const { schedule } = await cancelScheduledSeasonAndAnnounce(client, id, actor.discordId, { now, awaitAnnounce: false });
   return { schedule: serializeSchedule(schedule, null) };
 }
 
@@ -320,6 +338,8 @@ export async function handleAdminSchedulePreview(actor: AdminActor, query: URLSe
     // An active season whose end cannot be computed is reported as overlapping (conservative warning).
     overlapsCurrentSeason: context.active && (context.currentSeasonEnd === null || context.currentSeasonEnd > startsAt),
     enigmaStock,
-    stockShort: maxTours === null ? null : enigmaStock < maxTours,
+    // Bank enigmas left once the running season has played its remaining turns (conservative, never negative).
+    enigmaStockForSeason: Math.max(0, enigmaStock - context.remainingTours),
+    stockShort: maxTours === null ? null : enigmaStock - context.remainingTours < maxTours,
   };
 }
