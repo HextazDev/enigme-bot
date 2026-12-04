@@ -1,9 +1,6 @@
-import { Op } from 'sequelize';
-import { Enigme, EnigmaAttempt, Joueur, MagicLinkToken, Plateau, sequelize } from '../db/models';
-import { isMarioBonusDie, marioBonusDieLabel } from '../domain/dice';
-import { BonusDieTier, resolvePlanning, rewardBracket as scheduleRewardBracket } from '../domain/schedule';
-import { resolveSeasonConfig } from '../domain/season-config';
-import { GameRuleError, JsonObject, MarioBonusDie } from '../domain/types';
+import { Enigme, EnigmaAttempt, Joueur, Plateau, sequelize } from '../db/models';
+import { resolvePlanning } from '../domain/schedule';
+import { GameRuleError, JsonObject } from '../domain/types';
 import {
   MotusEnigmaPayload,
   MotusLetterStatus,
@@ -15,7 +12,6 @@ import {
 import { withGameLock } from '../game/transaction';
 import { gameNow } from '../utils/clock';
 import { parisTodayAt } from '../utils/time';
-import { diceLabel } from './enigma';
 import {
   CreatedMagicLink,
   MagicLinkError,
@@ -23,12 +19,20 @@ import {
   createMagicLinkTokenInTransaction,
   revokeMagicLinksInTransaction,
 } from './magic-link';
+import {
+  WebPlayerMeta,
+  bonusDieLabelFor,
+  consumePlayToken,
+  creditParticipation,
+  creditWebEnigmaWin,
+  currentBracketInfo,
+  formatEnigmaTargetId,
+  lockPlayToken,
+  parseEnigmaTargetId,
+} from './web-enigma';
 import config = require('../config');
 
-export interface MotusPlayerMeta {
-  username: string;
-  avatarUrl: string | null;
-}
+export type MotusPlayerMeta = WebPlayerMeta;
 
 export interface MotusEvaluatedAttempt extends JsonObject {
   word: string;
@@ -86,30 +90,12 @@ export type MotusMagicLinkIssueResult =
       closeHour: number;
     };
 
-function marioBonusDieFromTier(tier: BonusDieTier): MarioBonusDie | null {
-  return tier === 'chocolat' ? null : tier;
-}
-
 export function formatMotusTargetId(enigmaId: number): string {
-  return `enigma-${enigmaId}`;
+  return formatEnigmaTargetId(enigmaId);
 }
 
 export function parseMotusTargetId(targetId: string): number {
-  const match = /^(?:enigma-)?(\d+)$/.exec(targetId.trim());
-  if (!match) {
-    throw new MagicLinkError('INVALID', 401, 'Cible Motus invalide.', 'motus');
-  }
-  const id = Number(match[1]);
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    throw new MagicLinkError('INVALID', 401, 'Cible Motus invalide.', 'motus');
-  }
-  return id;
-}
-
-function buildBonusDieLabel(gameMode: string, bonusDie: string | null): string | null {
-  if (!bonusDie) return null;
-  if (gameMode === 'ile_defis') return diceLabel(bonusDie);
-  return isMarioBonusDie(bonusDie) ? marioBonusDieLabel(bonusDie) : null;
+  return parseEnigmaTargetId(targetId, 'motus', 'Motus');
 }
 
 function buildMotusState(params: {
@@ -127,13 +113,7 @@ function buildMotusState(params: {
     throw new GameRuleError('MOTUS_SECRET', 'Mot secret Motus invalide en base.');
   }
   const planning = resolvePlanning(plateau);
-  const seasonConfig = resolveSeasonConfig(plateau);
-  const ile = plateau.game_mode === 'ile_defis';
-  const bonusDiceEnabled = ile || seasonConfig.events.enigmaBonusDice;
-  const currentBracket = scheduleRewardBracket(now, planning);
-  const currentBracketBonusDie = ile
-    ? currentBracket.bonusDie
-    : (seasonConfig.events.enigmaBonusDice ? marioBonusDieFromTier(currentBracket.bonusDie) : null);
+  const bracket = currentBracketInfo(plateau, now);
 
   const rawAttempts = attemptRow?.attempts ?? [];
   const evaluated: MotusEvaluatedAttempt[] = rawAttempts.map(word => {
@@ -166,7 +146,7 @@ function buildMotusState(params: {
     completed,
     rewardPieces,
     bonusDie,
-    bonusDieLabel: buildBonusDieLabel(plateau.game_mode, bonusDie),
+    bonusDieLabel: bonusDieLabelFor(plateau.game_mode, bonusDie),
     winnerRank,
     completedAt: attemptRow?.completed_at ? new Date(attemptRow.completed_at).toISOString() : null,
     // Anti-cheat: secret word is NEVER sent while the game is still active & incomplete.
@@ -174,9 +154,9 @@ function buildMotusState(params: {
     expiresAt: session.expiresAt,
     closeHour: planning.enigma.closeHour,
     gameMode: plateau.game_mode,
-    bonusDiceEnabled,
-    currentBracketTranche: currentBracket.tranche,
-    currentBracketBonusDie,
+    bonusDiceEnabled: bracket.bonusDiceEnabled,
+    currentBracketTranche: bracket.tranche,
+    currentBracketBonusDie: bracket.bonusDie,
     serverTime: now.toISOString(),
     player: {
       discordId: session.discordId,
@@ -229,20 +209,7 @@ export async function submitMotusGuess(
   const enigmaId = parseMotusTargetId(session.targetId);
 
   return withGameLock(session.discordId, () => sequelize.transaction(async transaction => {
-    // Re-verify the magic-link token atomically inside the lock & transaction
-    const tokenRow = await MagicLinkToken.findByPk(session.id, { transaction });
-    if (!tokenRow) {
-      throw new MagicLinkError('INVALID', 401, 'Lien de jeu introuvable ou invalide.', 'motus');
-    }
-    if (tokenRow.revoked_at !== null) {
-      throw new MagicLinkError('REVOKED', 410, 'Ce lien personnel a été clôturé.', 'motus');
-    }
-    if (tokenRow.used_at !== null) {
-      throw new MagicLinkError('USED', 410, 'Ce lien personnel a déjà été utilisé pour cette partie.', 'motus');
-    }
-    if (new Date(tokenRow.expires_at).getTime() <= now.getTime()) {
-      throw new MagicLinkError('EXPIRED', 410, 'Ce lien personnel a expiré.', 'motus');
-    }
+    const tokenRow = await lockPlayToken(session, now, transaction);
 
     const plateau = await Plateau.findByPk(1, { transaction });
     if (!plateau || plateau.enigme_status === 'season_ended') {
@@ -289,51 +256,15 @@ export async function submitMotusGuess(
     const solved = evaluation.solved;
     const completed = solved || nextAttempts.length >= payload.maxAttempts;
 
-    const planning = resolvePlanning(plateau);
-    const seasonConfig = resolveSeasonConfig(plateau);
-    const ile = plateau.game_mode === 'ile_defis';
-
     let rewardPieces = 0;
     let bonusDie: string | null = null;
 
     if (completed) {
       const rawReward = resolveMotusReward(payload, solved, nextAttempts.length);
       if (solved) {
-        const bracket = scheduleRewardBracket(now, planning);
-        if (ile) {
-          bonusDie = bracket.bonusDie;
-          joueur.mode_data = { ...joueur.mode_data, bonus_de: bonusDie };
-        } else {
-          rewardPieces = rawReward;
-          joueur.pieces += rewardPieces;
-          if (seasonConfig.events.enigmaBonusDice) {
-            const marioDie = marioBonusDieFromTier(bracket.bonusDie);
-            if (marioDie) {
-              bonusDie = marioDie;
-              joueur.de_bonus_enigme = marioDie;
-            }
-          }
-        }
-        joueur.a_trouve_enigme = true;
-        joueur.stat_enigmes_trouvees += 1;
-        await joueur.save({ transaction });
-
-        if (!plateau.enigme_gagnants.some(g => g.discord_id === session.discordId)) {
-          const winner: JsonObject = ile
-            ? { discord_id: session.discordId, pieces: 0, tranche: bracket.tranche, bonus_de: bonusDie }
-            : {
-                discord_id: session.discordId,
-                pieces: rewardPieces,
-                tranche: bracket.tranche,
-                ...(bonusDie ? { bonus_de: bonusDie } : {}),
-              };
-          plateau.enigme_gagnants = [...plateau.enigme_gagnants, winner];
-          await plateau.save({ transaction });
-        }
-      } else if (!ile && rawReward > 0) {
-        rewardPieces = rawReward;
-        joueur.pieces += rewardPieces;
-        await joueur.save({ transaction });
+        ({ rewardPieces, bonusDie } = await creditWebEnigmaWin({ plateau, joueur, reward: rawReward, now, transaction }));
+      } else {
+        rewardPieces = await creditParticipation(plateau, joueur, rawReward, transaction);
       }
     }
 
@@ -360,22 +291,7 @@ export async function submitMotusGuess(
     }
 
     if (completed) {
-      tokenRow.used_at = now;
-      await tokenRow.save({ transaction });
-      // Revoke any other lingering tokens for this player & Motus target
-      await MagicLinkToken.update(
-        { revoked_at: now },
-        {
-          where: {
-            id: { [Op.ne]: tokenRow.id },
-            discord_id: session.discordId,
-            scope: 'motus',
-            target_id: session.targetId,
-            revoked_at: { [Op.is]: null },
-          },
-          transaction,
-        },
-      );
+      await consumePlayToken(tokenRow, now, transaction);
     }
 
     return buildMotusState({ session, plateau, enigme, payload, attemptRow, now, playerMeta });

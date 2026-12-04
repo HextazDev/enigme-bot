@@ -18,6 +18,14 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Magic-link API (blind test clips included): the token sits in the URL, never leak or cache it.
+        source: '/api/play/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
         source: '/play/:path*',
         headers: [
           { key: 'Referrer-Policy', value: 'no-referrer' },

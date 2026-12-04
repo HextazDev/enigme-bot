@@ -184,14 +184,14 @@ function texteMediaPlan(payload: TexteEnigmaPayload, stage: EnigmaMediaStage): E
 function texteMediaReferences(payload: TexteEnigmaPayload): EnigmaMediaReference[] {
   const media = texteMedia(payload);
   if (!media) return [];
-  if (media.layout === 'image') return [{ id: media.imageId, requiresDecoding: false }];
+  if (media.layout === 'image') return [{ id: media.imageId, requiresDecoding: false, kind: 'image' }];
   if (media.layout === 'silhouette') {
     return [
-      { id: media.silhouetteId, requiresDecoding: false },
-      { id: media.originalId, requiresDecoding: false },
+      { id: media.silhouetteId, requiresDecoding: false, kind: 'image' },
+      { id: media.originalId, requiresDecoding: false, kind: 'image' },
     ];
   }
-  return media.imageIds.map(id => ({ id, requiresDecoding: true }));
+  return media.imageIds.map(id => ({ id, requiresDecoding: true, kind: 'image' }));
 }
 
 function publishTexte(ctx: EnigmaPublishContext<TexteEnigmaPayload>): string {

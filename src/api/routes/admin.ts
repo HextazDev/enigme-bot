@@ -426,11 +426,11 @@ export async function handleAdminUpdateEnigma(actor: AdminActor, id: number, bod
   }, actor);
 }
 
-/** Upload an enigma image (MJ or Concepteur). Returns only the opaque id, never a path. */
+/** Upload an enigma image or blind test clip (MJ or Concepteur). Returns only the opaque id, never a path. */
 export async function handleAdminUploadMedia(actor: AdminActor, data: Buffer) {
   assertStaff(actor);
-  const stored = await mediaService.storeImage(data, actor.discordId);
-  return { id: stored.id, mime: stored.mime, size: stored.size };
+  const stored = await mediaService.storeUploadedMedia(data, actor.discordId);
+  return { id: stored.id, mime: stored.mime, size: stored.size, durationMs: stored.durationMs };
 }
 
 /**

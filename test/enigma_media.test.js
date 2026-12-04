@@ -217,18 +217,18 @@ test('MEDIA-03: mediaPlan reveals one more grid image per hint, and nothing past
   for (const stage of ['hint1', 'hint2', 'hint3']) assert.equal(texteFormat.mediaPlan(flat, stage), null);
 });
 
-test('MEDIA-04: mediaReferences flags grid images as requiring server-side decoding', () => {
+test('MEDIA-04: mediaReferences flags grid images as requiring server-side decoding and expects images', () => {
   const silhouette = texteFormat.validatePayload(basePayload({
     media: { layout: 'silhouette', silhouetteId: ID_A, originalId: ID_B, revealOriginalAtClose: true },
   }));
   assert.deepEqual(texteFormat.mediaReferences(silhouette), [
-    { id: ID_A, requiresDecoding: false },
-    { id: ID_B, requiresDecoding: false },
+    { id: ID_A, requiresDecoding: false, kind: 'image' },
+    { id: ID_B, requiresDecoding: false, kind: 'image' },
   ]);
   const quatre = texteFormat.validatePayload(basePayload({ media: { layout: 'quatre', imageIds: [ID_A, ID_B], progressive: true } }));
   assert.deepEqual(texteFormat.mediaReferences(quatre), [
-    { id: ID_A, requiresDecoding: true },
-    { id: ID_B, requiresDecoding: true },
+    { id: ID_A, requiresDecoding: true, kind: 'image' },
+    { id: ID_B, requiresDecoding: true, kind: 'image' },
   ]);
 });
 

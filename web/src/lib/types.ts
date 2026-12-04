@@ -696,3 +696,51 @@ export interface MotusPlayState {
     avatarUrl: string | null;
   };
 }
+
+export interface BlindTestStageState {
+  stage: number;
+  durationSeconds: number;
+  reward: number;
+  unlocked: boolean;
+  guess: string | null;
+  skipped: boolean;
+  correct: boolean;
+}
+
+/** Blind test play state (#51): the answer is null until the player's game is over, clips are fetched by stage. */
+export interface BlindTestPlayState {
+  enigmaId: number;
+  titre: string;
+  stages: BlindTestStageState[];
+  currentStage: number | null;
+  solved: boolean;
+  solvedStage: number | null;
+  completed: boolean;
+  rewardPieces: number;
+  participationReward: number;
+  bonusDie: string | null;
+  bonusDieLabel: string | null;
+  winnerRank: number | null;
+  answer: string | null;
+  expiresAt: string;
+  closeHour: number;
+  gameMode: string;
+  bonusDiceEnabled: boolean;
+  currentBracketTranche: string;
+  currentBracketBonusDie: string | null;
+  serverTime: string;
+  player: { discordId: string; username: string; avatarUrl: string | null };
+}
+
+/** Runtime guard for the bot's blind test play state. */
+export function isBlindTestPlayState(value: unknown): value is BlindTestPlayState {
+  if (!isRecord(value)) return false;
+  if (typeof value.enigmaId !== 'number' || typeof value.completed !== 'boolean' || typeof value.solved !== 'boolean') return false;
+  if (value.currentStage !== null && typeof value.currentStage !== 'number') return false;
+  if (!Array.isArray(value.stages) || value.stages.length === 0) return false;
+  return value.stages.every(s => isRecord(s)
+    && typeof s.stage === 'number'
+    && typeof s.durationSeconds === 'number'
+    && typeof s.reward === 'number'
+    && typeof s.unlocked === 'boolean');
+}

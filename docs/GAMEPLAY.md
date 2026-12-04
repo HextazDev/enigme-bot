@@ -47,6 +47,17 @@ Une énigme Texte peut joindre **un** média, préparé depuis le back-office (b
 - Les cases masquées sont des aplats numérotés (aucun flou de l'image cachée) ; les fichiers joints portent des noms neutres (`enigme.png`, `grille-indice-2.png`, `reponse.png`).
 - Formats : PNG, JPEG ou WebP (5 Mo max par défaut, `MEDIA_MAX_IMAGE_BYTES`) ; les PNG/JPEG sont limités à 24 MP en entrée, réduits à 2048 px sur leur plus grand côté et tout fichier nettoyé de plus de 8 Mo est refusé (limite des pièces jointes Discord) ; la grille « 4 images » accepte PNG et JPEG uniquement (elle est dessinée par le bot).
 
+### Blind Test (WebApp, #51)
+
+L'énigme du jour peut être un **Blind Test** : le message de 17h affiche le barème et un bouton **« 🎵 Jouer au Blind Test »** qui envoie au joueur son lien magique personnel (éphémère). `/deviner` est désactivé.
+
+- Trois paliers, préparés par le MJ ou un Concepteur dans le back-office (un extrait par palier, pré-écoute sur place) : **1 s → 10 pièces, 3 s → 7 pièces, 5 s → 4 pièces** par défaut (durées et barème réglables par énigme).
+- **Une réponse par palier** : une réponse fausse ou « Je sèche » débloque l'extrait suivant. L'extrait d'un palier non débloqué est refusé par le serveur.
+- Réponse validée automatiquement : accents, majuscules, ponctuation et article initial ignorés, synonymes acceptés, et quelques fautes de frappe tolérées (aucune sous 5 lettres, 1 jusqu'à 9, 2 au-delà).
+- Trouver crédite les pièces du palier (et le dé bonus de la tranche horaire si `events.enigmaBonusDice`) ; sur l'Île, seul le dé de la tranche est gagné. Une **participation** (0 par défaut) est versée à qui finit sans trouver, ou est encore en cours à 21h, à condition d'avoir tenté au moins une réponse.
+- 21h : la réponse et les gagnants groupés par palier sont annoncés ; les réponses proposées ne sont jamais publiées.
+- Formats acceptés : **MP3 ou WAV** (10 Mo max par défaut, `MEDIA_MAX_AUDIO_BYTES`). Les tags (titre, artiste) sont retirés à l'envoi ; un OGG doit être converti en MP3.
+
 ---
 
 ## 🎲 Mario Party

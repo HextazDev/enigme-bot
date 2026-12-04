@@ -80,10 +80,18 @@ export type EnigmaMediaPlan =
   | { kind: 'files'; images: readonly { id: string; name: string }[] }
   | { kind: 'grid'; imageIds: readonly string[]; revealed: number; name: string };
 
-/** A media file referenced by a payload; `requiresDecoding` = the bot must decode it server-side (grid). */
+/**
+ * A media file referenced by a payload: `kind` is the media kind the format expects (an image layout
+ * never accepts an audio clip), `requiresDecoding` = the bot must decode it server-side (grid).
+ */
 export interface EnigmaMediaReference {
   id: string;
+  kind: 'image' | 'audio';
   requiresDecoding: boolean;
+  /** Audio only: longest length allowed for this clip (blind test stage), checked against `duration_ms`. */
+  maxDurationSeconds?: number;
+  /** Where the media sits, for error messages (e.g. "palier 2"). */
+  label?: string;
 }
 
 export interface EnigmaFormat<TPayload extends JsonObject = JsonObject> {

@@ -83,17 +83,20 @@ async function botRequest<T>(
     }
   }
 
-  if (!response.ok) {
-    const code = typeof parsed?.error === 'string' ? parsed.error : `HTTP_${response.status}`;
-    const message = typeof parsed?.message === 'string' ? parsed.message : 'Erreur de communication avec le bot.';
-    const scope =
-      parsed?.scope === 'motus' || parsed?.scope === 'quiz_duel' || parsed?.scope === 'blind_test'
-        ? parsed.scope
-        : undefined;
-    throw new BotApiError(response.status, code, message, scope);
-  }
+  if (!response.ok) throw botApiErrorFrom(response.status, parsed, 'Erreur de communication avec le bot.');
 
   return parsed as T;
+}
+
+/** BotApiError from the bot's JSON error body (`error`, `message`, `scope`), with a fallback message. */
+function botApiErrorFrom(status: number, parsed: Record<string, unknown> | null, fallbackMessage: string): BotApiError {
+  const code = typeof parsed?.error === 'string' ? parsed.error : `HTTP_${status}`;
+  const message = typeof parsed?.message === 'string' ? parsed.message : fallbackMessage;
+  const scope =
+    parsed?.scope === 'motus' || parsed?.scope === 'quiz_duel' || parsed?.scope === 'blind_test'
+      ? parsed.scope
+      : undefined;
+  return new BotApiError(status, code, message, scope);
 }
 
 export async function fetchPublicSeason(): Promise<PublicSeasonResponse> {
@@ -376,6 +379,43 @@ export async function deleteAdminQuizQuestion(
 
 export async function fetchPlaySession(token: string): Promise<PlaySessionResponse> {
   return botRequest<PlaySessionResponse>(`/internal/play/${encodeURIComponent(token)}`);
+}
+
+/**
+ * Clip of a blind test stage behind a magic link, as a stream (never buffered here: AUD-PERF-01).
+ * The bot verifies the token, the per-link rate limit (429) and the stage gate (403 STAGE_LOCKED);
+ * its JSON error is propagated as a BotApiError. Headers must arrive within the usual 8 s; the body
+ * then has 60 s to flow through to the player before the transfer is cut.
+ */
+export async function fetchBlindTestAudioStream(
+  token: string,
+  stage: number,
+): Promise<{ contentType: string; contentLength: string | null; body: ReadableStream<Uint8Array> }> {
+  const { baseUrl, secret } = getBotConfig();
+  const headersDeadline = new AbortController();
+  const headersTimer = setTimeout(() => headersDeadline.abort(), 8000);
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/internal/play/${encodeURIComponent(token)}/blind-test/audio/${stage}`, {
+      headers: { Authorization: `Bearer ${secret}` },
+      cache: 'no-store',
+      signal: AbortSignal.any([headersDeadline.signal, AbortSignal.timeout(60_000)]),
+    });
+  } catch {
+    throw new BotOfflineError();
+  } finally {
+    clearTimeout(headersTimer);
+  }
+  if (!response.ok) {
+    const parsed = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    throw botApiErrorFrom(response.status, parsed, 'Extrait indisponible.');
+  }
+  if (!response.body) throw new BotApiError(502, 'MEDIA_UNAVAILABLE', 'Extrait indisponible.');
+  return {
+    contentType: response.headers.get('content-type') || 'application/octet-stream',
+    contentLength: response.headers.get('content-length'),
+    body: response.body,
+  };
 }
 
 export async function postPlayAction(token: string, body: unknown) {

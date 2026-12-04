@@ -41,6 +41,10 @@ const config = {
     mediaMaxImageBytes: process.env.MEDIA_MAX_IMAGE_BYTES?.trim()
       ? Number(process.env.MEDIA_MAX_IMAGE_BYTES.trim())
       : 5 * 1024 * 1024,
+    // Max size of an uploaded blind test clip (bytes, default 10 MB).
+    mediaMaxAudioBytes: process.env.MEDIA_MAX_AUDIO_BYTES?.trim()
+      ? Number(process.env.MEDIA_MAX_AUDIO_BYTES.trim())
+      : 10 * 1024 * 1024,
 };
 
 function validateConfig(): void {
@@ -65,6 +69,9 @@ function validateConfig(): void {
   }
   if (!Number.isSafeInteger(config.mediaMaxImageBytes) || config.mediaMaxImageBytes <= 0) {
     throw new Error('Configuration invalide : MEDIA_MAX_IMAGE_BYTES doit être un entier > 0');
+  }
+  if (!Number.isSafeInteger(config.mediaMaxAudioBytes) || config.mediaMaxAudioBytes <= 0) {
+    throw new Error('Configuration invalide : MEDIA_MAX_AUDIO_BYTES doit être un entier > 0');
   }
   if (config.webPublicUrl) {
     try {

@@ -1,4 +1,6 @@
 import { IncomingMessage, ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { GameRuleError } from '../domain/types';
 import { GameBusyError } from '../game/transaction';
 import { MagicLinkError } from '../services/magic-link';
@@ -81,9 +83,16 @@ export function sendJson(res: ServerResponse, statusCode: number, payload: unkno
   res.end(body);
 }
 
-export function sendBinary(res: ServerResponse, statusCode: number, contentType: string, data: Buffer): void {
+export function sendBinary(
+  res: ServerResponse,
+  statusCode: number,
+  contentType: string,
+  data: Buffer,
+  extraHeaders: Record<string, string> = {},
+): void {
   if (res.headersSent || res.writableEnded) return;
   res.writeHead(statusCode, {
+    ...extraHeaders,
     'Content-Type': contentType,
     'Content-Length': String(data.length),
     'Cache-Control': 'no-store',
@@ -92,10 +101,44 @@ export function sendBinary(res: ServerResponse, statusCode: number, contentType:
   res.end(data);
 }
 
+/**
+ * Stream a binary body of known length (blind test clips): memory stays bounded whatever the file size.
+ * Resolves once the body is sent or the transfer stopped; a client that hangs up is not an error, and a
+ * failure after the headers can only cut the connection (the length announced no longer holds).
+ */
+export async function sendStream(
+  res: ServerResponse,
+  statusCode: number,
+  contentType: string,
+  size: number,
+  stream: Readable,
+  extraHeaders: Record<string, string> = {},
+): Promise<void> {
+  if (res.headersSent || res.writableEnded) {
+    stream.destroy();
+    return;
+  }
+  res.writeHead(statusCode, {
+    ...extraHeaders,
+    'Content-Type': contentType,
+    'Content-Length': String(size),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  try {
+    await pipeline(stream, res);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+      console.warn('[WARN] API interne : envoi du flux interrompu :', error);
+    }
+    res.destroy();
+  }
+}
+
 function statusForGameRule(code: string): number {
   if (code === 'NOT_FOUND' || code === 'PLAYER_MISSING' || code === 'NO_BOARD') return 404;
   if (code === 'ACTIVE' || code === 'BETS_OPEN' || code === 'SEASON_ACTIVE' || code === 'CLOSED' || code === 'ALREADY' || code === 'IN_USE') return 409;
-  if (code === 'FORBIDDEN' || code === 'DEV_ONLY') return 403;
+  if (code === 'FORBIDDEN' || code === 'DEV_ONLY' || code === 'STAGE_LOCKED') return 403;
   if (code === 'MEDIA_TOO_LARGE') return 413;
   if (code === 'MEDIA_TYPE') return 415;
   return 400;

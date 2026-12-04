@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 const MEDIA_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-/** Back-office preview of an enigma image (secret silhouette originals included): never cached. */
+/** Back-office preview of an enigma image or blind test clip (secret silhouette originals included): never cached. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession();
   if (!session || (session.role !== 'mj' && session.role !== 'concepteur')) {

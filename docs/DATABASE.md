@@ -163,16 +163,17 @@ Les valeurs par défaut ci-dessous sont celles des modèles/baseline actuels. L�
 
 ### `enigma_media` (migration 016, #66)
 
-Registre des fichiers joints aux énigmes (images ; mutualisable avec l'audio de #51). Le fichier est stocké hors base sous `DATA_DIR/uploads/images/<id>.<ext>` ; `enigmes.payload.media` ne contient que l'identifiant opaque.
+Registre des fichiers joints aux énigmes (images #66, extraits audio du Blind Test #51). Le fichier est stocké hors base sous `DATA_DIR/uploads/images/<id>.<ext>` ou `DATA_DIR/uploads/audio/<id>.<ext>` ; le payload de l'énigme (`media`, `clips`) ne contient que l'identifiant opaque.
 
 | Colonne | Type | Défaut / contrainte |
 |---|---|---|
 | `id` | STRING(36) | PK, UUID v4 minuscule (`crypto.randomUUID()`) |
-| `kind` | STRING | NOT NULL (`image`) |
-| `mime` | STRING | NOT NULL (`image/png`, `image/jpeg`, `image/webp`, déterminé par magic bytes) |
+| `kind` | STRING | NOT NULL (`image`, `audio` ; cohérent avec `mime`, aucune migration : colonne texte) |
+| `mime` | STRING | NOT NULL (`image/png`, `image/jpeg`, `image/webp`, `audio/mpeg`, `audio/wav`, déterminé par magic bytes) |
 | `size` | INTEGER | NOT NULL, ≥ 1 (octets après nettoyage des métadonnées) |
 | `uploaded_by` | STRING | NOT NULL, Discord ID de l'envoyeur (index `enigma_media_uploaded_by`, contrôle Concepteur) |
 | `created_at` | DATE | NOT NULL, défaut maintenant |
+| `duration_ms` | INTEGER | NULL (migration 018) : durée réelle mesurée d'un extrait audio (trames MPEG / taille `data` WAV) ; toujours NULL pour une image ; NULL pour un extrait envoyé avant 018, mesuré et rempli au premier enregistrement d'énigme qui le référence |
 
 ### `board_duels` (migration 017, #74)
 
@@ -280,6 +281,7 @@ Réassigner les tableaux/objets JSON lors des modifications ou signaler explicit
 - `012-magic-link-tokens` à `015-enigma-attempts` : liens magiques, Grand Quiz et essais d'énigmes web (voir `src/db/migrations.ts`).
 - `016-enigma-media` : crée la table `enigma_media` (registre des images d'énigmes, #66).
 - `017-board-duels` : crée la table `board_duels` (duels 1v1 du plateau, index `board_duels_status` et `board_duels_tour`, #74).
+- `018-enigma-media-duration` : ajoute `enigma_media.duration_ms` (durée réelle des extraits du Blind Test, contrôlée contre la durée de leur palier, #51).
 - `schema_migrations` : mémorise les migrations validées dans la même transaction que les opérations de schéma. Une version de schéma inconnue est refusée.
 
 Avant une évolution, tester une base neuve **et** une copie du schéma précédent. Voir [OPERATIONS.md](OPERATIONS.md).
