@@ -156,7 +156,8 @@ Le MJ peut programmer la prochaine saison (mode, map, variante, règles complèt
 * **À l'heure dite** : la saison démarre seule, avec le même reset et la même annonce qu'un `/admin start`. Elle reste au tour 0 jusqu'à la prochaine publication d'énigme.
 * **Saison encore en cours à l'heure dite** : rien n'est lancé ni arrêté. La programmation passe en échec, le MJ est alerté et les joueurs voient « lancement reporté ».
 * **Bot hors ligne à l'heure dite** : lancement au redémarrage si le retard est d'au plus 6 h, sinon échec et alerte MJ.
-* Tant qu'une saison est programmée, `/admin start` est refusé : la modifier ou l'annuler depuis le back-office.
+* Tant qu'une saison est programmée, `/admin start` et le lancement immédiat du back-office sont refusés : la modifier ou l'annuler depuis le back-office.
+* **Portail public** : la date, le mode, la map et le nom du preset (ou « Règles personnalisées ») de la prochaine saison sont visibles, jamais le détail des règles.
 
 ### Fin de saison (tour 30 ou `/admin stop`)
 

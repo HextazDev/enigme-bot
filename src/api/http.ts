@@ -137,7 +137,8 @@ export async function sendStream(
 
 function statusForGameRule(code: string): number {
   if (code === 'NOT_FOUND' || code === 'PLAYER_MISSING' || code === 'NO_BOARD') return 404;
-  if (code === 'ACTIVE' || code === 'BETS_OPEN' || code === 'SEASON_ACTIVE' || code === 'CLOSED' || code === 'ALREADY' || code === 'IN_USE') return 409;
+  if (code === 'ACTIVE' || code === 'BETS_OPEN' || code === 'SEASON_ACTIVE' || code === 'CLOSED' || code === 'ALREADY' || code === 'IN_USE'
+    || code === 'SCHEDULE_EXISTS' || code === 'SCHEDULE_STALE' || code === 'SCHEDULE_PENDING') return 409;
   if (code === 'FORBIDDEN' || code === 'DEV_ONLY' || code === 'STAGE_LOCKED') return 403;
   if (code === 'MEDIA_TOO_LARGE') return 413;
   if (code === 'MEDIA_TYPE') return 415;

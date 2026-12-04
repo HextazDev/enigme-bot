@@ -25,7 +25,16 @@ import {
   handleAdminUpdateEnigma,
   handleAdminUpdateQuizQuestion,
 } from './routes/admin';
-import { handleAdminSeasonMapImage, handleAdminSeasonOptions, handleAdminSeasonStart } from './routes/admin-season';
+import {
+  handleAdminScheduleAcknowledge,
+  handleAdminScheduleCancel,
+  handleAdminScheduleCreate,
+  handleAdminSchedulePreview,
+  handleAdminScheduleUpdate,
+  handleAdminSeasonMapImage,
+  handleAdminSeasonOptions,
+  handleAdminSeasonStart,
+} from './routes/admin-season';
 import { handleCreateMagicToken, handleGetPlaySession, handlePostPlayAction } from './routes/play';
 import './routes/play-quiz';
 import { ensureMotusPlayHandlerRegistered, handleGetMotusSession, handlePostMotusGuess } from './routes/play-motus';
@@ -255,13 +264,44 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
       }
       if (pathname === '/internal/admin/season/options' && method === 'GET') {
         const actor = await resolveAdminActor(req, client);
-        sendJson(res, 200, await handleAdminSeasonOptions(actor));
+        sendJson(res, 200, await handleAdminSeasonOptions(actor, currentNow));
         return;
       }
       if (pathname === '/internal/admin/season/start' && method === 'POST') {
         const actor = await resolveAdminActor(req, client);
         const body = await readJsonBody(req);
         sendJson(res, 200, await handleAdminSeasonStart(actor, body, client, currentNow));
+        return;
+      }
+      if (pathname === '/internal/admin/season/schedule' && method === 'POST') {
+        const actor = await resolveAdminActor(req, client);
+        const body = await readJsonBody(req);
+        sendJson(res, 201, await handleAdminScheduleCreate(actor, body, client, currentNow));
+        return;
+      }
+      if (pathname === '/internal/admin/season/schedule/preview' && method === 'GET') {
+        const actor = await resolveAdminActor(req, client);
+        sendJson(res, 200, await handleAdminSchedulePreview(actor, parsed.searchParams, currentNow));
+        return;
+      }
+      const scheduleAckMatch = /^\/internal\/admin\/season\/schedule\/([^/]+)\/ack$/.exec(pathname);
+      if (scheduleAckMatch && method === 'POST') {
+        const actor = await resolveAdminActor(req, client);
+        const id = parsePositiveInt(decodeSegment(scheduleAckMatch[1]!), 'Identifiant de programmation');
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await handleAdminScheduleAcknowledge(actor, id, body, currentNow));
+        return;
+      }
+      const scheduleIdMatch = /^\/internal\/admin\/season\/schedule\/([^/]+)$/.exec(pathname);
+      if (scheduleIdMatch && (method === 'PUT' || method === 'DELETE')) {
+        const actor = await resolveAdminActor(req, client);
+        const id = parsePositiveInt(decodeSegment(scheduleIdMatch[1]!), 'Identifiant de programmation');
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          sendJson(res, 200, await handleAdminScheduleUpdate(actor, id, body, client, currentNow));
+        } else {
+          sendJson(res, 200, await handleAdminScheduleCancel(actor, id, client, currentNow));
+        }
         return;
       }
       const seasonMapImageMatch = /^\/internal\/admin\/season\/maps\/([^/]+)\/([^/]+)\/image$/.exec(pathname);

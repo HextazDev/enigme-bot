@@ -713,9 +713,9 @@ export async function getEnigmaBankSummary(
   };
 }
 
-/** Count remaining available enigmas (en_stock + planifiee for today or later) inside an existing SQL transaction. */
+/** Count remaining available enigmas (en_stock + planifiee for today or later), inside a transaction when given. */
 export async function countAvailableBankEnigmas(
-  transaction: Transaction,
+  transaction: Transaction | undefined,
   todayKey: string = parisDateKey(gameNow()),
 ): Promise<number> {
   return Enigme.count({
