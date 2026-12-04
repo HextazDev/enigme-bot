@@ -1,3 +1,15 @@
+# TypeScript 7 ships its compiler as a per-platform optional dependency, which the
+# native build stage below omits: compile in a dedicated stage that keeps optional
+# dependencies and skips install scripts (no native addon is needed to run tsc).
+FROM node:24-bookworm-slim AS compile
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --include=dev --ignore-scripts
+COPY tsconfig.json deploy-commands.ts ./
+COPY scripts ./scripts
+COPY src ./src
+RUN npm run build
+
 FROM node:24-bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 make g++ libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev \
@@ -10,10 +22,7 @@ COPY package*.json ./
 # compiled bindings match the runtime glibc. Omit sqlite3's optional node-gyp
 # so builds use npm's bundled node-gyp (compatible with tar@8 override).
 RUN npm_config_build_from_source=true npm ci --include=dev --omit=optional
-COPY tsconfig.json deploy-commands.ts ./
-COPY scripts ./scripts
-COPY src ./src
-RUN npm run build && npm prune --omit=dev --omit=optional
+RUN npm prune --omit=dev --omit=optional
 
 FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -23,7 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=build /app/package*.json ./
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
+COPY --from=compile /app/dist ./dist
 RUN mkdir -p /app/data && chown node:node /app/data
 ENV NODE_ENV=production DATA_DIR=/app/data
 USER node
