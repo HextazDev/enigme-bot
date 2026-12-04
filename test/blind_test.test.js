@@ -9,7 +9,7 @@ process.env.DATA_DIR = MEDIA_DATA_DIR;
 const { test, beforeEach, afterEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { Collection } = require('discord.js');
-const { sequelize, Plateau, Joueur, EnigmaMedia, EnigmaAttempt } = require('../src/db/models');
+const { sequelize, Plateau, Joueur, Enigme, EnigmaMedia, EnigmaAttempt } = require('../src/db/models');
 const { migrate } = require('../src/db/migrations');
 const {
   blindTestFormat,
@@ -30,6 +30,8 @@ const { resolveMagicLinkToken, MagicLinkError } = require('../src/services/magic
 const { dailyTransition } = require('../src/services/season');
 const { triggerEnigmaEnd } = require('../src/game/enigma');
 const { createInternalApiServer } = require('../src/api/server');
+const { SlidingWindowRateLimiter } = require('../src/api/rate-limit');
+const { BLIND_TEST_AUDIO_RATE_LIMIT, resetBlindTestAudioRateLimit } = require('../src/api/routes/play-blind-test');
 const { handleInteraction } = require('../src/discord/interaction');
 const { createDispatcher } = require('../src/discord/router');
 const { setDevClock, resetDevClock } = require('../src/utils/clock');
@@ -147,8 +149,9 @@ function createFakeClient() {
   };
 }
 
+/** `now` is a fixed Date or a function (mutable clock for the rate-limit window). */
 async function startApi(now) {
-  const server = createInternalApiServer({ secret: API_SECRET, client: createFakeClient(), now: () => now });
+  const server = createInternalApiServer({ secret: API_SECRET, client: createFakeClient(), now: typeof now === 'function' ? now : () => now });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const call = async (pathname, { method = 'GET', body, actor } = {}) => {
@@ -212,6 +215,7 @@ beforeEach(async () => {
   config.roleConcepteurEnigmeId = 'role-concepteur';
   config.mjUserId = 'test-mj';
   resetDevClock();
+  resetBlindTestAudioRateLimit(); // token ids restart at 1 with each fresh database
   fs.rmSync(path.join(MEDIA_DATA_DIR, 'uploads'), { recursive: true, force: true });
   await sequelize.drop();
   await sequelize.query('DROP TABLE IF EXISTS schema_migrations');
@@ -639,6 +643,84 @@ test('BLIND-03: ghosts, ile_defis (bonus die, no coins), closed enigma and wrong
   await finishEnigmaWithDetails(CLOSE);
   await assert.rejects(resolveMagicLinkToken(u2.token, CLOSE), err => err.code === 'REVOKED');
   await assert.rejects(getBlindTestPlayState({ ...u2.session, scope: 'motus' }, PLAY), err => err.code === 'SCOPE');
+});
+
+test('BLIND-05: SlidingWindowRateLimiter counts per key over a sliding window, survives clock jumps and stays bounded', () => {
+  const limiter = new SlidingWindowRateLimiter({ limit: 3, windowMs: 1000, maxKeys: 2 });
+  const t0 = 1_000_000;
+  assert.deepEqual([1, 2, 3, 4].map(i => limiter.hit('a', t0 + i)), [true, true, true, false]);
+  assert.equal(limiter.hit('b', t0 + 5), true, 'keys are independent');
+  assert.equal(limiter.hit('a', t0 + 1001), true, 'the oldest hit left the window');
+  assert.equal(limiter.hit('a', t0 + 1001), false, 'refused hits are not recorded, accepted ones are');
+  // A clock moved backwards (dev clock) must not lock a key out for the size of the jump.
+  assert.equal(limiter.hit('a', t0 - 60_000), true);
+  // Bounded memory: a third key evicts the least recently used one.
+  limiter.hit('c', t0 + 2000);
+  assert.equal(limiter.size, 2);
+  assert.ok(!limiter.has('b'));
+  limiter.clear();
+  assert.equal(limiter.size, 0);
+});
+
+test('BLIND-05: clips are streamed with their exact length, a large WAV arrives intact, a missing file is a clean 404 (AUD-PERF-01)', async () => {
+  const { clips } = await activeBlindTest();
+  // Swap stage 1 for a ~2 MB WAV (20 s at 100 000 bytes/s).
+  const big = await media.storeAudio(wavWithInfo('x', { byteRate: 100_000, dataBytes: 2_000_000 }), 'test-mj');
+  const enigme = await Enigme.findOne({ where: { type: 'blind_test' } });
+  await enigme.update({ payload: { ...enigme.payload, clips: [big.id, clips[1], clips[2]] } });
+  const api = await startApi(PLAY);
+  try {
+    const { token } = await sessionFor('u1');
+    const t = encodeURIComponent(token);
+    // Proof of streaming: reading a clip whole (fs.readFile) is forbidden during the request.
+    const fsp = require('node:fs/promises');
+    const originalReadFile = fsp.readFile;
+    fsp.readFile = async (file, ...rest) => {
+      if (String(file).startsWith(AUDIO_ROOT)) throw new Error('clip buffered with readFile instead of streamed');
+      return originalReadFile(file, ...rest);
+    };
+    let clip;
+    try {
+      clip = await api.call(`/internal/play/${t}/blind-test/audio/1`);
+    } finally {
+      fsp.readFile = originalReadFile;
+    }
+    assert.equal(clip.status, 200);
+    assert.equal(clip.headers.get('content-type'), 'audio/wav');
+    assert.equal(Number(clip.headers.get('content-length')), big.size);
+    assert.deepEqual(clip.raw, fs.readFileSync(path.join(AUDIO_ROOT, `${big.id}.wav`)));
+
+    fs.rmSync(path.join(AUDIO_ROOT, `${big.id}.wav`));
+    const missing = await api.call(`/internal/play/${t}/blind-test/audio/1`);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.json.error, 'NOT_FOUND');
+  } finally {
+    await api.close();
+  }
+});
+
+test('BLIND-05: clip requests are limited per magic link (429 RATE_LIMITED), per token and over a sliding minute', async () => {
+  await activeBlindTest();
+  let clock = PLAY;
+  const api = await startApi(() => clock);
+  try {
+    const a = encodeURIComponent((await sessionFor('u1')).token);
+    const b = encodeURIComponent((await sessionFor('u2')).token);
+    assert.equal(BLIND_TEST_AUDIO_RATE_LIMIT.limit, 30);
+    for (let i = 0; i < BLIND_TEST_AUDIO_RATE_LIMIT.limit; i += 1) {
+      assert.equal((await api.call(`/internal/play/${a}/blind-test/audio/1`)).status, 200);
+    }
+    const limited = await api.call(`/internal/play/${a}/blind-test/audio/1`);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.json.error, 'RATE_LIMITED');
+    // Locked stages count too: probing them cannot bypass the limit.
+    assert.equal((await api.call(`/internal/play/${a}/blind-test/audio/3`)).status, 429);
+    assert.equal((await api.call(`/internal/play/${b}/blind-test/audio/1`)).status, 200, 'other links unaffected');
+    clock = new Date(PLAY.getTime() + BLIND_TEST_AUDIO_RATE_LIMIT.windowMs + 1);
+    assert.equal((await api.call(`/internal/play/${a}/blind-test/audio/1`)).status, 200, 'window elapsed');
+  } finally {
+    await api.close();
+  }
 });
 
 // ===========================================================================

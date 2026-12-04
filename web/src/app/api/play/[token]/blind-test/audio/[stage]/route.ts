@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { fetchBlindTestAudioRaw } from '@/lib/bot-api';
+import { fetchBlindTestAudioStream } from '@/lib/bot-api';
 import { handleBotApiError } from '@/lib/route-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -7,8 +7,8 @@ export const dynamic = 'force-dynamic';
 const AUDIO_TYPES = new Set(['audio/mpeg', 'audio/wav']);
 
 /**
- * Blind test clip of one stage (1-3), proxied from the bot. The magic link is the only credential;
- * no file name, no cache and no referrer: nothing in the response hints at the track.
+ * Blind test clip of one stage (1-3), streamed from the bot (never buffered by the WebApp). The magic link
+ * is the only credential; no file name, no cache and no referrer: nothing in the response hints at the track.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string; stage: string }> }) {
   const { token, stage } = await params;
@@ -16,14 +16,16 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
     return NextResponse.json({ error: 'BLIND_STAGE', message: 'Palier de Blind Test invalide.' }, { status: 400 });
   }
   try {
-    const { contentType, buffer } = await fetchBlindTestAudioRaw(token, Number(stage));
+    const { contentType, contentLength, body } = await fetchBlindTestAudioStream(token, Number(stage));
     if (!AUDIO_TYPES.has(contentType)) {
+      await body.cancel();
       return NextResponse.json({ error: 'MEDIA_UNAVAILABLE', message: 'Extrait indisponible.' }, { status: 502 });
     }
-    return new NextResponse(buffer, {
+    return new NextResponse(body, {
       status: 200,
       headers: {
         'Content-Type': contentType,
+        ...(contentLength && /^\d+$/.test(contentLength) ? { 'Content-Length': contentLength } : {}),
         'Content-Disposition': 'inline',
         'Cache-Control': 'private, no-store',
         'Referrer-Policy': 'no-referrer',

@@ -382,31 +382,39 @@ export async function fetchPlaySession(token: string): Promise<PlaySessionRespon
 }
 
 /**
- * Clip of a blind test stage behind a magic link. The bot verifies the token and answers 403 STAGE_LOCKED
- * for a stage the player has not unlocked yet; its JSON error is propagated as a BotApiError.
+ * Clip of a blind test stage behind a magic link, as a stream (never buffered here: AUD-PERF-01).
+ * The bot verifies the token, the per-link rate limit (429) and the stage gate (403 STAGE_LOCKED);
+ * its JSON error is propagated as a BotApiError. Headers must arrive within the usual 8 s; the body
+ * then has 60 s to flow through to the player before the transfer is cut.
  */
-export async function fetchBlindTestAudioRaw(
+export async function fetchBlindTestAudioStream(
   token: string,
   stage: number,
-): Promise<{ contentType: string; buffer: ArrayBuffer }> {
+): Promise<{ contentType: string; contentLength: string | null; body: ReadableStream<Uint8Array> }> {
   const { baseUrl, secret } = getBotConfig();
+  const headersDeadline = new AbortController();
+  const headersTimer = setTimeout(() => headersDeadline.abort(), 8000);
   let response: Response;
   try {
     response = await fetch(`${baseUrl}/internal/play/${encodeURIComponent(token)}/blind-test/audio/${stage}`, {
       headers: { Authorization: `Bearer ${secret}` },
       cache: 'no-store',
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.any([headersDeadline.signal, AbortSignal.timeout(60_000)]),
     });
   } catch {
     throw new BotOfflineError();
+  } finally {
+    clearTimeout(headersTimer);
   }
   if (!response.ok) {
     const parsed = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     throw botApiErrorFrom(response.status, parsed, 'Extrait indisponible.');
   }
+  if (!response.body) throw new BotApiError(502, 'MEDIA_UNAVAILABLE', 'Extrait indisponible.');
   return {
     contentType: response.headers.get('content-type') || 'application/octet-stream',
-    buffer: await response.arrayBuffer(),
+    contentLength: response.headers.get('content-length'),
+    body: response.body,
   };
 }
 

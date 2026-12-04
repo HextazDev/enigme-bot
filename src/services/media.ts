@@ -471,6 +471,34 @@ export async function readMedia(id: string): Promise<{ record: EnigmaMedia; mime
 }
 
 /**
+ * Open a registered media file for streaming (blind test clips): the size comes from the open file
+ * handle (no gap between stat and read) and the caller pipes the stream instead of buffering the file.
+ * The stream closes its file handle when it ends, fails or is destroyed. Null when the row or file is missing.
+ */
+export async function openMediaStream(
+  id: string,
+): Promise<{ record: EnigmaMedia; mime: EnigmaMediaMime; size: number; stream: import('node:fs').ReadStream } | null> {
+  if (typeof id !== 'string' || !MEDIA_ID_RE.test(id)) return null;
+  const record = await EnigmaMedia.findByPk(id);
+  if (!record) return null;
+  let handle: import('node:fs/promises').FileHandle;
+  try {
+    handle = await fs.open(mediaFilePath(id, record.mime), 'r');
+  } catch (error) {
+    console.warn(`[WARN] Fichier du média ${id} introuvable sur le disque :`, error);
+    return null;
+  }
+  try {
+    const { size } = await handle.stat();
+    return { record, mime: record.mime, size, stream: handle.createReadStream() };
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    console.warn(`[WARN] Fichier du média ${id} illisible :`, error);
+    return null;
+  }
+}
+
+/**
  * Check the media referenced by an enigma payload, inside the caller's transaction:
  * every id must be registered, a Concepteur may only use their own uploads (or ids already
  * attached to the enigma), and grid images must be decodable by the bot (PNG/JPEG).

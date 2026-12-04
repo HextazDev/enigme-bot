@@ -1,3 +1,4 @@
+import type { ReadStream } from 'node:fs';
 import { Enigme, EnigmaAttempt, EnigmaAudioMime, Joueur, Plateau, sequelize } from '../db/models';
 import { resolvePlanning } from '../domain/schedule';
 import { GameRuleError, JsonObject } from '../domain/types';
@@ -21,7 +22,7 @@ import {
   createMagicLinkTokenInTransaction,
   revokeMagicLinksInTransaction,
 } from './magic-link';
-import { isAudioMime, readMedia } from './media';
+import { isAudioMime, openMediaStream } from './media';
 import {
   WebPlayerMeta,
   bonusDieLabelFor,
@@ -296,10 +297,10 @@ export async function submitBlindTestAction(
  * Clip of a stage (1-based) for a resolved session. A stage the player has not unlocked yet answers
  * 403 STAGE_LOCKED: the 5 s clip cannot be fetched by editing the URL during the 1 s stage.
  */
-export async function readBlindTestClip(
+export async function openBlindTestClip(
   session: ResolvedMagicLink,
   stage: number,
-): Promise<{ mime: EnigmaAudioMime; data: Buffer }> {
+): Promise<{ mime: EnigmaAudioMime; size: number; stream: ReadStream }> {
   const enigmaId = assertScope(session);
   if (!Number.isSafeInteger(stage) || stage < 1 || stage > BLIND_TEST_STAGES) {
     throw new GameRuleError('BLIND_STAGE', 'Palier de Blind Test invalide.');
@@ -315,12 +316,14 @@ export async function readBlindTestClip(
   if (stage > unlocked) {
     throw new GameRuleError('STAGE_LOCKED', 'Ce palier n’est pas encore débloqué : réponds ou passe le palier en cours.');
   }
-  const loaded = await readMedia(payload.clips[stage - 1]!);
-  if (!loaded || !isAudioMime(loaded.mime)) {
+  const opened = await openMediaStream(payload.clips[stage - 1]!);
+  if (!opened || !isAudioMime(opened.mime)) {
+    opened?.stream.destroy();
     console.warn(`[WARN] Blind test ${enigmaId} : extrait du palier ${stage} introuvable.`);
     throw new GameRuleError('NOT_FOUND', 'Extrait audio indisponible : préviens le Maître du Jeu.');
   }
-  return { mime: loaded.mime, data: loaded.data };
+  // Streamed by the caller: a clip is never held whole in memory (AUD-PERF-01).
+  return { mime: opened.mime, size: opened.size, stream: opened.stream };
 }
 
 /** Issue (or rotate) the personal blind test link; a player who already finished gets their recap instead. */

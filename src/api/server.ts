@@ -2,7 +2,7 @@ import http, { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { Client } from 'discord.js';
 import { gameNow } from '../utils/clock';
 import { resolveActorRole, verifyBearerSecret } from './auth';
-import { HttpApiError, readJsonBody, readRawBody, sendBinary, sendError, sendJson } from './http';
+import { HttpApiError, readJsonBody, readRawBody, sendBinary, sendError, sendJson, sendStream } from './http';
 import { maxUploadBytes } from '../services/media';
 import {
   handleAdminCreateEnigma,
@@ -302,7 +302,7 @@ export function createInternalApiServer(options: InternalApiOptions): Server {
       if (playBlindAudioMatch && method === 'GET') {
         const clip = await handleGetBlindTestAudio(decodeSegment(playBlindAudioMatch[1]!), decodeSegment(playBlindAudioMatch[2]!), currentNow);
         // No file name (the original never existed server-side anyway) and no referrer: nothing hints at the track.
-        sendBinary(res, 200, clip.mime, clip.data, { 'Content-Disposition': 'inline', 'Referrer-Policy': 'no-referrer' });
+        await sendStream(res, 200, clip.mime, clip.size, clip.stream, { 'Content-Disposition': 'inline', 'Referrer-Policy': 'no-referrer' });
         return;
       }
       const playActionMatch = /^\/internal\/play\/([^/]+)\/action$/.exec(pathname);

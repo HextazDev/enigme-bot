@@ -1,4 +1,6 @@
 import { IncomingMessage, ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { GameRuleError } from '../domain/types';
 import { GameBusyError } from '../game/transaction';
 import { MagicLinkError } from '../services/magic-link';
@@ -97,6 +99,40 @@ export function sendBinary(
     'X-Content-Type-Options': 'nosniff',
   });
   res.end(data);
+}
+
+/**
+ * Stream a binary body of known length (blind test clips): memory stays bounded whatever the file size.
+ * Resolves once the body is sent or the transfer stopped; a client that hangs up is not an error, and a
+ * failure after the headers can only cut the connection (the length announced no longer holds).
+ */
+export async function sendStream(
+  res: ServerResponse,
+  statusCode: number,
+  contentType: string,
+  size: number,
+  stream: Readable,
+  extraHeaders: Record<string, string> = {},
+): Promise<void> {
+  if (res.headersSent || res.writableEnded) {
+    stream.destroy();
+    return;
+  }
+  res.writeHead(statusCode, {
+    ...extraHeaders,
+    'Content-Type': contentType,
+    'Content-Length': String(size),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  try {
+    await pipeline(stream, res);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+      console.warn('[WARN] API interne : envoi du flux interrompu :', error);
+    }
+    res.destroy();
+  }
 }
 
 function statusForGameRule(code: string): number {
