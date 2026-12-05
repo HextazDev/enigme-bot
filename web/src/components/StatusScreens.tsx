@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { PublicNextSeason, SeasonArchivePublic } from '@/lib/types';
 import { formatParisDateTime, modeAccent } from '@/lib/format';
-import { publicRulesLabel } from '@/lib/season-schedule';
+import { SCHEDULE_ELAPSED_REFRESH_MS, publicRulesLabel } from '@/lib/season-schedule';
 import { LiveCountdown } from './LiveCountdown';
 import { PortalHeader } from './PortalHeader';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -17,6 +17,7 @@ function NextSeasonBlock({ nextSeason, serverTime }: { nextSeason: PublicNextSea
         targetIso={nextSeason.startsAt}
         serverNowIso={serverTime}
         format="days"
+        refreshAfterElapsedMs={SCHEDULE_ELAPSED_REFRESH_MS}
         className="font-mono-code text-[40px] font-bold leading-none text-[#45C8FF] sm:text-[48px]"
       />
       <span className="text-[14px] text-[#E8ECF4]">

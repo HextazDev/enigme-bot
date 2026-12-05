@@ -98,3 +98,95 @@ test('SCHED-17: scheduleSummary uses registry names and falls back to raw ids fo
   assert.equal(removed.map, 'old_map');
   assert.equal(removed.variant, 'gone');
 });
+
+test('SCHED-17: restoreCustomConfig checks nested shapes, not only the top-level sections (AUD-WEB-01)', { skip }, () => {
+  const template = baseConfig();
+  const tampered = [
+    ['eventSpace without enabledEffects', { ...structuredClone(template), eventSpace: {} }],
+    ['enigmaRewards not an array', { ...structuredClone(template), economy: { ...template.economy, enigmaRewards: 5 } }],
+    ['enigmaRewards holding a string', { ...structuredClone(template), economy: { ...template.economy, enigmaRewards: [10, '8', 6, 4] } }],
+    ['empty season', { ...structuredClone(template), season: {} }],
+    ['extra key in a fixed section', { ...structuredClone(template), duel: { ...template.duel, extra: 1 } }],
+    ['item rule not an object', { ...structuredClone(template), items: { champi: true } }],
+    ['saturday event config not an object', { ...structuredClone(template), saturday: { rotation: ['bets'], eventConfigs: { bets: 3 } } }],
+    ['number where a boolean is expected', { ...structuredClone(template), events: { hiddenBlocks: 1 } }],
+  ];
+  for (const [label, raw] of tampered) assert.equal(lib.restoreCustomConfig(raw, template), null, label);
+
+  // Dynamic maps (items, saturday.eventConfigs) may hold keys the preset does not list.
+  const extended = { ...structuredClone(template), preset: 'custom' };
+  extended.items.etoile = { enabled: false, price: 12 };
+  extended.saturday.eventConfigs = { bets: { stake: 5 } };
+  extended.eventSpace.enabledEffects = [];
+  assert.deepEqual(lib.restoreCustomConfig(extended, template), extended);
+});
+
+function draftOptions() {
+  return {
+    modes: [
+      { id: 'mario_party', name: 'Mario Party', emoji: '🎲', maps: [{ id: 'night_sky', name: 'Ciel nocturne', cases: 42 }, { id: 'beach', name: 'Plage', cases: 30 }], variants: [{ id: 'standard', name: 'Standard' }, { id: 'duo', name: 'Duo' }] },
+      { id: 'ile_defis', name: 'Île', emoji: '🏝️', maps: [{ id: 'ile', name: 'Île', cases: 20 }], variants: [{ id: 'base', name: 'Base' }] },
+    ],
+    presets: [
+      { id: 'standard', name: 'Standard', emoji: '⚖️', config: baseConfig() },
+      { id: 'turbo', name: 'Turbo', emoji: '⚡', config: { ...baseConfig(), preset: 'turbo', season: { ...baseConfig().season, maxTours: 15 } } },
+    ],
+  };
+}
+
+test('SCHED-17: parseStoredDraft drops unknown ids, malformed fields and unreadable JSON (AUD-TEST-01)', { skip }, () => {
+  const options = draftOptions();
+  assert.equal(lib.parseStoredDraft(null, options), null);
+  assert.equal(lib.parseStoredDraft('{not json', options), null);
+  assert.equal(lib.parseStoredDraft(JSON.stringify({ modeId: 'removed_mode' }), options), null, 'mode removed by a deployment');
+
+  const draft = lib.parseStoredDraft(JSON.stringify({
+    step: 9, modeId: 'mario_party', variantId: 'gone', mapId: 'beach', presetId: 'turbo',
+    customConfig: { economy: [] }, launchMode: 'schedule', startsAt: '2026-12-05 10:00', editing: { id: -1, updatedAt: 'x' },
+  }), options);
+  assert.deepEqual(draft, {
+    step: 0, modeId: 'mario_party', variantId: 'standard', mapId: 'beach', presetId: 'turbo',
+    customConfig: null, launchMode: 'schedule', startsAt: '', editing: null,
+  });
+
+  const valid = lib.parseStoredDraft(JSON.stringify({
+    step: 3, modeId: 'ile_defis', presetId: 'standard', launchMode: 'now', startsAt: '2026-12-05T10:00', editing: { id: 4, updatedAt: '2026-12-01T00:00:00.000Z' },
+  }), options);
+  assert.equal(valid.step, 3);
+  assert.equal(valid.mapId, 'ile');
+  assert.equal(valid.startsAt, '2026-12-05T10:00');
+  assert.deepEqual(valid.editing, { id: 4, updatedAt: '2026-12-01T00:00:00.000Z' });
+});
+
+test('SCHED-17: draftFromSchedule picks the base preset, keeps only a real customisation and reports replaced targets (AUD-WEB-02)', { skip }, () => {
+  const options = draftOptions();
+  const schedule = {
+    id: 7, modeId: 'mario_party', mapId: 'beach', variantId: 'duo', startsAt: '2026-12-05T09:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z', seasonConfig: { ...baseConfig(), preset: 'turbo', season: { ...baseConfig().season, maxTours: 15 } },
+  };
+  const same = lib.draftFromSchedule(schedule, options);
+  assert.equal(same.draft.presetId, 'turbo');
+  assert.equal(same.draft.customConfig, null, 'identical to its preset: sent back as the preset id');
+  assert.equal(same.draft.startsAt, '2026-12-05T10:00');
+  assert.equal(same.draft.launchMode, 'schedule');
+  assert.equal(same.draft.step, 3);
+  assert.deepEqual(same.draft.editing, { id: 7, updatedAt: '2026-12-01T10:00:00.000Z' });
+  assert.deepEqual(same.replaced, []);
+
+  const customConfig = { ...baseConfig(), preset: 'custom', season: { ...baseConfig().season, maxTours: 15 } };
+  customConfig.economy.starPrice = 99;
+  const custom = lib.draftFromSchedule({ ...schedule, seasonConfig: customConfig }, options);
+  assert.equal(custom.draft.presetId, 'turbo', 'closest preset by length');
+  assert.deepEqual(custom.draft.customConfig, customConfig);
+
+  const gone = lib.draftFromSchedule({ ...schedule, mapId: 'old_map', variantId: 'old_variant' }, options);
+  assert.equal(gone.draft.mapId, 'night_sky');
+  assert.equal(gone.draft.variantId, 'standard');
+  assert.equal(gone.replaced.length, 2);
+  assert.match(gone.replaced.join(' | '), /old_map.*Ciel nocturne/);
+  assert.match(gone.replaced.join(' | '), /old_variant.*Standard/);
+
+  const removedMode = lib.draftFromSchedule({ ...schedule, modeId: 'old_mode' }, options);
+  assert.equal(removedMode.draft.modeId, 'mario_party');
+  assert.match(removedMode.replaced[0], /old_mode.*Mario Party/);
+});

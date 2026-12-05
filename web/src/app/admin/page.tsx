@@ -7,7 +7,7 @@ import { AdminShell } from '@/components/AdminShell';
 import { BotOfflineScreen } from '@/components/StatusScreens';
 import { SupervisionActions } from '@/components/admin/SupervisionActions';
 import { ScheduleFailureBanner } from '@/components/admin/SeasonScheduleCards';
-import { scheduleSummary } from '@/lib/season-schedule';
+import { SCHEDULE_ELAPSED_REFRESH_MS, scheduleSummary } from '@/lib/season-schedule';
 import { LiveCountdown } from '@/components/LiveCountdown';
 import { CalendarIcon } from '@/components/Icons';
 
@@ -52,7 +52,7 @@ export default async function AdminSupervisionPage() {
           </span>
         </div>
 
-        {options && schedule?.status === 'echouee' ? <ScheduleFailureBanner schedule={schedule} /> : null}
+        {schedule?.status === 'echouee' ? <ScheduleFailureBanner schedule={schedule} /> : null}
         {options && schedule?.status === 'programmee' ? (
           <Link
             href="/admin/saison"
@@ -71,6 +71,7 @@ export default async function AdminSupervisionPage() {
               targetIso={schedule.startsAt}
               serverNowIso={options.serverTime}
               format="days"
+              refreshAfterElapsedMs={SCHEDULE_ELAPSED_REFRESH_MS}
               className="font-mono-code text-[24px] font-bold leading-none text-[#45C8FF]"
             />
           </Link>

@@ -1,6 +1,6 @@
 'use client';
 
-import type { AdminConfigResponse, DuelRules, HomestretchRules, SeasonConfig } from '@/lib/types';
+import type { AdminSeasonOptionsResponse, DuelRules, HomestretchRules, SeasonConfig } from '@/lib/types';
 
 /*
  * Rule sections shared by « Configuration de saison » and the « Nouvelle saison » wizard (#85). Controlled
@@ -21,7 +21,7 @@ const DUEL_FIELDS: ReadonlyArray<readonly [keyof DuelRules, string, string, numb
   ['quizQuestionCount', 'Questions du Quiz 1v1', 'Repli en duel de dés si la banque QCM est trop petite', DUEL_QUIZ_MIN_QUESTIONS, DUEL_QUIZ_MAX_QUESTIONS, 'quest.'],
 ];
 
-export type SeasonConfigCatalog = Pick<AdminConfigResponse, 'items' | 'eventSpaceEffects'>;
+export type SeasonConfigCatalog = AdminSeasonOptionsResponse['catalog'];
 
 interface SectionProps {
   config: SeasonConfig;

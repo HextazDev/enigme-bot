@@ -88,6 +88,28 @@ afterEach(() => {
 
 const scheduleBody = (overrides = {}) => ({ ...TARGET, seasonConfig: 'turbo', startsAt: STARTS_AT, ...overrides });
 
+test('SCHED-17: season options serve the rules-editor catalog with base item prices, not the running season overrides', async () => {
+  const { ITEMS } = require('../src/domain/items');
+  const { EVENT_SPACE_EFFECTS } = require('../src/domain/season-config');
+  const key = Object.keys(ITEMS).find(k => typeof ITEMS[k].price === 'number');
+  const running = structuredClone(SEASON_PRESETS.standard);
+  running.items[key] = { enabled: false, price: ITEMS[key].price + 7 };
+  await Plateau.update({ season_config: running }, { where: { id: 1 } });
+
+  await withServer(async call => {
+    const options = await call('/internal/admin/season/options');
+    assert.equal(options.status, 200, options.text);
+    const { catalog } = options.json;
+    assert.equal(catalog.items.length, Object.keys(ITEMS).length);
+    const item = catalog.items.find(i => i.key === key);
+    // The wizard edits a preset: its fallback price is the base one, not the running season's override.
+    assert.equal(item.price, ITEMS[key].price);
+    assert.equal(item.enabled, true);
+    assert.deepEqual(catalog.eventSpaceEffects.map(e => e.id), EVENT_SPACE_EFFECTS.map(e => e.id));
+    assert.equal((await call('/internal/admin/season/options', { actor: 'designer-1' })).status, 403);
+  });
+});
+
 test('SCHED-13: every schedule route is MJ-only (Concepteur, player and anonymous refused, nothing written)', async () => {
   await withServer(async call => {
     const routes = [

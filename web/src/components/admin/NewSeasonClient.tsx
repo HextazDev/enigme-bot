@@ -5,39 +5,28 @@ import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type {
   AdminSeasonOptionsResponse,
-  AdminSeasonSchedule,
   AdminSeasonSchedulePreview,
   AdminSeasonScheduleResponse,
   AdminSeasonStartResponse,
-  BuiltinSeasonPresetId,
-  SeasonConfig,
 } from '@/lib/types';
 import { callAdminRoute } from '@/lib/admin-fetch';
 import { formatParisDateTime } from '@/lib/format';
-import { isPresetModified, isWallTime, parisWallTime, restoreCustomConfig } from '@/lib/season-schedule';
+import {
+  DRAFT_LAST_STEP,
+  type LaunchMode,
+  type SeasonDraft,
+  draftDefaults,
+  draftFromSchedule,
+  isPresetModified,
+  isWallTime,
+  parseStoredDraft,
+} from '@/lib/season-schedule';
 import { CalendarIcon, LockIcon, PencilIcon, PlayIcon, SlidersIcon } from '@/components/Icons';
 import { ScheduleFailureBanner, ScheduledSeasonCard } from '@/components/admin/SeasonScheduleCards';
-import { SeasonRulesEditor, type SeasonConfigCatalog } from '@/components/admin/season-config/SeasonConfigSections';
+import { SeasonRulesEditor } from '@/components/admin/season-config/SeasonConfigSections';
 
 type Mode = AdminSeasonOptionsResponse['modes'][number];
 type Preset = AdminSeasonOptionsResponse['presets'][number];
-type LaunchMode = 'now' | 'schedule';
-
-interface Draft {
-  step: number;
-  modeId: string;
-  variantId: string;
-  mapId: string;
-  presetId: BuiltinSeasonPresetId | '';
-  /** Customised rules (#85), `null` while the preset is used as is. */
-  customConfig: SeasonConfig | null;
-  launchMode: LaunchMode;
-  /** Paris wall time `YYYY-MM-DDTHH:mm` of a scheduled launch. */
-  startsAt: string;
-  /** Pending schedule being edited, with its optimistic-concurrency token. */
-  editing: { id: number; updatedAt: string } | null;
-}
-
 type PreviewState =
   | { status: 'idle' }
   | { status: 'loading' }
@@ -46,43 +35,13 @@ type PreviewState =
 
 const STORAGE_KEY = 'enigme-bo:new-season-draft';
 const STEP_LABELS = ['Mode', 'Map', 'Règles', 'Lancement'] as const;
-const LAST_STEP = STEP_LABELS.length - 1;
-
-function isEditingToken(value: unknown): value is { id: number; updatedAt: string } {
-  if (typeof value !== 'object' || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return Number.isSafeInteger(v.id) && (v.id as number) > 0 && typeof v.updatedAt === 'string';
-}
-
-/** A complete draft from partial (restored or edited) values, dropping any id that no longer exists in the registry. */
-function defaultsFor(mode: Mode | undefined, presets: Preset[], base: Partial<Record<keyof Draft, unknown>> = {}): Draft {
-  const variantId = mode?.variants.find(v => v.id === base.variantId)?.id ?? mode?.variants[0]?.id ?? '';
-  const mapId = mode?.maps.find(m => m.id === base.mapId)?.id ?? mode?.maps[0]?.id ?? '';
-  const preset = presets.find(p => p.id === base.presetId) ?? presets[0];
-  const step = typeof base.step === 'number' && Number.isInteger(base.step) && base.step >= 0 && base.step <= LAST_STEP ? base.step : 0;
-  return {
-    step,
-    modeId: mode?.id ?? '',
-    variantId,
-    mapId,
-    presetId: preset?.id ?? '',
-    customConfig: preset ? restoreCustomConfig(base.customConfig, preset.config) : null,
-    launchMode: base.launchMode === 'schedule' ? 'schedule' : 'now',
-    startsAt: isWallTime(base.startsAt) ? base.startsAt : '',
-    editing: isEditingToken(base.editing) ? { id: base.editing.id, updatedAt: base.editing.updatedAt } : null,
-  };
-}
 
 /** Restore a draft saved client-side; anything unknown or malformed is dropped. */
-function restoreDraft(options: AdminSeasonOptionsResponse): Draft | null {
+function restoreDraft(options: AdminSeasonOptionsResponse): SeasonDraft | null {
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<Record<keyof Draft, unknown>>;
-    const mode = options.modes.find(m => m.id === parsed.modeId);
-    if (!mode) return null;
-    return defaultsFor(mode, options.presets, parsed);
+    return parseStoredDraft(window.sessionStorage.getItem(STORAGE_KEY), options);
   } catch {
+    // Storage disabled (private mode): no draft to restore.
     return null;
   }
 }
@@ -93,27 +52,6 @@ function clearStoredDraft() {
   } catch {
     // Storage disabled: nothing to clear.
   }
-}
-
-/** Draft that edits a pending schedule: base preset = the stored one, else the closest by length, else the first. */
-function draftFromSchedule(schedule: AdminSeasonSchedule, options: AdminSeasonOptionsResponse): Draft {
-  const mode = options.modes.find(m => m.id === schedule.modeId) ?? options.modes[0];
-  const config = schedule.seasonConfig;
-  const preset =
-    options.presets.find(p => p.id === config?.preset) ??
-    options.presets.find(p => config && p.config.season.maxTours === config.season.maxTours) ??
-    options.presets[0];
-  const draft = defaultsFor(mode, options.presets, {
-    step: LAST_STEP,
-    variantId: schedule.variantId,
-    mapId: schedule.mapId,
-    presetId: preset?.id,
-    launchMode: 'schedule',
-    startsAt: parisWallTime(schedule.startsAt),
-    editing: { id: schedule.id, updatedAt: schedule.updatedAt },
-  });
-  draft.customConfig = config && preset && isPresetModified(config, preset.config) ? structuredClone(config) : null;
-  return draft;
 }
 
 function mapPreviewSrc(modeId: string, mapId: string): string {
@@ -164,10 +102,10 @@ function Warning({ children }: { children: ReactNode }) {
   return <li className="rounded-[10px] border border-[#5A4318] bg-[#17130B] px-3 py-2 text-[13px] leading-relaxed text-[#FFB547]">{children}</li>;
 }
 
-export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOptionsResponse; catalog: SeasonConfigCatalog | null }) {
+export function NewSeasonClient({ initial }: { initial: AdminSeasonOptionsResponse }) {
   const router = useRouter();
-  const { modes, presets } = initial;
-  const [draft, setDraft] = useState<Draft>(() => defaultsFor(modes[0], presets));
+  const { modes, presets, catalog } = initial;
+  const [draft, setDraft] = useState<SeasonDraft>(() => draftDefaults(initial));
   const [restored, setRestored] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -176,6 +114,8 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
   const [lockedByServer, setLockedByServer] = useState(false);
   const [launched, setLaunched] = useState<AdminSeasonStartResponse | null>(null);
   const [preview, setPreview] = useState<PreviewState>({ status: 'idle' });
+  /** Targets of the edited schedule that a deployment removed (AUD-WEB-02), shown in the editing banner. */
+  const [replaced, setReplaced] = useState<string[]>([]);
 
   const pending = initial.schedule?.status === 'programmee' ? initial.schedule : null;
   const failure = initial.schedule?.status === 'echouee' ? initial.schedule : null;
@@ -206,6 +146,7 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
   useEffect(() => {
     if (!restored || draft.editing === null || editing !== null) return;
     setDraft(d => ({ ...d, editing: null }));
+    setReplaced([]);
     setNotice('La programmation que tu modifiais n’est plus en attente (lancée, annulée ou échouée entre-temps).');
   }, [restored, draft.editing, editing]);
 
@@ -219,7 +160,7 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
   const seasonProgress = initial.season.maxTours === null
     ? `tour ${initial.season.tour}`
     : `tour ${initial.season.tour}/${initial.season.maxTours}`;
-  const lastStep = draft.step === LAST_STEP;
+  const lastStep = draft.step === DRAFT_LAST_STEP;
   const scheduleReady = launchMode === 'now' || isWallTime(draft.startsAt);
   const canSubmit = !busy && Boolean(mode && map && variant && preset) && scheduleReady;
 
@@ -252,7 +193,7 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
 
   function pickMode(next: Mode) {
     setConfirming(false);
-    setDraft(d => ({ ...defaultsFor(next, presets, { ...d, modeId: next.id }), customConfig: d.customConfig }));
+    setDraft(d => ({ ...draftDefaults(initial, { ...d, modeId: next.id }), customConfig: d.customConfig }));
   }
 
   /** A preset replaces any customisation (the editor restarts from it). */
@@ -265,13 +206,16 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
     setError(null);
     setNotice(null);
     setConfirming(false);
-    setDraft(draftFromSchedule(pending, initial));
+    const next = draftFromSchedule(pending, initial);
+    setReplaced(next.replaced);
+    setDraft(next.draft);
   }
 
   function stopEditing() {
     clearStoredDraft();
     setError(null);
-    setDraft(defaultsFor(modes[0], presets));
+    setReplaced([]);
+    setDraft(draftDefaults(initial));
   }
 
   async function handleSubmit() {
@@ -314,6 +258,7 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
       if (code === 'SCHEDULE_STALE') {
         // Never resend: the schedule changed (other tab) or is no longer pending. Reload it, the MJ edits again.
         setDraft(d => ({ ...d, editing: null }));
+        setReplaced([]);
         setError('La programmation a changé entre-temps (autre onglet, lancement ou annulation) : la page est rechargée, vérifie la carte puis recommence.');
         router.refresh();
       } else {
@@ -323,7 +268,8 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
       return;
     }
     clearStoredDraft();
-    setDraft(defaultsFor(modes[0], presets));
+    setReplaced([]);
+    setDraft(draftDefaults(initial));
     setNotice(
       `${editing ? 'Programmation modifiée' : 'Saison programmée'} pour le ${formatParisDateTime(result.data.schedule.startsAt)}.` +
         (result.data.schedule.announcedAt ? ' Le bot l’annonce sur Discord.' : ''),
@@ -409,6 +355,11 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
               <button type="button" onClick={stopEditing} disabled={busy} className="text-[13px] font-semibold text-[#A3ADBF] disabled:opacity-50">
                 Abandonner la modification
               </button>
+              {replaced.length > 0 ? (
+                <ul role="alert" className="m-0 flex w-full list-none flex-col gap-1 p-0 text-[13px] text-[#FFB547]">
+                  {replaced.map(line => <li key={line}>{line}. Vérifie avant d’enregistrer.</li>)}
+                </ul>
+              ) : null}
             </div>
           ) : null}
 
@@ -530,7 +481,7 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
                   <button
                     type="button"
                     onClick={() => preset && setDraft(d => ({ ...d, customConfig: structuredClone(preset.config) }))}
-                    disabled={!catalog || !preset}
+                    disabled={!preset}
                     className="inline-flex h-11 items-center gap-2 rounded-[10px] border border-[#2E3849] bg-[#171D29] px-4 text-[14px] font-semibold text-[#E8ECF4] disabled:opacity-45"
                   >
                     <SlidersIcon size={16} /> Personnaliser les règles
@@ -548,15 +499,13 @@ export function NewSeasonClient({ initial, catalog }: { initial: AdminSeasonOpti
                   <span className="inline-flex h-7 items-center rounded-full bg-[#FFB547]/12 px-3 text-[12px] font-semibold text-[#FFB547]">Preset modifié</span>
                 ) : null}
                 <span className="text-[12px] text-[#8A94A8]">
-                  {!catalog
-                    ? 'Personnalisation indisponible (catalogue d’objets illisible) : le preset reste utilisable.'
-                    : draft.customConfig
-                      ? 'Choisir un autre preset repart de ses valeurs. Le planning reste dans Configuration de saison.'
-                      : 'Ajuste chaque règle avant le lancement, sans attendre le premier tour.'}
+                  {draft.customConfig
+                    ? 'Choisir un autre preset repart de ses valeurs. Le planning reste dans Configuration de saison.'
+                    : 'Ajuste chaque règle avant le lancement, sans attendre le premier tour.'}
                 </span>
               </div>
 
-              {draft.customConfig && catalog ? (
+              {draft.customConfig ? (
                 <SeasonRulesEditor config={draft.customConfig} onChange={next => setDraft(d => ({ ...d, customConfig: next }))} catalog={catalog} />
               ) : null}
             </section>

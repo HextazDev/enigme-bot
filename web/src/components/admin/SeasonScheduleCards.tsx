@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { AdminSeasonSchedule, AdminSeasonScheduleResponse } from '@/lib/types';
 import { callAdminRoute } from '@/lib/admin-fetch';
 import { formatParisDateTime } from '@/lib/format';
-import { type ScheduleRegistry, scheduleFailureLabel, scheduleSummary } from '@/lib/season-schedule';
+import { SCHEDULE_ELAPSED_REFRESH_MS, type ScheduleRegistry, scheduleFailureLabel, scheduleSummary } from '@/lib/season-schedule';
 import { LiveCountdown } from '@/components/LiveCountdown';
 import { CalendarIcon, PencilIcon } from '@/components/Icons';
 
@@ -121,6 +121,7 @@ export function ScheduledSeasonCard({
             targetIso={schedule.startsAt}
             serverNowIso={serverTime}
             format="days"
+            refreshAfterElapsedMs={SCHEDULE_ELAPSED_REFRESH_MS}
             className="font-mono-code text-[30px] font-bold leading-none text-[#45C8FF]"
           />
         </div>

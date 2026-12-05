@@ -493,6 +493,8 @@ export interface AdminSeasonOptionsResponse {
   planningPreview: { currentSeasonEnd: string | null };
   /** Game clock of the bot (`gameNow()`): base of the back-office countdown. */
   serverTime: string;
+  /** Rules-editor catalogs, resolved against the base items (the wizard customises a preset). */
+  catalog: Pick<AdminConfigResponse, 'items' | 'eventSpaceEffects'>;
   modes: Array<{
     id: string;
     name: string;
