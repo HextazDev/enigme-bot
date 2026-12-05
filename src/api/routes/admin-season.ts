@@ -28,7 +28,7 @@ import {
   parseScheduleStartsAt,
 } from '../../services/season-schedule';
 import { parisDateKey } from '../../utils/time';
-import { AdminActor } from './admin';
+import { AdminActor, rulesEditorCatalog } from './admin';
 import { HttpApiError } from '../http';
 
 function assertMj(actor: AdminActor): void {
@@ -147,6 +147,10 @@ export async function handleAdminSeasonOptions(actor: AdminActor, now: Date) {
     schedule: schedule ? serializeSchedule(schedule, context.planning) : null,
     enigmaStock,
     planningPreview: { currentSeasonEnd: context.currentSeasonEnd?.toISOString() ?? null },
+    /** Game clock of the request (`gameNow()`, simulable with `/dev horloge`): the back-office countdown runs from it. */
+    serverTime: now.toISOString(),
+    /** Rules-editor catalogs resolved against the base items: the wizard customises a preset, not the running season. */
+    catalog: rulesEditorCatalog(),
     modes: getAllModes().map(mode => ({
       id: mode.id,
       name: mode.name,

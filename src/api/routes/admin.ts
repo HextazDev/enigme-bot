@@ -6,6 +6,7 @@ import {
   EVENT_SPACE_EFFECTS,
   SEASON_PRESETS,
   SEASON_PRESET_LIST,
+  SeasonConfig,
   SeasonConfigInput,
   isBuiltinPreset,
   resolveAllItems,
@@ -171,22 +172,33 @@ export async function handleAdminSupervision(actor: AdminActor, client: Client |
   };
 }
 
+/**
+ * Catalogs of the rules editor (items, Case Événement effects), shared by « Configuration de saison » and the
+ * « Nouvelle saison » wizard. `price`, `enabled` and `sundayOnly` are resolved against `cfg`: the editor falls back
+ * to them for an item its config does not override.
+ */
+export function rulesEditorCatalog(cfg?: SeasonConfig) {
+  return {
+    items: resolveAllItems(cfg).map(item => ({
+      key: item.key,
+      id: item.id,
+      name: stripLeadingEmoji(item.name),
+      description: item.description,
+      price: item.price,
+      enabled: item.enabled,
+      sundayOnly: item.sundayOnly,
+      dropOnly: Boolean(item.dropOnly),
+      isPack: Boolean(item.isPack),
+    })),
+    eventSpaceEffects: EVENT_SPACE_EFFECTS.map(effect => ({ ...effect })),
+  };
+}
+
 export async function handleAdminGetConfig(actor: AdminActor) {
   assertMj(actor);
   const plateau = await Plateau.findByPk(1);
   const seasonConfig = resolveSeasonConfig(plateau);
   const planning = resolvePlanning(plateau);
-  const items = resolveAllItems(seasonConfig).map(item => ({
-    key: item.key,
-    id: item.id,
-    name: stripLeadingEmoji(item.name),
-    description: item.description,
-    price: item.price,
-    enabled: item.enabled,
-    sundayOnly: item.sundayOnly,
-    dropOnly: Boolean(item.dropOnly),
-    isPack: Boolean(item.isPack),
-  }));
 
   return {
     seasonActive: Boolean(plateau && plateau.enigme_status !== 'season_ended'),
@@ -206,8 +218,7 @@ export async function handleAdminGetConfig(actor: AdminActor) {
       id,
       label: stripLeadingEmoji(BONUS_STAR_LABELS[id]),
     })),
-    items,
-    eventSpaceEffects: EVENT_SPACE_EFFECTS.map(effect => ({ ...effect })),
+    ...rulesEditorCatalog(seasonConfig),
   };
 }
 

@@ -48,13 +48,15 @@ Un média référencé par une énigme, quel que soit son statut (y compris `ter
 
 ### Saison programmée (#85)
 
+Depuis le back-office (**Nouvelle saison**) : étape Règles (preset, puis « Personnaliser » avec les mêmes sections que Configuration de saison), étape Lancement (« Lancer maintenant » ou « Programmer » à l'heure de Paris, avec récapitulatif : 1re énigme, chevauchement avec la saison en cours, stock d'énigmes). Une fois programmée, la carte « Saison programmée » permet de la modifier ou de l'annuler ; la Supervision rappelle la date.
+
 Une tâche tourne chaque minute (heure du jeu, donc `/dev horloge` compris) : une lecture indexée de `saisons_programmees` hors verrou, sans log quand rien n'est dû. Elle n'acquiert le verrou de jeu que pour envoyer le rappel J-1 ou lancer la saison.
 
 * **Redémarrage** : `resumeAfterRestart` lance une programmation dépassée de 6 h au plus, sinon la passe en échec `OVERDUE` (alerte MJ). Un arrêt prolongé pendant la date prévue ne lance donc jamais une saison des jours plus tard.
-* **Échecs** (`SEASON_ACTIVE`, `OVERDUE`, `INVALID_CONFIG`, `ERROR`) : alerte dans `ALERT_CHANNEL_ID` avec mention de `MJ_USER_ID`, ligne conservée en `echouee` jusqu'à acquittement. Sans salon d'alerte configuré, l'échec n'apparaît que dans les logs (`[WARN]`).
+* **Échecs** (`SEASON_ACTIVE`, `OVERDUE`, `INVALID_CONFIG`, `ERROR`) : alerte dans `ALERT_CHANNEL_ID` avec mention de `MJ_USER_ID`, ligne conservée en `echouee` jusqu'à acquittement (bouton « Acquitter » du bandeau, sur Supervision et Nouvelle saison). Sans salon d'alerte configuré, l'échec n'apparaît que dans les logs (`[WARN]`).
 * **Déploiement** : une map, une variante ou un mode retiré alors qu'une saison est programmée dessus fait échouer le lancement (`INVALID_CONFIG`) ; vérifier la programmation en cours (`/admin config voir`) avant de livrer une telle suppression.
 * **Logs** : `[ADMIN]` pour les actions du MJ, `[CRON]` pour le rappel et le lancement, jamais le JSON de configuration.
-* **API interne** (MJ uniquement) : `POST /internal/admin/season/schedule`, `PUT` / `DELETE /internal/admin/season/schedule/:id` (jeton `updatedAt` obligatoire sur `PUT`, `409 SCHEDULE_STALE` s'il est périmé), `POST /internal/admin/season/schedule/:id/ack`, `GET /internal/admin/season/schedule/preview?startsAt=…&maxTours=…`. `GET /internal/admin/season/options` renvoie la programmation, le stock d'énigmes et la fin théorique de la saison en cours ; `GET /internal/public/season` expose `nextSeason` sans détail des règles.
+* **API interne** (MJ uniquement) : `POST /internal/admin/season/schedule`, `PUT` / `DELETE /internal/admin/season/schedule/:id` (jeton `updatedAt` obligatoire sur `PUT`, `409 SCHEDULE_STALE` s'il est périmé), `POST /internal/admin/season/schedule/:id/ack`, `GET /internal/admin/season/schedule/preview?startsAt=…&maxTours=…`. `GET /internal/admin/season/options` renvoie la programmation, le stock d'énigmes, la fin théorique de la saison en cours, `serverTime` (horloge du jeu, base des comptes à rebours) et `catalog` (objets de base et effets de la case Événement, pour l'éditeur de règles) ; `GET /internal/public/season` expose `nextSeason` sans détail des règles.
 
 ## Migrer une base existante
 

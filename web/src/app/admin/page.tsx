@@ -1,11 +1,15 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getServerSession } from '@/lib/auth';
-import { fetchAdminSupervision } from '@/lib/bot-api';
-import { formatParisHeaderDate, formatUptimeFr, modeAccent, stockGaugeTone } from '@/lib/format';
+import { fetchAdminSeasonOptions, fetchAdminSupervision } from '@/lib/bot-api';
+import { formatParisDateTime, formatParisHeaderDate, formatUptimeFr, modeAccent, stockGaugeTone } from '@/lib/format';
 import { AdminShell } from '@/components/AdminShell';
 import { BotOfflineScreen } from '@/components/StatusScreens';
 import { SupervisionActions } from '@/components/admin/SupervisionActions';
+import { ScheduleFailureBanner } from '@/components/admin/SeasonScheduleCards';
+import { SCHEDULE_ELAPSED_REFRESH_MS, scheduleSummary } from '@/lib/season-schedule';
+import { LiveCountdown } from '@/components/LiveCountdown';
+import { CalendarIcon } from '@/components/Icons';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,12 +18,17 @@ export default async function AdminSupervisionPage() {
   if (!session || session.role === 'none') redirect('/admin/login');
   if (session.role === 'concepteur') redirect('/admin/concepteur');
 
+  // The season schedule (#85) is secondary here: if its read fails, Supervision still renders, without the banner.
+  const optionsPromise = fetchAdminSeasonOptions(session.discordId).catch(() => null);
   let sup;
   try {
     sup = await fetchAdminSupervision(session.discordId);
   } catch {
     return <BotOfflineScreen />;
   }
+  const options = await optionsPromise;
+  const schedule = options?.schedule ?? null;
+  const summary = options && schedule ? scheduleSummary(schedule, options) : null;
 
   const tone = stockGaugeTone(sup.stock.available);
   const accent = modeAccent(sup.season.modeId);
@@ -42,6 +51,31 @@ export default async function AdminSupervisionPage() {
             {sup.bot.ready ? 'Bot en ligne · tout est nominal' : 'Bot connecté · en attente'}
           </span>
         </div>
+
+        {schedule?.status === 'echouee' ? <ScheduleFailureBanner schedule={schedule} /> : null}
+        {options && schedule?.status === 'programmee' ? (
+          <Link
+            href="/admin/saison"
+            className="card-live flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-[#E8ECF4] no-underline"
+          >
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="lbl flex items-center gap-1.5 text-[#45C8FF]"><CalendarIcon size={14} /> Prochaine saison programmée</span>
+              <span className="text-[15px] font-semibold">
+                {formatParisDateTime(schedule.startsAt)} · {summary?.mode} · {summary?.map}
+              </span>
+              {schedule.seasonConfig === null ? (
+                <span className="text-[12px] text-[#FFB547]">Règles illisibles : le lancement échouera, modifie la programmation.</span>
+              ) : null}
+            </span>
+            <LiveCountdown
+              targetIso={schedule.startsAt}
+              serverNowIso={options.serverTime}
+              format="days"
+              refreshAfterElapsedMs={SCHEDULE_ELAPSED_REFRESH_MS}
+              className="font-mono-code text-[24px] font-bold leading-none text-[#45C8FF]"
+            />
+          </Link>
+        ) : null}
 
         {/* 4 KPI cards */}
         <section className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">

@@ -16,7 +16,7 @@ export default async function RulesPage() {
   }
 
   if (!season.active) {
-    return <BetweenSeasonsScreen lastSeason={season.lastSeason} discordUrl={discordUrl} />;
+    return <BetweenSeasonsScreen lastSeason={season.lastSeason} nextSeason={season.nextSeason} serverTime={season.serverTime} discordUrl={discordUrl} />;
   }
 
   const normalShop = season.rules.items.filter(i => !i.sundayOnly && !i.dropOnly);
