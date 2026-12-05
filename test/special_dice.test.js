@@ -546,7 +546,7 @@ test('DICE-02: adminService.updateSeasonEvents toggles enigmaBonusDice & special
   assert.equal(board.season_config.events.specialDice, false);
 });
 
-test('DICE-02 & DICE-03: custom planning brackets, /admin give special die, DB rollback, /admin config events & Discord security boundaries', async () => {
+test('DICE-02 & DICE-03: custom planning brackets, /admin give special die, DB rollback, /admin config events & Discord security boundaries', async t => {
   const { handleInteraction } = require('../src/discord/interaction');
   const { createDispatcher } = require('../src/discord/router');
   const adminCommand = require('../src/commands/admin');
@@ -591,7 +591,9 @@ test('DICE-02 & DICE-03: custom planning brackets, /admin give special die, DB r
   assert.deepEqual(intact.inventaire, fullInv);
   assert.equal(intact.action_en_attente.token, 'tok-rb');
 
-  // 4. Discord boundary: non-owner rejected (DISC-04), wrong token rejected (STALE), owner succeeds
+  // 4. Discord boundary: non-owner rejected (DISC-04), wrong token rejected (STALE), owner succeeds.
+  // The handlers read gameNow(): pin the clock on a weekday, the board is closed on Saturday (bets).
+  t.mock.timers.enable({ apis: ['Date'], now: WEDNESDAY_NOON });
   const announcements = [];
   const client = {
     channels: {

@@ -87,9 +87,9 @@ test('a Boo steal is impossible without standing on a pending Boo choice (stale 
 test('Boo: landing on it offers a steal, the steal is atomic and the turn then ends', async () => {
   await setup({ player: { position: 51, pieces: 0 } });
   await turn.startTurn(actor, opts([die(1)]));
-  const targets = await turn.booTargets(actor, 'pieces');
+  const targets = await turn.booTargets(actor, 'pieces', { now: WEDNESDAY });
   assert.deepEqual(targets.map(t => t.discord_id), ['p2']);
-  await assert.rejects(turn.booTargets(actor, 'etoile'), code('FUNDS'));
+  await assert.rejects(turn.booTargets(actor, 'etoile', { now: WEDNESDAY }), code('FUNDS'));
   const { amount } = await turn.booSteal(actor, 'p2', 'pieces', opts([0.99]));
   assert.equal(amount, 12);
   assert.equal((await reload('p1')).pieces, 12);
