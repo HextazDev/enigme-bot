@@ -23,7 +23,7 @@
     "canvas": "^3.2.3",
     "discord.js": "^14.28.1",
     "dotenv": "^18.0.10",
-    "node-cron": "^4.6.0",
+    "node-cron": "^4.7.0",
     "sequelize": "^6.37.7",
     "sqlite3": "^6.0.1"
   },
